@@ -179,7 +179,7 @@ func _build_world(data: Dictionary) -> void:
 		var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 		# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
 		var usz := clampi(int(udata.get("size", 1)), 1, 3)
-		if not _birth_valid(cell, usz):
+		if not Rules.birth_valid(cell, usz, board, units):
 			push_warning("出生点非法(界内/可通过/无占用)，已跳过: %s" % str(udata))
 			continue
 		# 职业制：class 合法时按等级公式算属性，JSON 显式写的字段作为覆盖值优先
@@ -612,7 +612,7 @@ func _handle_left_click() -> void:
 		# 点在棋盘外等同点空白：按状态取消
 		_on_right_click()
 		return
-	var target := _unit_at(cell)
+	var target := Rules.unit_at(cell, units)
 	match state:
 		State.IDLE:
 			if target != null and target.team == TEAM_PLAYER and not target.moved:
@@ -661,7 +661,7 @@ func _handle_left_click() -> void:
 			elif targeting_mode == "skill_aoe_unit" and hit_enemy:
 				# 单位中心 aoe（逐格判定）：点选射程内的敌人格，以实际点击的那格为十字中心结算
 				_cast_skill(selected, active_skill, cell)
-			elif targeting_mode != "skill_aoe" and _cell_unit_distance(cell, selected) <= targeting_range:
+			elif targeting_mode != "skill_aoe" and Rules.cell_unit_distance(cell, selected) <= targeting_range:
 				# 射程内但不是合法目标（空格 / 满血友军 / 错阵营单位等；aoe_unit 逐格判定下
 				# 射程内敌人格必已可点，不会走到这里）：飘字反馈，保持 TARGETING
 				_spawn_invalid_text(board.grid_to_world(cell))
@@ -686,7 +686,7 @@ func _select_unit(u: Unit) -> void:
 	# 显示移动范围（蓝）+ 从当前位置与可达格可攻击的敌人（红）
 	var reach := {}
 	if not u.moved:
-		reach = board.get_reachable(board.world_to_grid(u.position), u.move, u.size, _path_blocked(u), _land_blocked(u))
+		reach = board.get_reachable(board.world_to_grid(u.position), u.move, u.size, Rules.path_blocked(u, units), Rules.land_blocked(u, units))
 	reachable = reach
 	attackable = _compute_attackable(u, reach)
 	_last_preview_cell = Vector2i(-1, -1)  # 换选中单位后强制重绘路径预览
@@ -712,7 +712,7 @@ func _start_move(u: Unit, dest: Vector2i) -> void:
 	move_from_cell = board.world_to_grid(u.position)
 	_set_state(State.MOVING)
 	# 寻路占位 = 敌方 footprint（友军格可穿越，只禁落点）
-	var path := board.find_path(board.world_to_grid(u.position), dest, u.size, _path_blocked(u))
+	var path := board.find_path(board.world_to_grid(u.position), dest, u.size, Rules.path_blocked(u, units))
 	if not path.is_empty():
 		var tw := create_tween()
 		for p in path:
@@ -749,7 +749,7 @@ func _undo_move() -> void:
 	_hide_command_menu()  # 撤销滑动期间先收起菜单
 	busy = true
 	# 撤销寻路同样绕开敌方占位（与正向移动同规则）
-	var path := board.find_path(board.world_to_grid(selected.position), move_from_cell, selected.size, _path_blocked(selected))
+	var path := board.find_path(board.world_to_grid(selected.position), move_from_cell, selected.size, Rules.path_blocked(selected, units))
 	if not path.is_empty():
 		var tw := create_tween()
 		for p in path:
@@ -924,16 +924,16 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	var kind: String = def.get("kind", "")
 	var sid: String = str(def.get("id", ""))
 	# aoe 射程防御校验：self 中心恒成立；cell 落点与 unit 点击格按"格到施法者 footprint 最近边缘距离"
-	# 校验（与逐格可点判定同口径）；AI 的 unit 模式传目标单位，按 footprint 边缘距离（_unit_distance，
+	# 校验（与逐格可点判定同口径）；AI 的 unit 模式传目标单位，按 footprint 边缘距离（Rules.unit_distance，
 	# 与 AI 走位判定同口径）。若因敌方寻路失败等边界落在射程外，直接放弃施法——不扣 MP、不进冷却、不卡 busy
 	if kind == "aoe":
 		if str(def.get("center", "cell")) == "unit" and target is Unit:
 			var tu: Unit = target
-			if _unit_distance(caster, tu) > int(def.get("range", 1)):
+			if Rules.unit_distance(caster, tu) > int(def.get("range", 1)):
 				return
 		else:
 			var check_center := _aoe_center_cell(caster, def, target)
-			if _cell_unit_distance(check_center, caster) > int(def.get("range", 1)):
+			if Rules.cell_unit_distance(check_center, caster) > int(def.get("range", 1)):
 				return
 	# 扣除法力：按钮层已按 MP 禁用，这里是双保险；不足直接放弃施法
 	var cost: int = int(def.get("mp_cost", 0))
@@ -1130,7 +1130,7 @@ func _update_move_preview(cell: Vector2i) -> void:
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	if not reachable.has(cell):
 		return
-	var path := board.find_path(board.world_to_grid(selected.position), cell, selected.size, _path_blocked(selected))
+	var path := board.find_path(board.world_to_grid(selected.position), cell, selected.size, Rules.path_blocked(selected, units))
 	board.highlight_cells(path, GridBoard.HL_PATH)
 	var outline: Array[Vector2i] = []  # 落位 footprint 轮廓（size×size 全格）
 	for dy in range(selected.size):
@@ -1309,10 +1309,10 @@ func _compute_attackable(u: Unit, reach: Dictionary) -> Dictionary:
 		for other in units:
 			if not is_instance_valid(other) or other.team != enemy_team:
 				continue
-			# 口径与 _unit_distance 一致：施法者在该锚点的 footprint 矩形 → 目标 footprint 矩形的边缘距离
-			# （旧版把攻击者锚点当 1×1 算 _cell_unit_distance，大体型施法者距离被高估，贴身大目标点不到）
+			# 口径与 Rules.unit_distance 一致：施法者在该锚点的 footprint 矩形 → 目标 footprint 矩形的边缘距离
+			# （旧版把攻击者锚点当 1×1 算 Rules.cell_unit_distance，大体型施法者距离被高估，贴身大目标点不到）
 			var oa := other.anchor_cell()
-			if _rect_gap(cell.x, cell.y, u.size, oa.x, oa.y, other.size) <= u.range:
+			if Rules.rect_gap(cell.x, cell.y, u.size, oa.x, oa.y, other.size) <= u.range:
 				# 目标登记全部 footprint 格：点大单位任意一格都算点中（键 -> 单位）
 				for f: Vector2i in other.footprint_cells():
 					result[f] = other
@@ -1327,7 +1327,7 @@ func _skill_targets_in_range(caster: Unit, team: String, rng: int) -> Dictionary
 	for u: Unit in units:
 		if not is_instance_valid(u) or u.team != team:
 			continue
-		if _unit_distance(caster, u) <= rng:
+		if Rules.unit_distance(caster, u) <= rng:
 			# 目标登记全部 footprint 格：点大单位任意一格都算点中
 			for f: Vector2i in u.footprint_cells():
 				result[f] = u
@@ -1335,7 +1335,7 @@ func _skill_targets_in_range(caster: Unit, team: String, rng: int) -> Dictionary
 
 
 ## unit 中心型 AOE 逐格目标查询（Vector2i -> Unit）：对每个敌方单位的每个 footprint 格 c，
-## 若"施法者 footprint 最近边缘 → c"的格级距离（_cell_unit_distance，格当 1×1 矩形）≤ rng，
+## 若"施法者 footprint 最近边缘 → c"的格级距离（Rules.cell_unit_distance，格当 1×1 矩形）≤ rng，
 ## 则 c 是可施法格（十字中心 = c）。同一只单位可能只有部分格可点——大单位远处格在射程外就不进 attackable；
 ## 悬停预览与结算都以"实际点击的那格"为十字中心（见 _handle_left_click / _aoe_center_cell）
 func _aoe_unit_targets_in_range(caster: Unit, rng: int) -> Dictionary:
@@ -1344,7 +1344,7 @@ func _aoe_unit_targets_in_range(caster: Unit, rng: int) -> Dictionary:
 		if not is_instance_valid(u) or u.team == caster.team:
 			continue
 		for f: Vector2i in u.footprint_cells():
-			if _cell_unit_distance(f, caster) <= rng:
+			if Rules.cell_unit_distance(f, caster) <= rng:
 				result[f] = u
 	return result
 
@@ -1395,25 +1395,25 @@ func _heal_targets_in_range(caster: Unit, rng: int) -> Dictionary:
 	for u: Unit in units:
 		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
 			continue
-		if _unit_distance(caster, u) <= rng:
+		if Rules.unit_distance(caster, u) <= rng:
 			for f: Vector2i in u.footprint_cells():
 				result[f] = u
 	return result
 
 
 ## aoe 合法落点：界内 + 可通过（非障碍且高度 ≤ 施法者体型）+ 射程内 + 无单位占位，Vector2i -> true
-## 射程判定（Stage 2.6 实测修复）：从施法者 footprint **最近边缘格**算（_rect_gap(cell 视为 1×1)），
-## 大单位施法者不按锚点格而按边缘——与 _unit_distance / _cell_unit_distance 判定一致
+## 射程判定（Stage 2.6 实测修复）：从施法者 footprint **最近边缘格**算（Rules.rect_gap(cell 视为 1×1)），
+## 大单位施法者不按锚点格而按边缘——与 Rules.unit_distance / Rules.cell_unit_distance 判定一致
 func _aoe_landing_cells(from_cell: Vector2i, rng: int, unit_size: int) -> Dictionary:
 	var result := {}
 	for y in board.grid_height:
 		for x in board.grid_width:
 			var c := Vector2i(x, y)
-			if _rect_gap(from_cell.x, from_cell.y, unit_size, c.x, c.y, 1) > rng:
+			if Rules.rect_gap(from_cell.x, from_cell.y, unit_size, c.x, c.y, 1) > rng:
 				continue
 			if not board.is_passable(c, unit_size):
 				continue
-			if _unit_at(c) != null:
+			if Rules.unit_at(c, units) != null:
 				continue
 			result[c] = true
 	return result
@@ -1426,7 +1426,7 @@ func _range_cells(center: Vector2i, rng: int) -> Array[Vector2i]:
 	for y in board.grid_height:
 		for x in board.grid_width:
 			var c := Vector2i(x, y)
-			if _manhattan(center, c) <= rng:
+			if Rules.manhattan(center, c) <= rng:
 				result.append(c)
 	return result
 
@@ -1444,7 +1444,7 @@ func _range_cells_for_targets(rng: int, targets: Array) -> Array[Vector2i]:
 			for y in board.grid_height:
 				for x in board.grid_width:
 					var c := Vector2i(x, y)
-					if not seen.has(c) and _manhattan(f, c) <= rng:
+					if not seen.has(c) and Rules.manhattan(f, c) <= rng:
 						seen[c] = true
 	var result: Array[Vector2i] = []
 	for c: Vector2i in seen:
@@ -1534,7 +1534,7 @@ func _calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 func _calc_counter(defender: Unit, striker: Unit) -> int:
 	if defender.hp <= 0:
 		return -1
-	if _unit_distance(defender, striker) > defender.range:
+	if Rules.unit_distance(defender, striker) > defender.range:
 		return -1
 	return _calc_damage(defender, striker)
 
@@ -1815,7 +1815,7 @@ func _adjacent_player_count(cell: Vector2i) -> int:
 	var count := 0
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	for dir: Vector2i in dirs:
-		var u := _unit_at(cell + dir)
+		var u := Rules.unit_at(cell + dir, units)
 		if u != null and is_instance_valid(u) and u.team == TEAM_PLAYER:
 			count += 1
 	return count
@@ -1848,7 +1848,7 @@ func _enemy_act(enemy: Unit) -> void:
 		var counter := _calc_counter(u, enemy)
 		var score: float = expected * SCORE_DMG + float(u.max_hp - u.hp) * SCORE_WOUNDED \
 			- float(maxi(0, counter)) * SCORE_COUNTER \
-			- float(_unit_distance(enemy, u)) * SCORE_DIST
+			- float(Rules.unit_distance(enemy, u)) * SCORE_DIST
 		if expected >= u.hp:
 			score += SCORE_KILL  # 可击杀：最大优先级项
 		if enemy_focus != null and u == enemy_focus:
@@ -1873,12 +1873,12 @@ func _enemy_act(enemy: Unit) -> void:
 		if str(sdef.get("type", "active")) == "active" and str(sdef.get("kind", "")) == "damage" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(sdef.get("mp_cost", 0)):
 			eff_range = maxi(eff_range, int(sdef.get("range", 1)))
-	var dist_map := _bfs_distances(enemy_cell, enemy.move, enemy.size, _path_blocked(enemy), _land_blocked(enemy))
+	var dist_map := _bfs_distances(enemy_cell, enemy.move, enemy.size, Rules.path_blocked(enemy, units), Rules.land_blocked(enemy, units))
 	var best_cell := enemy_cell
 	var best_cell_score := -1e9
 	var any_can_hit := false
 	for c: Vector2i in dist_map:
-		var can_hit := _cell_unit_distance(c, best_target) <= eff_range
+		var can_hit := Rules.cell_unit_distance(c, best_target) <= eff_range
 		var score: float = -float(dist_map[c]) * CELL_STEP \
 			- float(_adjacent_player_count(c)) * CELL_ADJ_PENALTY
 		if can_hit:
@@ -1892,9 +1892,9 @@ func _enemy_act(enemy: Unit) -> void:
 	# 没有任何可达格够得着目标 → 本回合放弃攻击，沿 BFS 向目标尽量靠近（旧逻辑）
 	if not any_can_hit:
 		best_cell = enemy_cell
-		var best_dist := _unit_distance(enemy, best_target)
+		var best_dist := Rules.unit_distance(enemy, best_target)
 		for c: Vector2i in dist_map:
-			var d := _cell_unit_distance(c, best_target)
+			var d := Rules.cell_unit_distance(c, best_target)
 			if d < best_dist:
 				best_dist = d
 				best_cell = c
@@ -1911,7 +1911,7 @@ func _enemy_move_to(enemy: Unit, cell: Vector2i) -> bool:
 	var from := board.world_to_grid(enemy.position)
 	if cell == from:
 		return false
-	var path := board.find_path(from, cell, enemy.size, _path_blocked(enemy))
+	var path := board.find_path(from, cell, enemy.size, Rules.path_blocked(enemy, units))
 	if path.is_empty():
 		return false  # 防御：不可达（正常不会发生，落点均来自同一 BFS 可达集）
 	var tw := create_tween()
@@ -1959,11 +1959,11 @@ func _enemy_try_heal(enemy: Unit) -> bool:
 		return false  # 没有残血友军，不施放
 	# 可达站位：BFS 格中距友军 ≤ 治疗射程者（格到单位 footprint 距离），按落点风格打分取最佳
 	var rng: int = int(sdef.get("range", 1))
-	var dist_map := _bfs_distances(board.world_to_grid(enemy.position), enemy.move, enemy.size, _path_blocked(enemy), _land_blocked(enemy))
+	var dist_map := _bfs_distances(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, units), Rules.land_blocked(enemy, units))
 	var best_cell := Vector2i(-1, -1)
 	var best_score := -1e9
 	for c: Vector2i in dist_map:
-		if _cell_unit_distance(c, ally) > rng:
+		if Rules.cell_unit_distance(c, ally) > rng:
 			continue
 		var score: float = -float(dist_map[c]) * CELL_STEP \
 			- float(_adjacent_player_count(c)) * CELL_ADJ_PENALTY
@@ -2011,7 +2011,7 @@ func _enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		if str(cand.get("type", "active")) == "active" and str(cand.get("kind", "")) == "damage" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
 			single_best = maxi(single_best, _calc_skill_damage(enemy, fallback_target, cand))
-	var dist_map := _bfs_distances(board.world_to_grid(enemy.position), enemy.move, enemy.size, _path_blocked(enemy), _land_blocked(enemy))
+	var dist_map := _bfs_distances(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, units), Rules.land_blocked(enemy, units))
 	var best_center := Vector2i(-1, -1)
 	var best_stage := Vector2i(-1, -1)
 	var best_score := -1.0
@@ -2057,7 +2057,7 @@ func _enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		for y in board.grid_height:
 			for x in board.grid_width:
 				var c := Vector2i(x, y)
-				if not board.is_passable(c, enemy.size) or _unit_at(c) != null:
+				if not board.is_passable(c, enemy.size) or Rules.unit_at(c, units) != null:
 					continue
 				var victims := _aoe_victims(enemy, sdef, c, TEAM_PLAYER)
 				if victims.is_empty():
@@ -2119,7 +2119,7 @@ func _enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, ce
 	var stage := Vector2i(-1, -1)
 	var stage_score := -1e9
 	for sc: Vector2i in dist_map:
-		var in_range := (_cell_unit_distance(sc, center_unit) <= rng) if center_unit != null else (_manhattan(sc, center_cell) <= rng)
+		var in_range := (Rules.cell_unit_distance(sc, center_unit) <= rng) if center_unit != null else (Rules.manhattan(sc, center_cell) <= rng)
 		if not in_range:
 			continue
 		var s: float = -float(dist_map[sc]) * CELL_STEP \
@@ -2137,7 +2137,7 @@ func _enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, ce
 ## 且伤害 ≥ 普攻七成，站远处无反击）→ 用技能；否则普攻（免费）；
 ## 兜底：普攻够不着但技能够得着 → 用技能。已行动返回 true，什么都没做返回 false
 func _enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
-	var dist_now := _unit_distance(enemy, target)
+	var dist_now := Rules.unit_distance(enemy, target)
 	var basic_dmg := _calc_damage(enemy, target)
 	var basic_can_hit := dist_now <= enemy.range
 	var basic_kill := basic_can_hit and basic_dmg >= target.hp
@@ -2175,93 +2175,6 @@ func _enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
 		await _cast_skill(enemy, best_skill, target)  # 兜底：普攻够不着但技能够得着
 		return true
 	return false
-
-
-## 曼哈顿距离（格子间距离：落点步数、aoe 格到格射程等仍用它）
-func _manhattan(a: Vector2i, b: Vector2i) -> int:
-	return absi(a.x - b.x) + absi(a.y - b.y)
-
-
-## 两轴对齐矩形的间隙（Stage 2.6 单位距离的基础）：
-## 每轴 gap = max(0, 间隔格数)，两轴求和。矩形相邻（中间无格）= 1，隔一格 = 2，斜角 = 2
-func _rect_gap(ax: int, ay: int, asz: int, bx: int, by: int, bsz: int) -> int:
-	var dx := maxi(maxi(bx - (ax + asz - 1), ax - (bx + bsz - 1)), 0)
-	var dy := maxi(maxi(by - (ay + asz - 1), ay - (by + bsz - 1)), 0)
-	return dx + dy
-
-
-## 单位间距离（footprint 矩形曼哈顿间隙）：攻击判定 / 反击 / 技能射程 / AI 评分统一用它
-## 相邻 = 1、隔一格 = 2、斜角 = 2；大单位贴邻 1×1 单位距离为 1（与 _cell_unit_distance 判定一致）
-func _unit_distance(a: Unit, b: Unit) -> int:
-	var ac := a.anchor_cell()
-	var bc := b.anchor_cell()
-	return _rect_gap(ac.x, ac.y, a.size, bc.x, bc.y, b.size)
-
-
-## 格到单位的距离：cell 视为 1×1 矩形，与 _unit_distance 同一公式
-## 用途：落点格能否攻击到目标单位（范围地砖、_compute_attackable、AI 落点评分）
-func _cell_unit_distance(cell: Vector2i, u: Unit) -> int:
-	var uc := u.anchor_cell()
-	return _rect_gap(cell.x, cell.y, 1, uc.x, uc.y, u.size)
-
-
-## 敌方占位集（穿越禁）：敌方单位 footprint 全部格子；排除 unit 自己
-func _path_blocked(unit: Unit) -> Dictionary:
-	var result := {}
-	for u: Unit in units:
-		if not is_instance_valid(u) or u == unit:
-			continue
-		if u.team == unit.team:
-			continue
-		for c: Vector2i in u.footprint_cells():
-			result[c] = true
-	return result
-
-
-## 全部单位占位集（仅禁落点）：敌我所有单位 footprint 全部格子；排除 unit 自己
-## 与 _path_blocked 配合实现友军穿越：友军格不在 path_blocked（可穿过），但在 land_blocked（不能落在上面）
-func _land_blocked(unit: Unit) -> Dictionary:
-	var result := {}
-	for u: Unit in units:
-		if not is_instance_valid(u) or u == unit:
-			continue
-		for c: Vector2i in u.footprint_cells():
-			result[c] = true
-	return result
-
-
-## 出生校验（Stage 2.6）：anchor 起 size×size 整 footprint 界内 + 全格可通过 + 无占用
-func _birth_valid(anchor: Vector2i, usz: int) -> bool:
-	if not board.is_in_bounds(anchor):
-		return false
-	for dy in range(usz):
-		for dx in range(usz):
-			var c := Vector2i(anchor.x + dx, anchor.y + dy)
-			if not board.is_in_bounds(c) or not board.is_passable(c, usz) or _unit_at(c) != null:
-				return false
-	return true
-
-
-## 所有单位占用的格子集合（footprint 全格；AI 等仍用它做全图占位参考）
-func _occupied_cells(except: Unit) -> Dictionary:
-	var result := {}
-	for u in units:
-		if not is_instance_valid(u) or u == except:
-			continue
-		for c: Vector2i in u.footprint_cells():
-			result[c] = true
-	return result
-
-
-## 查询某格上的单位：footprint 成员查询（大单位占多格，任一格命中即返回该单位）
-func _unit_at(cell: Vector2i) -> Unit:
-	for u in units:
-		if not is_instance_valid(u):
-			continue
-		for c: Vector2i in u.footprint_cells():
-			if c == cell:
-				return u
-	return null
 
 
 # ---------------- 胜负与 UI ----------------

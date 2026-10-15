@@ -82,16 +82,16 @@ func _restore_units(orig: Array[Unit]) -> void:
 
 func _test_rect_gap() -> void:
 	print("[rect_gap] 两轴对齐矩形间隙")
-	_check(m._rect_gap(0, 0, 1, 0, 1, 1) == 1, "1×1 上下相邻 = 1")
-	_check(m._rect_gap(0, 0, 1, 0, 2, 1) == 2, "1×1 隔一格 = 2")
-	_check(m._rect_gap(0, 0, 1, 1, 1, 1) == 2, "1×1 斜角 = 2")
-	_check(m._rect_gap(0, 0, 1, 0, 0, 1) == 0, "1×1 同格 = 0")
-	_check(m._rect_gap(0, 0, 2, 2, 0, 1) == 1, "2×2 右侧贴邻 1×1 = 1（#17）")
-	_check(m._rect_gap(0, 0, 2, 2, 0, 2) == 1, "2×2 贴邻 2×2 = 1")
-	_check(m._rect_gap(0, 0, 2, 3, 0, 2) == 2, "2×2 与 2×2 隔一格 = 2")
-	_check(m._rect_gap(0, 0, 3, 0, 3, 1) == 1, "3×3 下方贴邻 1×1 = 1")
-	_check(m._rect_gap(0, 0, 3, 3, 3, 3) == 2, "3×3 斜角 3×3 = 2")
-	_check(m._rect_gap(5, 5, 1, 5, 5, 1) == 0, "同格重复矩形 = 0（防御性）")
+	_check(Rules.rect_gap(0, 0, 1, 0, 1, 1) == 1, "1×1 上下相邻 = 1")
+	_check(Rules.rect_gap(0, 0, 1, 0, 2, 1) == 2, "1×1 隔一格 = 2")
+	_check(Rules.rect_gap(0, 0, 1, 1, 1, 1) == 2, "1×1 斜角 = 2")
+	_check(Rules.rect_gap(0, 0, 1, 0, 0, 1) == 0, "1×1 同格 = 0")
+	_check(Rules.rect_gap(0, 0, 2, 2, 0, 1) == 1, "2×2 右侧贴邻 1×1 = 1（#17）")
+	_check(Rules.rect_gap(0, 0, 2, 2, 0, 2) == 1, "2×2 贴邻 2×2 = 1")
+	_check(Rules.rect_gap(0, 0, 2, 3, 0, 2) == 2, "2×2 与 2×2 隔一格 = 2")
+	_check(Rules.rect_gap(0, 0, 3, 0, 3, 1) == 1, "3×3 下方贴邻 1×1 = 1")
+	_check(Rules.rect_gap(0, 0, 3, 3, 3, 3) == 2, "3×3 斜角 3×3 = 2")
+	_check(Rules.rect_gap(5, 5, 1, 5, 5, 1) == 0, "同格重复矩形 = 0（防御性）")
 
 
 func _test_unit_distance() -> void:
@@ -101,18 +101,18 @@ func _test_unit_distance() -> void:
 	var big := _mk_unit("enemy", Vector2i(5, 4), 2)  # footprint x∈{5,6}，左缘贴 a1
 	var gap2 := _mk_unit("enemy", Vector2i(6, 4), 2)  # footprint x∈{6,7}，与 a1 隔一格
 	var huge := _mk_unit("enemy", Vector2i(0, 0), 3)
-	_check(m._unit_distance(a1, b1) == 1, "1×1 贴身相邻 = 1")
-	_check(m._unit_distance(a1, big) == 1, "1×1 与右侧贴身 2×2 = 1（边缘口径，#17）")
-	_check(m._unit_distance(a1, gap2) == 2, "1×1 与右侧隔一格 2×2 = 2")
-	_check(m._unit_distance(big, huge) == m._rect_gap(5, 4, 2, 0, 0, 3), "2×2 与 3×3 与 rect_gap 同公式一致")
+	_check(Rules.unit_distance(a1, b1) == 1, "1×1 贴身相邻 = 1")
+	_check(Rules.unit_distance(a1, big) == 1, "1×1 与右侧贴身 2×2 = 1（边缘口径，#17）")
+	_check(Rules.unit_distance(a1, gap2) == 2, "1×1 与右侧隔一格 2×2 = 2")
+	_check(Rules.unit_distance(big, huge) == Rules.rect_gap(5, 4, 2, 0, 0, 3), "2×2 与 3×3 与 rect_gap 同公式一致")
 
 
 func _test_cell_unit_distance() -> void:
 	print("[cell_unit_distance] 格当 1×1 矩形")
 	var big := _mk_unit("enemy", Vector2i(4, 4), 2)
-	_check(m._cell_unit_distance(Vector2i(3, 4), big) == 1, "格紧贴 2×2 左缘 = 1")
-	_check(m._cell_unit_distance(Vector2i(4, 4), big) == 0, "格落在 2×2 footprint 内 = 0")
-	_check(m._cell_unit_distance(Vector2i(6, 5), big) == 1, "格贴 2×2 右缘 = 1")
+	_check(Rules.cell_unit_distance(Vector2i(3, 4), big) == 1, "格紧贴 2×2 左缘 = 1")
+	_check(Rules.cell_unit_distance(Vector2i(4, 4), big) == 0, "格落在 2×2 footprint 内 = 0")
+	_check(Rules.cell_unit_distance(Vector2i(6, 5), big) == 1, "格贴 2×2 右缘 = 1")
 
 
 # ---------------------------------------------------------------- AOE 族
@@ -232,13 +232,13 @@ func _test_blocked_sets() -> void:
 	var foe2 := _mk_unit("enemy", Vector2i(7, 7), 2)
 	var orig := _swap_units([me, ally, foe1, foe2])
 
-	var path: Dictionary = m._path_blocked(me)
+	var path: Dictionary = Rules.path_blocked(me, m.units)
 	_check(path.has(Vector2i(5, 5)) and not path.has(Vector2i(1, 0)),
 		"path_blocked = 仅敌方 footprint（友军格不在内 → 可穿越）")
 	_check(not path.has(Vector2i(0, 0)), "path_blocked 排除自己")
 	_check(path.has(Vector2i(8, 8)), "2×2 敌方 footprint 全格进 path_blocked（右下格 8,8）")
 
-	var land: Dictionary = m._land_blocked(me)
+	var land: Dictionary = Rules.land_blocked(me, m.units)
 	_check(land.has(Vector2i(1, 0)), "land_blocked 含友军格（不可落点）")
 	_check(land.has(Vector2i(5, 5)) and land.has(Vector2i(7, 7)) and land.has(Vector2i(8, 8)),
 		"land_blocked = 全部单位 footprint")
