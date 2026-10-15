@@ -1,0 +1,101 @@
+[
+  {
+    "id": "fireball",
+    "name": "火球术",
+    "type": "active",
+    "kind": "damage",
+    "target_team": "enemy",
+    "range": 2,
+    "power": 7,
+    "cooldown": 2,
+    "mp_cost": 3,
+    "desc": "射程2的单体法术，造成 atk+7-防御 的伤害，仍受森林减伤；敌人够不着你时无法反击"
+  },
+  {
+    "id": "heal",
+    "name": "治疗术",
+    "type": "active",
+    "kind": "heal",
+    "target_team": "ally",
+    "range": 2,
+    "power": 5,
+    "cooldown": 3,
+    "mp_cost": 2,
+    "desc": "射程2治疗友方（含自己）5 点 HP，不超过上限，不触发反击"
+  },
+  {
+    "id": "whirlwind",
+    "name": "旋风斩",
+    "type": "active",
+    "kind": "aoe",
+    "center": "self",
+    "target_team": "cell",
+    "range": 1,
+    "area": "cross",
+    "power": 4,
+    "cooldown": 3,
+    "mp_cost": 4,
+    "desc": "以自身为中心的十字范围 atk+4-防御 伤害，不触发反击、不伤友军"
+  },
+  {
+    "id": "thunder_strike",
+    "name": "雷击",
+    "type": "active",
+    "kind": "aoe",
+    "center": "unit",
+    "target_team": "enemy",
+    "range": 2,
+    "area": "cross",
+    "power": 4,
+    "cooldown": 2,
+    "mp_cost": 4,
+    "desc": "轰击2格内一名敌人及其十字邻格"
+  },
+  {
+    "id": "power_strike",
+    "name": "重击",
+    "type": "active",
+    "kind": "damage",
+    "target_team": "enemy",
+    "range": 1,
+    "power": 5,
+    "cooldown": 1,
+    "mp_cost": 1,
+    "desc": "近战单体强化攻击，atk+5-防御 并照常结算反击，冷却仅 1 回合"
+  },
+  {
+    "id": "shadow_burst",
+    "name": "暗影爆发",
+    "type": "active",
+    "kind": "aoe",
+    "center": "cell",
+    "target_team": "cell",
+    "range": 2,
+    "area": "cross",
+    "power": 5,
+    "cooldown": 3,
+    "mp_cost": 4,
+    "desc": "射程2的十字范围暗影伤害，只伤玩家"
+  },
+  {
+    "id": "toughness",
+    "name": "坚韧",
+    "type": "passive",
+    "effects": [{ "kind": "stat_boost", "stat": "def", "value": 2 }],
+    "desc": "被动：防御 +2，常驻生效"
+  },
+  {
+    "id": "swift",
+    "name": "疾风",
+    "type": "passive",
+    "effects": [{ "kind": "stat_boost", "stat": "speed", "value": 2 }],
+    "desc": "被动：速度 +2，常驻生效（更难被命中）"
+  },
+  {
+    "id": "meditation",
+    "name": "冥想",
+    "type": "passive",
+    "effects": [{ "kind": "mp_regen", "value": 2 }],
+    "desc": "被动：每回合 MP 回复 +2"
+  }
+]

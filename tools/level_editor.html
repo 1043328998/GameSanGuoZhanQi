@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>战棋原型 · 关卡编辑器</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Microsoft YaHei", sans-serif; background: #f0f2ea; color: #333; }
+  header { background: #3e5c3a; color: #fff; padding: 10px 16px; }
+  header h1 { font-size: 18px; margin-bottom: 6px; }
+  header .tip { font-size: 12px; line-height: 1.7; color: #d8e6d0; }
+  .toolbar-top { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #e2e8d8; flex-wrap: wrap; }
+  .toolbar-top label { font-size: 13px; }
+  .toolbar-top input[type=number] { width: 56px; padding: 3px 6px; }
+  .toolbar-top input[type=text] { width: 160px; padding: 3px 6px; }
+  button { padding: 5px 14px; border: 1px solid #8aa383; background: #fff; border-radius: 4px; cursor: pointer; font-size: 13px; }
+  button:hover { background: #eef4e8; }
+  .main { display: flex; gap: 12px; padding: 12px 16px; }
+  .panel { background: #fff; border: 1px solid #cdd6c2; border-radius: 6px; padding: 10px; }
+  .panel h2 { font-size: 14px; margin-bottom: 8px; color: #3e5c3a; }
+  .tool-btn { display: block; width: 120px; margin-bottom: 6px; text-align: left; }
+  .tool-btn.active { background: #3e5c3a; color: #fff; border-color: #3e5c3a; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #canvas { border: 1px solid #aab8a0; background: #9ec878; cursor: crosshair; display: block; }
+  .prop-row { margin-bottom: 8px; font-size: 13px; }
+  .prop-row label { display: inline-block; width: 62px; }
+  .prop-row input { width: 90px; padding: 3px 6px; }
+  #prop-panel .empty { color: #999; font-size: 13px; }
+  #delete-unit { background: #c05046; color: #fff; border-color: #a03a31; margin-top: 6px; }
+  .footer-note { padding: 0 16px 14px; font-size: 12px; color: #777; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>战棋原型 · 关卡编辑器（Godot 4.7 用）</h1>
+  <div class="tip">
+    操作说明：左侧选择工具后，在棋盘上<b>点击/拖动绘制地形</b>（地形笔刷可配高度 Ⅰ~Ⅳ，导出为 "forest#3" 格式）；
+    选择“玩家单位/敌人单位”后先设<b>新单位体型</b>，在空格上<b>单击放置</b>（2×2/3×3 以点击格为左上角锚点向右下扩展，越界或与已有单位重叠会拒绝放置）；
+    <b>再次点击已放置的单位</b>可在右侧面板编辑名称/HP/移动力/攻击力/防御力/攻击距离/体型，或删除。
+    完成后点“导出 JSON”下载关卡文件，请将其保存到 Godot 项目的 <b>levels</b> 目录（如 levels/level_01.json）。
+  </div>
+</header>
+
+<div class="toolbar-top">
+  <label>棋盘宽 <input type="number" id="grid-w" value="12" min="4" max="40"></label>
+  <label>高 <input type="number" id="grid-h" value="10" min="4" max="40"></label>
+  <button id="apply-size">应用尺寸</button>
+  <label>关卡名称 <input type="text" id="level-name" value="原型关卡 01"></label>
+  <button id="export-json">导出 JSON</button>
+  <button id="import-json">导入 JSON</button>
+  <button id="clear-board">清空棋盘</button>
+  <input type="file" id="import-file" accept=".json,application/json" style="display:none">
+</div>
+
+<div class="main">
+  <div class="panel">
+    <h2>工具栏</h2>
+    <button class="tool-btn active" data-tool="plain"><span class="swatch" style="background:#9ec878"></span>平地笔刷</button>
+    <button class="tool-btn" data-tool="obstacle"><span class="swatch" style="background:#525258"></span>障碍物（不可通行）</button>
+    <button class="tool-btn" data-tool="forest"><span class="swatch" style="background:#4c8c52"></span>森林（防御+2）</button>
+    <div class="prop-row" style="margin-top:8px"><label>笔刷高度</label>
+      <select id="brush-height">
+        <option value="1">Ⅰ（1×1 可走）</option>
+        <option value="2">Ⅱ（仅 2×2 可走）</option>
+        <option value="3">Ⅲ（仅 3×3 可走）</option>
+        <option value="4">Ⅳ（目前谁都上不去）</option>
+      </select>
+    </div>
+    <div class="prop-row"><label>新单位体型</label>
+      <select id="new-size">
+        <option value="1">1×1</option>
+        <option value="2">2×2</option>
+        <option value="3">3×3</option>
+      </select>
+    </div>
+    <button class="tool-btn" data-tool="player"><span class="swatch" style="background:#4a90d9"></span>玩家单位</button>
+    <button class="tool-btn" data-tool="enemy"><span class="swatch" style="background:#d9544a"></span>敌人单位</button>
+  </div>
+
+  <div>
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <div class="panel" id="prop-panel">
+    <h2>单位属性</h2>
+    <div id="prop-empty" class="empty">未选中单位。<br>点击棋盘上已放置的单位进行编辑。</div>
+    <div id="prop-form" style="display:none">
+      <div class="prop-row"><label>阵营</label><input id="p-team" disabled></div>
+      <div class="prop-row"><label>名称</label><input id="p-name"></div>
+      <div class="prop-row"><label>HP</label><input id="p-hp" type="number" min="1"></div>
+      <div class="prop-row"><label>MP</label><input id="p-mp" type="number" min="0" placeholder="留空=不配"></div>
+      <div class="prop-row"><label>移动力</label><input id="p-move" type="number" min="0"></div>
+      <div class="prop-row"><label>攻击力</label><input id="p-atk" type="number" min="0"></div>
+      <div class="prop-row"><label>防御力</label><input id="p-def" type="number" min="0"></div>
+      <div class="prop-row"><label>攻击距离</label><input id="p-range" type="number" min="1"></div>
+      <div class="prop-row"><label>技</label><input id="p-skill" type="number" min="0"></div>
+      <div class="prop-row"><label>速</label><input id="p-speed" type="number" min="0"></div>
+      <div class="prop-row"><label>职业</label><select id="p-class"></select></div>
+      <div class="prop-row" id="p-level-row" style="display:none"><label>等级</label><input id="p-level" type="number" min="1" value="1"></div>
+      <div class="prop-row"><label>体型</label>
+        <select id="p-size">
+          <option value="1">1×1</option>
+          <option value="2">2×2</option>
+          <option value="3">3×3</option>
+        </select>
+      </div>
+      <div class="prop-row"><label>技能</label><span id="p-skills"></span></div>
+      <button id="delete-unit">删除该单位</button>
+    </div>
+  </div>
+</div>
+
+<div class="footer-note">格子逻辑尺寸固定为 64（与 Godot 原型一致），此处仅影响显示大小。地形只记录非平地格子。</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- 常量 ----------
+  var CELL = 40;               // 画布显示用的格子像素（导出的 cell_size 固定 64）
+  var EXPORT_CELL_SIZE = 64;
+  var COLORS = {
+    plain: "#9ec878",
+    obstacle: "#525258",
+    forest: "#4c8c52",
+    gridLine: "rgba(40,60,40,0.25)",
+    player: "#4a90d9",
+    enemy: "#d9544a",
+    selected: "#ffe14d",
+    footprint: "rgba(255,255,255,0.35)"   // 大单位 footprint 轮廓（未选中时的半透明描边）
+  };
+  // 地貌高度叠加层（与 Godot 侧程序色阶/生成器一致）：h2 偏暖 ~28% / h3 橙棕 ~35% / h4 深岩 ~45%
+  var HEIGHT_TINT = {
+    2: "rgba(196,132,82,0.28)",
+    3: "rgba(156,86,44,0.35)",
+    4: "rgba(68,58,52,0.45)"
+  };
+  var ROMAN = { 2: "Ⅱ", 3: "Ⅲ", 4: "Ⅳ" };  // 画布角标（Ⅰ 不显示）
+  var TERRAIN_RE = /^(plain|obstacle|forest)(?:#([1-4]))?$/;  // 导入校验：值 = 地貌 [+ "#高度"]
+  var UNIT_DEFAULTS = {
+    player: { hp: 20, move: 4, atk: 8, def: 3, range: 1 },
+    enemy:  { hp: 12, move: 3, atk: 6, def: 1, range: 1 }
+  };
+  // 技能目录：必须与 Godot 项目的 data/skills.json 保持一致（手工同步，id + 显示名 + 类型 + MP 消耗 + 说明）
+  // type:"passive" 为被动技能（常驻生效，无按钮），勾选后同样进 "skills" 数组
+  var SKILL_CATALOG = [
+    { id: "fireball", name: "火球术", type: "active", mp_cost: 3, desc: "射程2单体法术，atk+7-防御，森林减伤，敌人够不着则无反击" },
+    { id: "heal", name: "治疗术", type: "active", mp_cost: 2, desc: "射程2治疗友方5点HP，不超过上限，不触发反击" },
+    { id: "whirlwind", name: "旋风斩", type: "active", mp_cost: 4, center: "self", desc: "以自身为中心十字5格敌人各受atk+4-防御伤害，不反击不伤友军" },
+    { id: "thunder_strike", name: "雷击", type: "active", mp_cost: 4, center: "unit", desc: "轰击2格内一名敌人及其十字邻格（Stage 2.5 新增，法师第二技能，与 data/skills.json 手工同步）" },
+    { id: "power_strike", name: "重击", type: "active", mp_cost: 1, desc: "近战单体atk+5-防御，照常结算反击，冷却仅1回合" },
+    { id: "shadow_burst", name: "暗影爆发", type: "active", mp_cost: 4, center: "cell", desc: "射程2十字范围暗影伤害，只伤玩家（Stage 2.4 敌方萨满 AOE，与 data/skills.json 手工同步）" },
+    { id: "toughness", name: "坚韧", type: "passive", mp_cost: 0, desc: "被动：防御+2，常驻生效" },
+    { id: "swift", name: "疾风", type: "passive", mp_cost: 0, desc: "被动：速度+2，常驻生效（更难被命中）" },
+    { id: "meditation", name: "冥想", type: "passive", mp_cost: 0, desc: "被动：每回合MP回复+2" }
+  ];
+  // 职业目录：必须与 Godot 项目的 data/classes.json 保持一致（手工同步，仅 id + 显示名）
+  var CLASS_CATALOG = [
+    { id: "sword", name: "剑士" },
+    { id: "archer", name: "弓手" },
+    { id: "mage", name: "法师" },
+    { id: "priest", name: "祭司" },
+    { id: "bandit", name: "盗匪" },
+    { id: "warlock", name: "术士" },   // Stage 2.3 新增敌人职业，与 data/classes.json 手工同步
+    { id: "berserker", name: "狂战士" }, // Stage 2.4 新增，玩家前排 AOE 近战
+    { id: "shaman", name: "萨满" },     // Stage 2.4 新增，敌方后排 AOE 炮
+    { id: "witchdoctor", name: "巫医" }, // Stage 2.4 新增，敌方治疗
+    { id: "heavy", name: "重盾" },
+    { id: "behemoth", name: "巨兽" },    // Stage 2.6 新增，2×2 活动城墙（与 data/classes.json 手工同步）
+    { id: "golem", name: "魔像" },       // Stage 2.7 新增，玩家 2×2 重型前排（与 data/classes.json 手工同步，双份同步勿漏）
+    { id: "titan", name: "泰坦" }        // Stage 2.7 新增，敌方 3×3 Boss（与 data/classes.json 手工同步，双份同步勿漏）
+  ];
+
+  // ---------- 状态 ----------
+  var gridW = 12, gridH = 10;
+  var terrains = {};           // "x,y" -> "obstacle"/"forest"/"forest#3"（只记录非平地或高度≠Ⅰ的格；Stage 2.6 支持 "#高度"）
+  var units = [];              // {id, team, name, x, y, size, hp, move, atk, def, range}（x,y = footprint 左上角锚点）
+  var nextId = 1;
+  var tool = "plain";          // 当前工具：plain/obstacle/forest/player/enemy
+  var selectedUnitId = null;   // 右侧属性面板选中的单位
+  var painting = false;        // 是否正在拖动绘制地形
+
+  // ---------- DOM ----------
+  var canvas = document.getElementById("canvas");
+  var ctx = canvas.getContext("2d");
+
+  function key(x, y) { return x + "," + y; }
+
+  // ---------- 渲染 ----------
+  function resizeCanvas() {
+    canvas.width = gridW * CELL;
+    canvas.height = gridH * CELL;
+  }
+
+  function draw() {
+    // 地形（含高度叠加与角标：terrains 值可能是 "forest#3"）
+    for (var y = 0; y < gridH; y++) {
+      for (var x = 0; x < gridW; x++) {
+        var parsed = parseTerrain(terrains[key(x, y)] || "plain");
+        ctx.fillStyle = COLORS[parsed.t];
+        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+        if (parsed.h > 1) {
+          ctx.fillStyle = HEIGHT_TINT[parsed.h];          // 高度色阶叠加层
+          ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+          ctx.fillStyle = "rgba(255,255,255,0.9)";        // 右上角罗马数字角标（Ⅰ 不显示）
+          ctx.font = "bold 12px Microsoft YaHei, sans-serif";
+          ctx.textAlign = "right";
+          ctx.fillText(ROMAN[parsed.h], x * CELL + CELL - 3, y * CELL + 13);
+        }
+      }
+    }
+    // 网格线
+    ctx.strokeStyle = COLORS.gridLine;
+    ctx.lineWidth = 1;
+    for (var i = 0; i <= gridW; i++) {
+      ctx.beginPath(); ctx.moveTo(i * CELL + 0.5, 0); ctx.lineTo(i * CELL + 0.5, canvas.height); ctx.stroke();
+    }
+    for (var j = 0; j <= gridH; j++) {
+      ctx.beginPath(); ctx.moveTo(0, j * CELL + 0.5); ctx.lineTo(canvas.width, j * CELL + 0.5); ctx.stroke();
+    }
+    // 单位（色块随体型铺满 footprint；选中单位画黄色外轮廓，未选中的大单位画半透明 footprint 轮廓）
+    units.forEach(function (u) {
+      var us = u.size || 1;
+      var px = u.x * CELL + 3, py = u.y * CELL + 3, s = CELL * us - 6;
+      ctx.fillStyle = COLORS[u.team];
+      ctx.fillRect(px, py, s, s);
+      if (u.id === selectedUnitId) {
+        ctx.strokeStyle = COLORS.selected;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(u.x * CELL + 1.5, u.y * CELL + 1.5, CELL * us - 3, CELL * us - 3);
+      } else if (us > 1) {
+        ctx.strokeStyle = COLORS.footprint;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(u.x * CELL + 1.5, u.y * CELL + 1.5, CELL * us - 3, CELL * us - 3);
+      }
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 11px Microsoft YaHei, sans-serif";
+      ctx.textAlign = "center";
+      var cx = u.x * CELL + CELL * us / 2, cy = u.y * CELL + CELL * us / 2;
+      ctx.fillText(u.name + (us > 1 ? " " + us + "×" + us : ""), cx, cy - 2);
+      ctx.fillText("HP" + u.hp, cx, cy + 11);
+    });
+  }
+
+  // 解析 terrains 值："forest#3" -> {t:"forest", h:3}；缺省/非法按平地 Ⅰ 级（与 Godot setup 防御一致）
+  function parseTerrain(v) {
+    var m = TERRAIN_RE.exec(String(v || "plain"));
+    if (!m) return { t: "plain", h: 1 };
+    return { t: m[1], h: m[2] ? parseInt(m[2], 10) : 1 };
+  }
+
+  // 反向格式化：h>1 输出 "forest#3"，否则 "forest"（与 Godot serialize_terrains 一致）
+  function formatTerrain(t, h) {
+    return h > 1 ? t + "#" + h : t;
+  }
+
+  function redraw() { draw(); }
+
+  // ---------- 棋盘操作 ----------
+  // footprint 成员查询：格落在任一单位的 size×size 占用矩形内即返回该单位（大单位任一格可点选）
+  function unitAt(x, y) {
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i], us = u.size || 1;
+      if (x >= u.x && x < u.x + us && y >= u.y && y < u.y + us) return u;
+    }
+    return null;
+  }
+
+  // 出生校验（与 Godot _birth_valid 同规则）：anchor 起 size×size 全在界内，且不与任何单位重叠
+  // ignoreId：校验"改体型"时忽略单位自身
+  function footprintValid(x, y, size, ignoreId) {
+    if (x < 0 || y < 0 || x + size > gridW || y + size > gridH) return false;
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i], us = u.size || 1;
+      if (u.id === ignoreId) continue;
+      if (x < u.x + us && x + size > u.x && y < u.y + us && y + size > u.y) return false; // 矩形相交
+    }
+    return true;
+  }
+
+  function removeUnit(id) {
+    units = units.filter(function (u) { return u.id !== id; });
+    if (selectedUnitId === id) selectUnit(null);
+    redraw();
+  }
+
+  // 绘制地形：平地笔刷擦除；障碍/森林按"笔刷高度"写 "tool" 或 "tool#h"（同格重画即改高度）
+  function paintTerrain(x, y) {
+    if (tool === "plain") {
+      delete terrains[key(x, y)];
+    } else {
+      var h = parseInt(document.getElementById("brush-height").value, 10) || 1;
+      terrains[key(x, y)] = formatTerrain(tool, h);
+    }
+    redraw();
+  }
+
+  // 放置单位：体型取"新单位体型"下拉；anchor = 点击格，向右下扩展；
+  // footprint 越界或与已有单位重叠 → 拒绝并提示（与 Godot 出生校验一致）
+  function placeUnit(x, y) {
+    var team = tool === "player" ? "player" : "enemy";
+    var size = parseInt(document.getElementById("new-size").value, 10) || 1;
+    if (!footprintValid(x, y, size, null)) {
+      alert("体型 " + size + "×" + size + " 放不下：footprint 越界或与已有单位重叠。\n锚点 = 点击格，向右下扩展。");
+      return;
+    }
+    var d = UNIT_DEFAULTS[team];
+    var u = {
+      id: nextId++,
+      team: team,
+      name: team === "player" ? "玩家单位" : "敌人单位",
+      x: x, y: y,
+      size: size,               // 体型 1/2/3（Stage 2.6，导出为 "size" 字段）
+      hp: d.hp, move: d.move, atk: d.atk, def: d.def, range: d.range,
+      skill: 5, speed: 5,       // 技/速，与 Godot unit.gd 默认值一致
+      skills: [],               // 已装备技能 id 列表，默认空（对应 data/skills.json）
+      mp: null,                 // 法力上限，null = 不配（无蓝条）
+      klass: "",                // 职业 id，空 = 无职业（手动数值）
+      level: 1                  // 等级（选职业时按 classes.json 成长公式算属性）
+    };
+    units.push(u);
+    selectUnit(u.id);
+    redraw();
+  }
+
+  // ---------- 画布事件 ----------
+  function eventCell(e) {
+    var rect = canvas.getBoundingClientRect();
+    var x = Math.floor((e.clientX - rect.left) / CELL);
+    var y = Math.floor((e.clientY - rect.top) / CELL);
+    if (x < 0 || y < 0 || x >= gridW || y >= gridH) return null;
+    return { x: x, y: y };
+  }
+
+  canvas.addEventListener("mousedown", function (e) {
+    var c = eventCell(e);
+    if (!c) return;
+    var u = unitAt(c.x, c.y);
+    if (u) {
+      // 点击已放置单位：选中编辑（不替换）
+      selectUnit(u.id);
+      return;
+    }
+    if (tool === "player" || tool === "enemy") {
+      placeUnit(c.x, c.y);
+    } else {
+      painting = true;
+      paintTerrain(c.x, c.y);
+    }
+  });
+
+  canvas.addEventListener("mousemove", function (e) {
+    if (!painting) return;
+    var c = eventCell(e);
+    if (c) paintTerrain(c.x, c.y);
+  });
+
+  document.addEventListener("mouseup", function () { painting = false; });
+
+  // ---------- 工具栏 ----------
+  var toolBtns = document.querySelectorAll(".tool-btn");
+  toolBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      toolBtns.forEach(function (b) { b.classList.remove("active"); });
+      btn.classList.add("active");
+      tool = btn.getAttribute("data-tool");
+    });
+  });
+
+  // ---------- 属性面板 ----------
+  var propEmpty = document.getElementById("prop-empty");
+  var propForm = document.getElementById("prop-form");
+  var fields = {
+    team: document.getElementById("p-team"),
+    name: document.getElementById("p-name"),
+    hp: document.getElementById("p-hp"),
+    mp: document.getElementById("p-mp"),
+    move: document.getElementById("p-move"),
+    atk: document.getElementById("p-atk"),
+    def: document.getElementById("p-def"),
+    range: document.getElementById("p-range"),
+    skill: document.getElementById("p-skill"),
+    speed: document.getElementById("p-speed"),
+    klass: document.getElementById("p-class"),
+    level: document.getElementById("p-level"),
+    size: document.getElementById("p-size")
+  };
+  var levelRow = document.getElementById("p-level-row");
+
+  // 职业下拉框：第一项"无职业(手动数值)"，其余与 CLASS_CATALOG 同步
+  (function buildClassOptions() {
+    var sel = fields.klass;
+    var first = document.createElement("option");
+    first.value = "";
+    first.textContent = "无职业(手动数值)";
+    sel.appendChild(first);
+    CLASS_CATALOG.forEach(function (c) {
+      var opt = document.createElement("option");
+      opt.value = c.id;
+      opt.textContent = c.name;
+      sel.appendChild(opt);
+    });
+  })();
+
+  function getSelectedUnit() {
+    for (var i = 0; i < units.length; i++) {
+      if (units[i].id === selectedUnitId) return units[i];
+    }
+    return null;
+  }
+
+  // 技能勾选区：按 SKILL_CATALOG 动态生成 checkbox，勾选状态写回 u.skills
+  var skillBox = document.getElementById("p-skills");
+
+  function renderSkills(u) {
+    skillBox.innerHTML = "";
+    SKILL_CATALOG.forEach(function (s) {
+      var label = document.createElement("label");
+      label.style.marginRight = "8px";
+      label.style.whiteSpace = "nowrap";
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = s.id;
+      cb.checked = u && u.skills.indexOf(s.id) >= 0;
+      cb.addEventListener("change", function () {
+        var unit = getSelectedUnit();
+        if (!unit) return;
+        if (cb.checked) {
+          if (unit.skills.indexOf(s.id) < 0) unit.skills.push(s.id);
+        } else {
+          unit.skills = unit.skills.filter(function (id) { return id !== s.id; });
+        }
+      });
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(s.name));
+      skillBox.appendChild(label);
+    });
+  }
+
+  function selectUnit(id) {
+    selectedUnitId = id;
+    var u = getSelectedUnit();
+    if (!u) {
+      propEmpty.style.display = "";
+      propForm.style.display = "none";
+      renderSkills(null);
+    } else {
+      propEmpty.style.display = "none";
+      propForm.style.display = "";
+      fields.team.value = u.team === "player" ? "玩家" : "敌人";
+      fields.name.value = u.name;
+      fields.hp.value = u.hp;
+      fields.mp.value = u.mp === null || u.mp === undefined ? "" : u.mp;   // 回显，空=不配
+      fields.move.value = u.move;
+      fields.atk.value = u.atk;
+      fields.def.value = u.def;
+      fields.range.value = u.range;
+      fields.skill.value = u.skill;
+      fields.speed.value = u.speed;
+      fields.klass.value = u.klass || "";
+      fields.level.value = u.level || 1;
+      fields.size.value = String(u.size || 1);   // 体型回显（Stage 2.6）
+      levelRow.style.display = u.klass ? "" : "none";   // 选职业时才显示等级输入
+      renderSkills(u);
+    }
+    redraw();
+  }
+
+  function bindProp(field, prop, isInt) {
+    fields[field].addEventListener("input", function () {
+      var u = getSelectedUnit();
+      if (!u) return;
+      var v = fields[field].value;
+      u[prop] = isInt ? (parseInt(v, 10) || 0) : v;
+      redraw();
+    });
+  }
+  bindProp("name", "name", false);
+  bindProp("hp", "hp", true);
+  bindProp("move", "move", true);
+  bindProp("atk", "atk", true);
+  bindProp("def", "def", true);
+  bindProp("range", "range", true);
+  bindProp("skill", "skill", true);
+  bindProp("speed", "speed", true);
+  // 职业下拉：切换时显示/隐藏等级行并写回 u.klass
+  fields.klass.addEventListener("change", function () {
+    var u = getSelectedUnit();
+    if (!u) return;
+    u.klass = fields.klass.value;
+    levelRow.style.display = u.klass ? "" : "none";
+    redraw();
+  });
+  // 等级绑定（仅选职业时有意义）
+  fields.level.addEventListener("input", function () {
+    var u = getSelectedUnit();
+    if (!u) return;
+    u.level = parseInt(fields.level.value, 10) || 1;
+    redraw();
+  });
+  // 体型绑定（Stage 2.6）：改体型即时做出生校验（界内 + 不与其他单位重叠），非法则回退
+  fields.size.addEventListener("change", function () {
+    var u = getSelectedUnit();
+    if (!u) return;
+    var v = parseInt(fields.size.value, 10) || 1;
+    if (!footprintValid(u.x, u.y, v, u.id)) {
+      alert("体型 " + v + "×" + v + " 放不下：footprint 越界或与已有单位重叠，已恢复原体型。");
+      fields.size.value = String(u.size || 1);
+      return;
+    }
+    u.size = v;
+    redraw();
+  });
+  // MP 单独绑定：留空 = 不配（null = 无蓝条），填写非负整数 = 法力上限
+  fields.mp.addEventListener("input", function () {
+    var u = getSelectedUnit();
+    if (!u) return;
+    var v = fields.mp.value;
+    u.mp = v === "" ? null : (parseInt(v, 10) || 0);
+    redraw();
+  });
+
+  document.getElementById("delete-unit").addEventListener("click", function () {
+    if (selectedUnitId !== null) removeUnit(selectedUnitId);
+  });
+
+  // ---------- 尺寸 / 清空 ----------
+  document.getElementById("apply-size").addEventListener("click", function () {
+    var w = parseInt(document.getElementById("grid-w").value, 10);
+    var h = parseInt(document.getElementById("grid-h").value, 10);
+    if (!w || !h || w < 4 || h < 4 || w > 40 || h > 40) {
+      alert("棋盘宽高需在 4 ~ 40 之间");
+      return;
+    }
+    gridW = w; gridH = h;
+    // 越界的地形与单位直接裁剪（单位按整个 footprint 判定，Stage 2.6）
+    Object.keys(terrains).forEach(function (k) {
+      var p = k.split(",");
+      if (parseInt(p[0], 10) >= w || parseInt(p[1], 10) >= h) delete terrains[k];
+    });
+    units = units.filter(function (u) {
+      var us = u.size || 1;
+      return u.x + us <= w && u.y + us <= h;
+    });
+    selectUnit(null);
+    resizeCanvas();
+    redraw();
+  });
+
+  document.getElementById("clear-board").addEventListener("click", function () {
+    if (!confirm("确定要清空整个棋盘吗？")) return;
+    terrains = {};
+    units = [];
+    selectUnit(null);
+    redraw();
+  });
+
+  // ---------- 导出 / 导入 ----------
+  document.getElementById("export-json").addEventListener("click", function () {
+    // 出生校验（Stage 2.6）：所有单位 footprint 界内 + 互不重叠，违例 alert 且不导出
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i], us = u.size || 1;
+      if (u.x < 0 || u.y < 0 || u.x + us > gridW || u.y + us > gridH) {
+        alert("导出中止：单位「" + u.name + "」的 " + us + "×" + us + " footprint 越界。\n请调整后重新导出。");
+        return;
+      }
+      for (var j = i + 1; j < units.length; j++) {
+        var v = units[j], vs = v.size || 1;
+        if (u.x < v.x + vs && u.x + us > v.x && u.y < v.y + vs && u.y + us > v.y) {
+          alert("导出中止：单位「" + u.name + "」与「" + v.name + "」的 footprint 重叠。\n请调整后重新导出。");
+          return;
+        }
+      }
+    }
+    var out = {
+      name: document.getElementById("level-name").value || "未命名关卡",
+      grid_width: gridW,
+      grid_height: gridH,
+      cell_size: EXPORT_CELL_SIZE,
+      terrains: terrains,
+      units: units.map(function (u) {
+        var out = {
+          team: u.team, name: u.name, x: u.x, y: u.y,
+          size: u.size || 1,   // 体型（Stage 2.6，缺省 1）
+          hp: u.hp, move: u.move, atk: u.atk, def: u.def, range: u.range,
+          skill: u.skill | 0, speed: u.speed | 0,   // 技/速
+          skills: (u.skills || []).slice()   // 已装备技能 id 列表
+        };
+        if (u.mp !== null && u.mp !== undefined) out.mp = u.mp;  // 仅配置了 MP 才导出
+        if (u.klass) { out.class = u.klass; out.level = u.level || 1; }  // 仅选了职业才导出
+        return out;
+      })
+    };
+    var blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "level_01.json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+  });
+
+  var importFile = document.getElementById("import-file");
+  document.getElementById("import-json").addEventListener("click", function () {
+    importFile.click();
+  });
+  importFile.addEventListener("change", function () {
+    var f = importFile.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = JSON.parse(reader.result);
+        if (typeof data.grid_width !== "number" || typeof data.grid_height !== "number") {
+          throw new Error("缺少 grid_width / grid_height");
+        }
+        gridW = data.grid_width;
+        gridH = data.grid_height;
+        document.getElementById("grid-w").value = gridW;
+        document.getElementById("grid-h").value = gridH;
+        document.getElementById("level-name").value = data.name || "未命名关卡";
+        terrains = {};
+        var ts = data.terrains || {};
+        Object.keys(ts).forEach(function (k) {
+          var p = k.split(",");
+          var x = parseInt(p[0], 10), y = parseInt(p[1], 10);
+          // 值格式 "forest" 或 "forest#3"（Stage 2.6 高度），非法值忽略（与 Godot setup 防御一致）
+          var m = TERRAIN_RE.exec(String(ts[k]));
+          if (x >= 0 && y >= 0 && x < gridW && y < gridH && m) {
+            terrains[k] = formatTerrain(m[1], m[2] ? parseInt(m[2], 10) : 1);
+          }
+        });
+        units = [];
+        nextId = 1;
+        (data.units || []).forEach(function (u) {
+          if (!u || typeof u.x !== "number" || typeof u.y !== "number") return;
+          var usz = (typeof u.size === "number") ? Math.min(3, Math.max(1, u.size | 0)) : 1;  // 体型缺省 1
+          if (u.x < 0 || u.y < 0 || u.x + usz > gridW || u.y + usz > gridH) return;  // footprint 越界跳过
+          // footprint 与已导入单位重叠跳过（矩形相交判定，同导出前校验规则）
+          var overlap = units.some(function (v) {
+            var vs = v.size || 1;
+            return u.x < v.x + vs && u.x + usz > v.x && u.y < v.y + vs && u.y + usz > v.y;
+          });
+          if (overlap) return;
+          units.push({
+            id: nextId++,
+            team: u.team === "enemy" ? "enemy" : "player",
+            name: String(u.name || "单位"),
+            x: u.x, y: u.y,
+            size: usz,
+            hp: u.hp | 0, move: u.move | 0, atk: u.atk | 0, def: u.def | 0, range: u.range | 0,
+            skill: (typeof u.skill === "number" ? u.skill : 5) | 0,
+            speed: (typeof u.speed === "number" ? u.speed : 5) | 0,
+            // 职业：仅保留 CLASS_CATALOG 内的合法 id，否则视为无职业（手动数值）
+            klass: CLASS_CATALOG.some(function (c) { return c.id === u["class"]; }) ? u["class"] : "",
+            level: (typeof u.level === "number" && u.level >= 1) ? (u.level | 0) : 1,
+            // MP：仅接受非负整数，缺失或非法则为 null（不配，无蓝条）
+            mp: (typeof u.mp === "number" && u.mp >= 0) ? (u.mp | 0) : null,
+            // 技能：仅保留合法 id（与 SKILL_CATALOG 一致），缺失或非数组则为空
+            skills: Array.isArray(u.skills)
+              ? u.skills.filter(function (id) {
+                  return SKILL_CATALOG.some(function (s) { return s.id === id; });
+                })
+              : []
+          });
+        });
+        selectUnit(null);
+        resizeCanvas();
+        redraw();
+      } catch (err) {
+        alert("导入失败：" + err.message);
+      }
+      importFile.value = "";
+    };
+    reader.readAsText(f);
+  });
+
+  // ---------- 初始化 ----------
+  resizeCanvas();
+  draw();
+})();
+</script>
+
+</body>
+</html>
