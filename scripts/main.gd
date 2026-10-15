@@ -1573,6 +1573,27 @@ func _enemy_expected_damage(enemy: Unit, target: Unit) -> int:
 	return best
 
 
+## 单目标评分（_enemy_act ① 与机会攻击 ②.5 共用，调平衡只改这里）：
+## 期望伤害 + 残血补刀倾向 - 反击成本 - 距离成本 + 可击杀大奖 + 集火加成
+func _enemy_target_score(enemy: Unit, u: Unit) -> float:
+	const SCORE_KILL := 100.0        # 可击杀奖励（本回合预计伤害 ≥ 目标 hp）
+	const SCORE_DMG := 1.0           # 每点期望伤害
+	const SCORE_WOUNDED := 0.3       # 每点已损生命（残血补刀倾向）
+	const SCORE_COUNTER := 0.6       # 每点自身要承受的反击伤害（惩罚）
+	const SCORE_DIST := 0.5          # 每点曼哈顿距离（接近成本）
+	const SCORE_FOCUS := 30.0        # 目标是本回合集火对象
+	var expected: int = _enemy_expected_damage(enemy, u)
+	var counter: int = _calc_counter(u, enemy)
+	var score: float = expected * SCORE_DMG + float(u.max_hp - u.hp) * SCORE_WOUNDED \
+		- float(maxi(0, counter)) * SCORE_COUNTER \
+		- float(Rules.unit_distance(enemy, u)) * SCORE_DIST
+	if expected >= u.hp:
+		score += SCORE_KILL  # 可击杀：最大优先级项
+	if enemy_focus != null and u == enemy_focus:
+		score += SCORE_FOCUS
+	return score
+
+
 ## 与 get_reachable 同规则的 BFS（带步数）：整 footprint 可通过才前进，落点整体验证
 ## path_blocked = 敌方占位（穿越禁）；land_blocked = 全部单位占位（仅禁落点）；返回 锚点->步数（AI 落点评分用）
 func _bfs_distances(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary) -> Dictionary:
@@ -1612,13 +1633,7 @@ func _adjacent_player_count(cell: Vector2i) -> int:
 ## ② 在可达格中按落点评分（够得着/森林/被围/步数）选落点；够不着就沿 BFS 尽量靠近，本回合不攻击
 ## ③ 到点后再决策：技能点杀 > 射程优势（站远处无反击）> 普攻；技能走 _cast_skill（await，自管 busy）
 func _enemy_act(enemy: Unit) -> void:
-	# ---- 评分常量（调平衡只改这里） ----
-	const SCORE_KILL := 100.0        # 可击杀奖励（本回合预计伤害 ≥ 目标 hp）
-	const SCORE_DMG := 1.0           # 每点期望伤害
-	const SCORE_WOUNDED := 0.3       # 每点已损生命（残血补刀倾向）
-	const SCORE_COUNTER := 0.6       # 每点自身要承受的反击伤害（惩罚）
-	const SCORE_DIST := 0.5          # 每点曼哈顿距离（接近成本）
-	const SCORE_FOCUS := 30.0        # 目标是本回合集火对象
+	# ---- 落点评分常量（目标评分常量在 _enemy_target_score 里，两处分开调） ----
 	const CELL_CAN_HIT := 40.0       # 落点能攻击到目标（硬性前提；打不到的格子只在够不着时用于靠近）
 	const CELL_FOREST := 12.0        # 森林格（防御加成 +2）
 	const CELL_ADJ_PENALTY := 2.0    # 每个相邻玩家单位（避免被围）
@@ -1630,15 +1645,7 @@ func _enemy_act(enemy: Unit) -> void:
 	for u: Unit in units:
 		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
 			continue
-		var expected := _enemy_expected_damage(enemy, u)
-		var counter := _calc_counter(u, enemy)
-		var score: float = expected * SCORE_DMG + float(u.max_hp - u.hp) * SCORE_WOUNDED \
-			- float(maxi(0, counter)) * SCORE_COUNTER \
-			- float(Rules.unit_distance(enemy, u)) * SCORE_DIST
-		if expected >= u.hp:
-			score += SCORE_KILL  # 可击杀：最大优先级项
-		if enemy_focus != null and u == enemy_focus:
-			score += SCORE_FOCUS
+		var score: float = _enemy_target_score(enemy, u)
 		if score > best_score:
 			best_score = score
 			best_target = u
@@ -1647,10 +1654,10 @@ func _enemy_act(enemy: Unit) -> void:
 	# ---- ② 治疗判定（最高优先）：有残血友军 → 移动到射程内施放治疗，本回合到此结束 ----
 	if await _enemy_try_heal(enemy):
 		return
-	# ---- ③ AOE 判定：最佳落点能覆盖密集玩家则施放，本回合到此结束 ----
-	if await _enemy_try_aoe(enemy, best_target):
-		return
-	# ---- ④ 落点评分（可达格中够得着目标的格子；有效射程 = 普攻射程与可用伤害技射程取最大） ----
+	# ---- ②.5 机会攻击（台账 #24）：先算有效射程与可达集——
+	# 若本回合无论如何移动都够不着 best_target（如远处可击杀残血），而射程内有其他玩家单位，
+	# 则改打够得着的最优者；否则会出现"贴身敌人不打、全程追远处残血"的呆滞感（泰坦类慢速大单位尤其明显）。
+	# 若 best_target 本回合可达（含移动后），不干预——保留追杀优先级
 	var eff_range := enemy.range
 	for sid: Variant in enemy.skills:
 		if not skill_defs.has(sid):
@@ -1660,6 +1667,27 @@ func _enemy_act(enemy: Unit) -> void:
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(sdef.get("mp_cost", 0)):
 			eff_range = maxi(eff_range, int(sdef.get("range", 1)))
 	var dist_map := _bfs_distances(enemy_cell, enemy.move, enemy.size, Rules.path_blocked(enemy, units), Rules.land_blocked(enemy, units))
+	var best_reach := eff_range + 1  # best_target 本回合可达的最近边缘距离（> eff_range = 够不着）
+	for c: Vector2i in dist_map:
+		best_reach = mini(best_reach, Rules.anchor_unit_distance(c, enemy.size, best_target))
+	if best_reach > eff_range:
+		var alt: Unit = null
+		var alt_score := -1e9
+		for u: Unit in units:
+			if not is_instance_valid(u) or u.team != TEAM_PLAYER:
+				continue
+			if Rules.unit_distance(enemy, u) > eff_range:
+				continue  # 只考虑当前站位就够得着的目标
+			var s: float = _enemy_target_score(enemy, u)
+			if s > alt_score:
+				alt_score = s
+				alt = u
+		if alt != null:
+			best_target = alt
+	# ---- ③ AOE 判定：最佳落点能覆盖密集玩家则施放，本回合到此结束 ----
+	if await _enemy_try_aoe(enemy, best_target):
+		return
+	# ---- ④ 落点评分（可达格中够得着目标的格子；有效射程与可达集在 ②.5 已算好） ----
 	var best_cell := enemy_cell
 	var best_cell_score := -1e9
 	var any_can_hit := false
