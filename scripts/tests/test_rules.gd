@@ -69,14 +69,17 @@ func _mk_unit(team: String, anchor: Vector2i, sz: int) -> Unit:
 
 
 ## 临时替换 main.units 为合成阵容，返回原数组（用后必须 _restore_units 还原）
+## 同步替换 targeting.units（同一 Array 引用被整体替换，模块引用必须跟着换）
 func _swap_units(roster: Array[Unit]) -> Array[Unit]:
 	var orig: Array[Unit] = m.units
 	m.units = roster
+	m.targeting.units = roster
 	return orig
 
 
 func _restore_units(orig: Array[Unit]) -> void:
 	m.units = orig
+	m.targeting.units = orig
 
 
 # ---------------------------------------------------------------- 距离族
@@ -135,21 +138,21 @@ func _test_anchor_unit_distance() -> void:
 func _test_aoe_area_cells() -> void:
 	print("[aoe_area_cells] 面积统一出口（#20）")
 	var small := _mk_unit("player", Vector2i(5, 5), 1)
-	var area_single: Dictionary = m._aoe_area_cells(small, {"center": "self"}, Vector2i(-1, -1))
+	var area_single: Dictionary = m.targeting.aoe_area_cells(small, {"center": "self"}, Vector2i(-1, -1))
 	_check(area_single.size() == 5, "1×1 自身十字 = 5 格")
 	_check(area_single.has(Vector2i(5, 5)) and area_single.has(Vector2i(6, 5)) \
 		and area_single.has(Vector2i(4, 5)) and area_single.has(Vector2i(5, 6)) and area_single.has(Vector2i(5, 4)),
 		"1×1 自身十字 = 中心+四邻")
 
 	var big := _mk_unit("player", Vector2i(4, 4), 2)
-	var area_big: Dictionary = m._aoe_area_cells(big, {"center": "self"}, Vector2i(-1, -1))
+	var area_big: Dictionary = m.targeting.aoe_area_cells(big, {"center": "self"}, Vector2i(-1, -1))
 	_check(area_big.size() == 12, "2×2 自身面积 = footprint4 + 边缘环8 = 12 格（#20）")
 	_check(not area_big.has(Vector2i(3, 3)), "2×2 斜角格 (3,3) 不在面积内")
 	_check(not area_big.has(Vector2i(6, 6)), "2×2 斜角格 (6,6) 不在面积内")
 	_check(area_big.has(Vector2i(6, 4)) and area_big.has(Vector2i(4, 6)),
 		"2×2 右侧/下方贴邻格在面积内（锚点单十字够不到的问题，#20）")
 
-	var area_cell: Dictionary = m._aoe_area_cells(small, {"center": "cell"}, Vector2i(7, 7))
+	var area_cell: Dictionary = m.targeting.aoe_area_cells(small, {"center": "cell"}, Vector2i(7, 7))
 	_check(area_cell.size() == 5 and area_cell.has(Vector2i(7, 7)), "cell 模式 = 落点单格十字 5 格")
 
 
@@ -159,10 +162,10 @@ func _test_aoe_victims() -> void:
 	var caster := _mk_unit("player", Vector2i(4, 4), 2)
 	var foe := _mk_unit("enemy", Vector2i(5, 5), 2)
 	var orig := _swap_units([caster, foe])
-	var victims: Array = m._aoe_victims(caster, {"center": "self"}, Vector2i(-1, -1), "enemy")
+	var victims: Array = m.targeting.aoe_victims(caster, {"center": "self"}, Vector2i(-1, -1), "enemy")
 	_check(victims.size() == 1 and victims[0] == foe, "2×2 敌 footprint 多格同落只中一次（去重）")
 
-	var far: Array = m._aoe_victims(caster, {"center": "self"}, Vector2i(-1, -1), "player")
+	var far: Array = m.targeting.aoe_victims(caster, {"center": "self"}, Vector2i(-1, -1), "player")
 	_check(not far.has(foe), "队伍过滤：查 player 组不命中敌方单位（施法者自身在面积内属正常）")
 	_restore_units(orig)
 
@@ -170,11 +173,11 @@ func _test_aoe_victims() -> void:
 	var c2 := _mk_unit("player", Vector2i(2, 2), 1)
 	var f2 := _mk_unit("enemy", Vector2i(3, 3), 1)
 	orig = _swap_units([c2, f2])
-	var v2: Array = m._aoe_victims(c2, {"center": "cell"}, Vector2i(2, 2), "enemy")
+	var v2: Array = m.targeting.aoe_victims(c2, {"center": "cell"}, Vector2i(2, 2), "enemy")
 	_check(v2.size() == 0, "斜角敌人不被 cell 十字命中")
 	var f3 := _mk_unit("enemy", Vector2i(2, 3), 1)
 	m.units.append(f3)
-	var v3: Array = m._aoe_victims(c2, {"center": "cell"}, Vector2i(2, 2), "enemy")
+	var v3: Array = m.targeting.aoe_victims(c2, {"center": "cell"}, Vector2i(2, 2), "enemy")
 	_check(v3.size() == 1 and v3.has(f3), "十字邻格敌人命中")
 	_restore_units(orig)
 
@@ -186,7 +189,7 @@ func _test_aoe_unit_targets() -> void:
 	var caster := _mk_unit("player", Vector2i(0, 5), 1)
 	var foe := _mk_unit("enemy", Vector2i(0, 3), 2)
 	var orig := _swap_units([caster, foe])
-	var targets: Dictionary = m._aoe_unit_targets_in_range(caster, 1)
+	var targets: Dictionary = m.targeting.aoe_unit_targets_in_range(caster, 1)
 	_check(targets.has(Vector2i(0, 4)), "贴身格 (0,4) 可点")
 	_check(not targets.has(Vector2i(1, 4)), "边缘距离 2 的 (1,4) 不可点（#19 逐格口径）")
 	_check(not targets.has(Vector2i(0, 3)), "边缘距离 2 的 (0,3) 不可点")
@@ -197,18 +200,18 @@ func _test_aoe_unit_targets() -> void:
 func _test_aoe_center_cell() -> void:
 	print("[aoe_center_cell] 中心格解析")
 	var caster := _mk_unit("player", Vector2i(5, 5), 2)
-	_check(m._aoe_center_cell(caster, {"center": "self"}, null) == Vector2i(5, 5), "self = 施法者锚点格")
-	_check(m._aoe_center_cell(caster, {"center": "cell"}, Vector2i(8, 8)) == Vector2i(8, 8), "cell = 落点格")
-	_check(m._aoe_center_cell(caster, {"center": "unit"}, Vector2i(7, 7)) == Vector2i(7, 7), "unit + 点击格 = 点击格本身（逐格判定）")
+	_check(m.targeting.aoe_center_cell(caster, {"center": "self"}, null) == Vector2i(5, 5), "self = 施法者锚点格")
+	_check(m.targeting.aoe_center_cell(caster, {"center": "cell"}, Vector2i(8, 8)) == Vector2i(8, 8), "cell = 落点格")
+	_check(m.targeting.aoe_center_cell(caster, {"center": "unit"}, Vector2i(7, 7)) == Vector2i(7, 7), "unit + 点击格 = 点击格本身（逐格判定）")
 	var foe := _mk_unit("enemy", Vector2i(9, 9), 2)
-	_check(m._aoe_center_cell(caster, {"center": "unit"}, foe) == Vector2i(9, 9), "unit + 单位（AI 口径）= 目标锚点格")
+	_check(m.targeting.aoe_center_cell(caster, {"center": "unit"}, foe) == Vector2i(9, 9), "unit + 单位（AI 口径）= 目标锚点格")
 
 
 func _test_aoe_cross_cells() -> void:
 	print("[aoe_cross_cells] 十字范围")
-	var mid: Array = m._aoe_cross_cells(Vector2i(5, 5))
+	var mid: Array = m.targeting.aoe_cross_cells(Vector2i(5, 5))
 	_check(mid.size() == 5, "中央十字 = 5 格")
-	var corner: Array = m._aoe_cross_cells(Vector2i(0, 0))
+	var corner: Array = m.targeting.aoe_cross_cells(Vector2i(0, 0))
 	_check(corner.size() == 3, "角落十字越界裁剪 = 3 格")
 
 
@@ -222,7 +225,7 @@ func _test_attackable() -> void:
 	caster.range = 1
 	var foe := _mk_unit("enemy", Vector2i(6, 4), 2)
 	var orig := _swap_units([caster, foe])
-	var atk: Dictionary = m._compute_attackable(caster, {})
+	var atk: Dictionary = m.targeting.compute_attackable(caster, {})
 	_check(atk.has(Vector2i(6, 4)) and atk.has(Vector2i(7, 4)) and atk.has(Vector2i(6, 5)) and atk.has(Vector2i(7, 5)),
 		"2×2 施法者射程内贴身 2×2 目标：整只 footprint 登记（#21）")
 	_restore_units(orig)
@@ -232,7 +235,7 @@ func _test_attackable() -> void:
 	c1.range = 1
 	var f2 := _mk_unit("enemy", Vector2i(6, 4), 2)
 	orig = _swap_units([c1, f2])
-	var atk2: Dictionary = m._compute_attackable(c1, {})
+	var atk2: Dictionary = m.targeting.compute_attackable(c1, {})
 	_check(atk2.is_empty(), "1×1 射程 1 打不到边缘距离 2 的 2×2 目标")
 	_restore_units(orig)
 

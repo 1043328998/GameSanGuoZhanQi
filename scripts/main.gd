@@ -30,6 +30,7 @@ const SAVE_VERSION := 1  # 存档结构版本号，读档时校验，不匹配�
 var board: GridBoard
 var units: Array[Unit] = []
 var game_manager: GameManager
+var targeting: Targeting
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
@@ -175,6 +176,11 @@ func _build_world(data: Dictionary) -> void:
 	board = GridBoard.new()
 	board.setup(data)
 	add_child(board)
+	# 目标/AOE 判定模块（Step 2.2 从本文件迁出）：只读引用 board/units
+	targeting = Targeting.new()
+	targeting.board = board
+	targeting.units = units
+	add_child(targeting)
 	for udata in data.get("units", []):
 		var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 		# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
@@ -688,10 +694,10 @@ func _select_unit(u: Unit) -> void:
 	if not u.moved:
 		reach = board.get_reachable(board.world_to_grid(u.position), u.move, u.size, Rules.path_blocked(u, units), Rules.land_blocked(u, units))
 	reachable = reach
-	attackable = _compute_attackable(u, reach)
+	attackable = targeting.compute_attackable(u, reach)
 	_last_preview_cell = Vector2i(-1, -1)  # 换选中单位后强制重绘路径预览
 	# 蓝区铺"可达锚点的 footprint 并集"（大单位显示与实体一致；1×1 时并集==锚点集，行为等价）
-	board.highlight_cells(_move_display_cells(reach, u), GridBoard.HL_MOVE)
+	board.highlight_cells(targeting.move_display_cells(reach, u), GridBoard.HL_MOVE)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 
 
@@ -732,7 +738,7 @@ func _enter_command() -> void:
 		return
 	board.clear_highlights()
 	# 从新位置（仅当前格）计算可攻击敌人
-	attackable = _compute_attackable(selected, {})
+	attackable = targeting.compute_attackable(selected, {})
 	skill_button.disabled = selected.skills.is_empty()
 	_update_info_panel(selected)
 	_switch_menu_content("command")
@@ -782,11 +788,11 @@ func _on_attack_command_pressed() -> void:
 	board.clear_highlights()
 	# 范围区域：以**施法者 footprint 最近边缘格**为基准铺射程地砖（橙红）——
 	# 两段式语义：橙 = 从这只单位的任意占用格出发够得着的格，红 = 其中合法目标（用大单位也是边缘距离）
-	_targeting_range_cells = _range_cells_for_targets(selected.range, [selected])
+	_targeting_range_cells = targeting.range_cells_for_targets(selected.range, [selected])
 	board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	# 射程外敌人占格：暗红棕弱高亮，与可点红/橙射程区区分（语义与时机见 _weak_target_cells）
-	_targeting_weak_cells = _weak_target_cells(selected)
+	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing)
 	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 	_set_state(State.TARGETING)
 
@@ -878,14 +884,14 @@ func _start_skill_targeting(def: Dictionary) -> void:
 	board.clear_highlights()
 	if kind == "damage":
 		targeting_mode = "skill_dmg"
-		attackable = _skill_targets_in_range(selected, TEAM_ENEMY, rng)
-		_targeting_range_cells = _range_cells_for_targets(rng, [selected])
+		attackable = targeting.skill_targets_in_range(selected, TEAM_ENEMY, rng)
+		_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected])
 		board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	elif kind == "heal":
 		targeting_mode = "skill_heal"
-		attackable = _heal_targets_in_range(selected, rng)
-		board.highlight_cells(_range_cells_for_targets(rng, [selected]), GridBoard.HL_RANGE_HEAL)
+		attackable = targeting.heal_targets_in_range(selected, rng)
+		board.highlight_cells(targeting.range_cells_for_targets(rng, [selected]), GridBoard.HL_RANGE_HEAL)
 		board.highlight_cells(attackable.keys(), GridBoard.HL_HEAL)
 	elif kind == "aoe":
 		var center_mode := str(def.get("center", "cell"))
@@ -893,24 +899,24 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			# 自身中心：无需选格，进 TARGETING 即铺"footprint 各格十字并集"面积预览 + 命中预估；左键任意处确认
 			targeting_mode = "skill_aoe_self"
 			var own := board.world_to_grid(selected.position)
-			board.highlight_cells(_aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
+			board.highlight_cells(targeting.aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
 			_update_aoe_forecast(own)
 			_show_battle_forecast()
 		elif center_mode == "unit":
 			# 单位中心（逐格射程判定）：敌方单位每个 footprint 格单独判"施法者边缘距离→该格 ≤ 射程"，
 			# 只有射程内的格子可点（大单位可能只有边缘格可点）；十字中心 = 实际点击的那格，不再是目标锚点
 			targeting_mode = "skill_aoe_unit"
-			attackable = _aoe_unit_targets_in_range(selected, rng)
-			_targeting_range_cells = _range_cells_for_targets(rng, [selected])
+			attackable = targeting.aoe_unit_targets_in_range(selected, rng)
+			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected])
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		else:
 			# 落点中心：维持现有流程——合法落点即范围（绿高亮），悬停落点十字红预览
 			targeting_mode = "skill_aoe"
-			aoe_landing = _aoe_landing_cells(board.world_to_grid(selected.position), rng, selected.size)
+			aoe_landing = targeting.aoe_landing_cells(board.world_to_grid(selected.position), rng, selected.size)
 			board.highlight_cells(aoe_landing.keys(), GridBoard.HL_HEAL)
 	# 任意 TARGETING 统一铺"射程外敌人占格"暗红棕弱高亮（含 self 模式；与可点集天然互斥，见 _weak_target_cells）
-	_targeting_weak_cells = _weak_target_cells(selected)
+	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing)
 	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 	_hide_command_menu()
 	_set_state(State.TARGETING)
@@ -932,7 +938,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 			if Rules.unit_distance(caster, tu) > int(def.get("range", 1)):
 				return
 		else:
-			var check_center := _aoe_center_cell(caster, def, target)
+			var check_center := targeting.aoe_center_cell(caster, def, target)
 			if Rules.cell_unit_distance(check_center, caster) > int(def.get("range", 1)):
 				return
 	# 扣除法力：按钮层已按 MP 禁用，这里是双保险；不足直接放弃施法
@@ -942,7 +948,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	busy = true
 	# 施法时面向目标：单体 = 目标单位格；aoe = 中心格（self 中心与自身同格，face_toward 零差值不转向）
 	if kind == "aoe":
-		caster.face_toward(_aoe_center_cell(caster, def, target))
+		caster.face_toward(targeting.aoe_center_cell(caster, def, target))
 	else:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
 	if kind == "damage":
@@ -970,10 +976,10 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		# 注意：满血目标恢复 0，MP 与冷却照扣——这是允许的行为（点选即承诺施法）
 	elif kind == "aoe":
 		# 中心格按技能 center 字段解析（射程校验/面向用）；命中面积统一走 _aoe_area_cells 并集口径
-		var center := _aoe_center_cell(caster, def, target)
+		var center := targeting.aoe_center_cell(caster, def, target)
 		# 命中方 = 施法者的敌方（玩家施法打敌人，敌人施法打玩家）；aoe 不伤友军
 		var foe_team := TEAM_ENEMY if caster.team == TEAM_PLAYER else TEAM_PLAYER
-		var victims := _aoe_victims(caster, def, center, foe_team)
+		var victims := targeting.aoe_victims(caster, def, center, foe_team)
 		# 每个敌人独立掷命中/暴击，未命中的个体不掉血
 		for u: Unit in victims:
 			var dmg := _calc_skill_damage(caster, u, def)
@@ -981,7 +987,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 			await get_tree().create_timer(0.25).timeout
 		await get_tree().create_timer(0.3).timeout
 		# 阵亡统一移除（aoe 不触发反击）
-		_remove_dead(_aoe_victims(caster, def, center, foe_team))
+		_remove_dead(targeting.aoe_victims(caster, def, center, foe_team))
 	# 冷却从释放当回合开始计
 	if is_instance_valid(caster):
 		caster.cooldowns[sid] = int(def.get("cooldown", 1))
@@ -1066,7 +1072,7 @@ func _handle_hover() -> void:
 		board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 		if attackable.has(cell):
 			# 紫色预览 = _aoe_area_cells 面积集（unit 模式=点击格单十字），与结算同一函数
-			board.highlight_cells(_aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
+			board.highlight_cells(targeting.aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
 		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		if attackable.has(cell):
 			_update_aoe_forecast(cell)
@@ -1080,7 +1086,7 @@ func _handle_hover() -> void:
 		board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 		if aoe_landing.has(cell):
 			# 紫色预览 = _aoe_area_cells 面积集（cell 模式=落点单十字），与结算同一函数
-			board.highlight_cells(_aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
+			board.highlight_cells(targeting.aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
 		board.highlight_cells(aoe_landing.keys(), GridBoard.HL_HEAL)
 		if aoe_landing.has(cell):
 			_update_aoe_forecast(cell)
@@ -1100,23 +1106,6 @@ func _handle_hover() -> void:
 		_hide_battle_forecast()
 
 
-## 移动范围蓝区格集合：所有可达锚点的 footprint 并集——蓝区 = "身体任何部分可能占到的格"，
-## 大单位（size≥2）显示与实体一致，不再只高亮左上角锚点格；1×1 时并集==锚点集，行为完全等价。
-## 分工：蓝区（并集）= 身体活动范围展示；HL_PATH 白点轮廓 = 精确落点（路径格 + 目标锚点 footprint），
-## 悬停可达格时才出现。点击判定/寻路仍走锚点（reachable 字典不变，只有"铺哪些蓝格"变）
-func _move_display_cells(reach: Dictionary, u: Unit) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
-	var seen := {}
-	for a: Vector2i in reach:
-		for dy in range(u.size):
-			for dx in range(u.size):
-				var c := Vector2i(a.x + dx, a.y + dy)
-				if not seen.has(c):
-					seen[c] = true
-					result.append(c)
-	return result
-
-
 ## 移动路径预览（Stage 2.6）：SELECTED 悬停可达格时，用 HL_PATH（深色底+白点）铺——
 ## find_path 现算路径 + 目标 anchor 的 footprint 轮廓（1×1 也生效，轮廓=单格）；
 ## 离开可达格/取消时清空（恢复可达/可攻击高亮）。变化才重绘（_last_preview_cell 去重），棋盘小不做性能优化
@@ -1126,7 +1115,7 @@ func _update_move_preview(cell: Vector2i) -> void:
 	_last_preview_cell = cell
 	board.clear_highlights()
 	# 蓝区同样铺并集（与 _select_unit 同一口径；点击判定仍用 reachable 锚点）
-	board.highlight_cells(_move_display_cells(reachable, selected), GridBoard.HL_MOVE)
+	board.highlight_cells(targeting.move_display_cells(reachable, selected), GridBoard.HL_MOVE)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	if not reachable.has(cell):
 		return
@@ -1169,7 +1158,7 @@ func _skill_effect_summary(sdef: Dictionary) -> String:
 func _update_aoe_forecast(cell: Vector2i) -> void:
 	if forecast_panel == null or selected == null:
 		return
-	var hits := _aoe_victims(selected, active_skill, cell, TEAM_ENEMY)  # 玩家施法，命中敌方
+	var hits := targeting.aoe_victims(selected, active_skill, cell, TEAM_ENEMY)  # 玩家施法，命中敌方
 	var max_dmg := 0
 	for u: Unit in hits:
 		max_dmg = maxi(max_dmg, _calc_skill_damage(selected, u, active_skill))
@@ -1299,83 +1288,6 @@ func _update_forecast_card(card: Dictionary, u: Unit, value: int, mode: String) 
 	card["badge"].visible = lethal
 
 
-## 计算单位从“当前位置 + 可达格”出发能攻击到的敌人：Vector2i -> Unit
-func _compute_attackable(u: Unit, reach: Dictionary) -> Dictionary:
-	var result := {}
-	var from_cells := reach.duplicate()
-	from_cells[board.world_to_grid(u.position)] = true
-	var enemy_team := TEAM_ENEMY if u.team == TEAM_PLAYER else TEAM_PLAYER
-	for cell in from_cells:
-		for other in units:
-			if not is_instance_valid(other) or other.team != enemy_team:
-				continue
-			# 口径与 Rules.unit_distance 一致：施法者在该锚点的 footprint 矩形 → 目标 footprint 矩形的边缘距离
-			# （旧版把攻击者锚点当 1×1 算 Rules.cell_unit_distance，大体型施法者距离被高估，贴身大目标点不到）
-			var oa := other.anchor_cell()
-			if Rules.rect_gap(cell.x, cell.y, u.size, oa.x, oa.y, other.size) <= u.range:
-				# 目标登记全部 footprint 格：点大单位任意一格都算点中（键 -> 单位）
-				for f: Vector2i in other.footprint_cells():
-					result[f] = other
-	return result
-
-
-## 技能目标查询：caster 射程（单位 footprint 距离，仅当前位置）内的指定队伍单位：Vector2i -> Unit
-## 注意：这是"单位边缘距离"口径——普攻/单体伤害技/治疗维持用它（整只单位可点，用户已确认的规则）
-## unit 中心型 AOE 不用它，用逐格口径的 _aoe_unit_targets_in_range
-func _skill_targets_in_range(caster: Unit, team: String, rng: int) -> Dictionary:
-	var result := {}
-	for u: Unit in units:
-		if not is_instance_valid(u) or u.team != team:
-			continue
-		if Rules.unit_distance(caster, u) <= rng:
-			# 目标登记全部 footprint 格：点大单位任意一格都算点中
-			for f: Vector2i in u.footprint_cells():
-				result[f] = u
-	return result
-
-
-## unit 中心型 AOE 逐格目标查询（Vector2i -> Unit）：对每个敌方单位的每个 footprint 格 c，
-## 若"施法者 footprint 最近边缘 → c"的格级距离（Rules.cell_unit_distance，格当 1×1 矩形）≤ rng，
-## 则 c 是可施法格（十字中心 = c）。同一只单位可能只有部分格可点——大单位远处格在射程外就不进 attackable；
-## 悬停预览与结算都以"实际点击的那格"为十字中心（见 _handle_left_click / _aoe_center_cell）
-func _aoe_unit_targets_in_range(caster: Unit, rng: int) -> Dictionary:
-	var result := {}
-	for u: Unit in units:
-		if not is_instance_valid(u) or u.team == caster.team:
-			continue
-		for f: Vector2i in u.footprint_cells():
-			if Rules.cell_unit_distance(f, caster) <= rng:
-				result[f] = u
-	return result
-
-
-## 射程外敌人占格集合（HL_ENEMY_WEAK 铺设集）：所有敌方单位 footprint 中
-## 不在 attackable / aoe_landing / **本模式打得着的面积集** 内的格——语义"此处有敌人但打不到/不能选"。
-## 面积排除（避免"AOE 其实覆盖却被标打不到"）：self = footprint 各格十字并集（固定）；
-## cell = 全部合法落点各画十字取并集（入口铺底口径）；unit 模式面积随点击格变化，不额外排除
-## （可点格已由 attackable 逐格排除，波及格悬停时紫色预览盖顶）。
-## 取舍：友军满血不可治疗的格不铺（heal 模式下手治疗目标已绿色可点，满血友军再铺弱高亮属噪音）；
-## 敌人格信息量大（告诉玩家"这个打不到"），所以只铺敌方。退出 TARGETING 走现有 clear 路径统一清除
-func _weak_target_cells(caster: Unit) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
-	var area := {}
-	if not active_skill.is_empty() and str(active_skill.get("kind", "")) == "aoe":
-		var center_mode := str(active_skill.get("center", "cell"))
-		if center_mode == "self":
-			area = _aoe_area_cells(caster, active_skill, board.world_to_grid(caster.position))
-		elif center_mode == "cell":
-			for lc: Vector2i in aoe_landing:
-				for c: Vector2i in _aoe_cross_cells(lc):
-					area[c] = true
-	for u: Unit in units:
-		if not is_instance_valid(u) or u.team == caster.team:
-			continue
-		for f: Vector2i in u.footprint_cells():
-			if not attackable.has(f) and not aoe_landing.has(f) and not area.has(f):
-				result.append(f)
-	return result
-
-
 ## 查看单位信息（白框归属管理）：右侧面板切到该单位，白框跟随转移——清除上一个白框、点亮当前单位。
 ## 点空地不调用本函数，白框保留（与信息面板保留策略一致）；
 ## 行动选中（黄框）优先：被选中单位的白框由 unit._refresh_info_border 自动让位，取消选中后自动恢复
@@ -1386,132 +1298,6 @@ func _view_unit_info(u: Unit) -> void:
 		info_unit.set_info_highlighted(false)
 	_update_info_panel(u)
 	u.set_info_highlighted(true)
-
-
-## 治疗目标查询：射程内所有友方单位（含满血、含自己）都是合法目标
-## 满血友军恢复量为 0 但仍可点选（避免"想点却点不到"的困惑），预估面板会提示"目标HP已满"
-func _heal_targets_in_range(caster: Unit, rng: int) -> Dictionary:
-	var result := {}
-	for u: Unit in units:
-		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
-			continue
-		if Rules.unit_distance(caster, u) <= rng:
-			for f: Vector2i in u.footprint_cells():
-				result[f] = u
-	return result
-
-
-## aoe 合法落点：界内 + 可通过（非障碍且高度 ≤ 施法者体型）+ 射程内 + 无单位占位，Vector2i -> true
-## 射程判定（Stage 2.6 实测修复）：从施法者 footprint **最近边缘格**算（Rules.rect_gap(cell 视为 1×1)），
-## 大单位施法者不按锚点格而按边缘——与 Rules.unit_distance / Rules.cell_unit_distance 判定一致
-func _aoe_landing_cells(from_cell: Vector2i, rng: int, unit_size: int) -> Dictionary:
-	var result := {}
-	for y in board.grid_height:
-		for x in board.grid_width:
-			var c := Vector2i(x, y)
-			if Rules.rect_gap(from_cell.x, from_cell.y, unit_size, c.x, c.y, 1) > rng:
-				continue
-			if not board.is_passable(c, unit_size):
-				continue
-			if Rules.unit_at(c, units) != null:
-				continue
-			result[c] = true
-	return result
-
-
-## 指令射程范围格：以 center 为中心曼哈顿距离 ≤ rng 的所有界内格子（两段式选择的范围底色）
-## 棋盘最大 40×40，双层 set_cell 循环开销可接受
-func _range_cells(center: Vector2i, rng: int) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
-	for y in board.grid_height:
-		for x in board.grid_width:
-			var c := Vector2i(x, y)
-			if Rules.manhattan(center, c) <= rng:
-				result.append(c)
-	return result
-
-
-## 范围地砖（Stage 2.6，实测修复为施法者基准）：把传入单位（通常 = 施法者自己）的每个 footprint 格 f
-## 向外铺 manhattan(f, c) ≤ rng 的并集——即"从这只单位最近边缘格出发够得着的所有格"。
-## 大单位施法者天然按边缘距离计算；合法目标另用 attackable.keys() 叠红色高亮（两段式）
-func _range_cells_for_targets(rng: int, targets: Array) -> Array[Vector2i]:
-	var seen := {}
-	for t: Variant in targets:
-		var u: Unit = t
-		if not is_instance_valid(u):
-			continue
-		for f: Vector2i in u.footprint_cells():
-			for y in board.grid_height:
-				for x in board.grid_width:
-					var c := Vector2i(x, y)
-					if not seen.has(c) and Rules.manhattan(f, c) <= rng:
-						seen[c] = true
-	var result: Array[Vector2i] = []
-	for c: Vector2i in seen:
-		result.append(c)
-	return result
-
-
-## aoe 十字范围：落点本身 + 四邻（界内），十字可以越过障碍但不越界
-func _aoe_cross_cells(center: Vector2i) -> Array[Vector2i]:
-	var result: Array[Vector2i] = [center]
-	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		var c: Vector2i = center + d
-		if board.is_in_bounds(c):
-			result.append(c)
-	return result
-
-
-## aoe 面积格集合（三种 center 模式统一出口；预览/结算/预估面板/AI 必须同走此函数，禁止另算口径）：
-## self = caster footprint 每格各画十字取并集——等价于"footprint 外围曼哈顿距离 ≤1 的所有格"
-##      （footprint 是实心矩形：内部格被自己的十字覆盖，外围任一格至少与某占格相邻，
-##        距离 ≥2 的格不在任何十字内；故并集 = {c : min_f∈footprint manhattan(c,f) ≤ 1}）
-##      大单位右侧/下方的贴身敌人也能覆盖（锚点单十字够不到的问题由此消灭）
-## unit = click_cell 单格十字（逐格判定：点击格即中心，语义不变）
-## cell = 落点格单格十字（语义不变）。返回 Dictionary（Vector2i -> true）当集合用
-func _aoe_area_cells(caster: Unit, def: Dictionary, click_cell: Vector2i) -> Dictionary:
-	var result := {}
-	if str(def.get("center", "cell")) == "self":
-		for f: Vector2i in caster.footprint_cells():
-			for c: Vector2i in _aoe_cross_cells(f):
-				result[c] = true
-	else:
-		for c: Vector2i in _aoe_cross_cells(click_cell):
-			result[c] = true
-	return result
-
-
-## aoe 命中单位集合：敌方单位 footprint 与 _aoe_area_cells 面积集**相交即命中**（仍按单位去重一次，
-## footprint 多格同落面积只中一次）。预览/结算/预估/AI 统一走此函数（#18 教训：展示与结算必须同一口径）
-func _aoe_victims(caster: Unit, def: Dictionary, click_cell: Vector2i, team: String) -> Array[Unit]:
-	var result: Array[Unit] = []
-	var area := _aoe_area_cells(caster, def, click_cell)
-	for u: Unit in units:
-		if not is_instance_valid(u) or u.team != team:
-			continue
-		for f: Vector2i in u.footprint_cells():
-			if area.has(f):
-				result.append(u)
-				break  # 已命中，去重后不再看剩余占格
-	return result
-
-
-## aoe 中心格解析：按技能 center 字段把"施法目标"换算成实际中心格
-## self = 施法者所在格（target 传 null）；cell = 落点格（target 为 Vector2i）
-## unit = 玩家点选时传点击格（Vector2i，点击格即十字中心——逐格判定规则）；
-##        AI 决策仍传目标单位（Unit），取锚点格（AI 走位与命中评估都按锚点，保持原口径）
-func _aoe_center_cell(caster: Unit, def: Dictionary, target: Variant) -> Vector2i:
-	match str(def.get("center", "cell")):
-		"self":
-			return board.world_to_grid(caster.position)
-		"unit":
-			if target is Vector2i:
-				var c: Vector2i = target
-				return c
-			var u: Unit = target
-			return board.world_to_grid(u.position)
-		_:
-			return target
 
 
 ## 伤害公式：max(1, 攻击方atk - 目标def - 目标所在格森林防御加成)
@@ -2022,7 +1808,7 @@ func _enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		# 自身中心：评估每个可达格作为移动后的自身格（含原地）；
 		# 命中面积 = footprint 各格十字并集（_aoe_area_cells 统一出口，与玩家侧结算同口径）
 		for sc: Vector2i in dist_map:
-			var victims := _aoe_victims(enemy, sdef, sc, TEAM_PLAYER)
+			var victims := targeting.aoe_victims(enemy, sdef, sc, TEAM_PLAYER)
 			if victims.is_empty():
 				continue
 			var st := _enemy_aoe_score(enemy, victims, sdef)
@@ -2038,7 +1824,7 @@ func _enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 			if not is_instance_valid(u) or u.team != TEAM_PLAYER:
 				continue
 			var pc := board.world_to_grid(u.position)
-			var victims := _aoe_victims(enemy, sdef, pc, TEAM_PLAYER)
+			var victims := targeting.aoe_victims(enemy, sdef, pc, TEAM_PLAYER)
 			if victims.is_empty():
 				continue
 			var stage := _enemy_find_stage(dist_map, pc, rng, u)
@@ -2059,7 +1845,7 @@ func _enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 				var c := Vector2i(x, y)
 				if not board.is_passable(c, enemy.size) or Rules.unit_at(c, units) != null:
 					continue
-				var victims := _aoe_victims(enemy, sdef, c, TEAM_PLAYER)
+				var victims := targeting.aoe_victims(enemy, sdef, c, TEAM_PLAYER)
 				if victims.is_empty():
 					continue
 				var stage := _enemy_find_stage(dist_map, c, rng)
