@@ -8,18 +8,7 @@ const TEAM_PLAYER := "player"
 const TEAM_ENEMY := "enemy"
 # 信息面板迷你条宽度（HP/MP 共用；面板内宽 216，条 110 + 数字"12/12 · 回合+2"约 91px = 207 不溢出）
 const INFO_BAR_W := 110
-# 命中/暴击公式（Stage 2.2 数值框架，单位均为 %）：
-# 命中率 = clamp(HIT_BASE + (攻方技 - 守方速) × HIT_PER_DIFF, HIT_MIN, 100)
-# 2025-XX 体感上调：基准 85→95、系数 4→3、下限 25→30（同技同速=95%，更友好）
-const HIT_BASE := 95
-const HIT_PER_DIFF := 3
-const HIT_MIN := 30
-# 暴击率 = clamp(CRIT_BASE + (攻方技 - 守方技) × CRIT_PER_DIFF, 0, CRIT_MAX)
-const CRIT_BASE := 5
-const CRIT_PER_DIFF := 2
-const CRIT_MAX := 50
-# 暴击伤害 = floor(伤害 × CRIT_MUL)，且至少比原伤害多 1（保底 +1，暴击永不白暴）
-const CRIT_MUL := 1.6
+# 命中/暴击公式常量已随结算链迁入 battle/combat_resolver.gd（Step 2.4，调平衡去那里改）
 # MP 回复已改为公式函数 _mp_regen_amount()（上限的 10% 缓慢恢复 + 被动加成），不再用固定常量
 const CLASSES_PATH := "res://data/classes.json"
 # 存档路径（Stage 2.4）：user:// 是 Godot 用户数据目录，
@@ -32,6 +21,7 @@ var units: Array[Unit] = []
 var game_manager: GameManager
 var targeting: Targeting
 var vfx: BattleVFX
+var resolver: CombatResolver
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
@@ -186,6 +176,14 @@ func _build_world(data: Dictionary) -> void:
 	vfx = BattleVFX.new()
 	vfx.board = board
 	add_child(vfx)
+	# 结算链（Step 2.4 从本文件迁出）：公式/击打/普攻编排；UI 与状态收尾全走信号
+	resolver = CombatResolver.new()
+	resolver.board = board
+	resolver.vfx = vfx
+	resolver.hp_changed.connect(_refresh_panel_if_showing)
+	resolver.dead_cleanup.connect(_remove_dead)
+	resolver.attack_finished.connect(_finish_action)
+	add_child(resolver)
 	for udata in data.get("units", []):
 		var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 		# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
@@ -958,15 +956,15 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
 	if kind == "damage":
 		var dmg_target: Unit = target
-		var dmg := _calc_skill_damage(caster, dmg_target, def)
+		var dmg := resolver.calc_skill_damage(caster, dmg_target, def)
 		# 正手独立掷命中/暴击；未命中无伤害且不触发反击（行动与 MP/冷却照常完毕）
-		var hit := _strike(caster, dmg_target, dmg, false)
+		var hit := resolver.strike(caster, dmg_target, dmg, false)
 		await get_tree().create_timer(0.5).timeout
 		# 反击判定与普攻共用 _calc_counter，规则不变
 		if hit and is_instance_valid(dmg_target) and is_instance_valid(caster):
-			var cdmg := _calc_counter(dmg_target, caster)
+			var cdmg := resolver.calc_counter(dmg_target, caster)
 			if cdmg >= 0:
-				_strike(dmg_target, caster, cdmg, true)
+				resolver.strike(dmg_target, caster, cdmg, true)
 				await get_tree().create_timer(0.4).timeout
 		_remove_dead([dmg_target, caster])
 	elif kind == "heal":
@@ -987,8 +985,8 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		var victims := targeting.aoe_victims(caster, def, center, foe_team)
 		# 每个敌人独立掷命中/暴击，未命中的个体不掉血
 		for u: Unit in victims:
-			var dmg := _calc_skill_damage(caster, u, def)
-			_strike(caster, u, dmg, false)
+			var dmg := resolver.calc_skill_damage(caster, u, def)
+			resolver.strike(caster, u, dmg, false)
 			await get_tree().create_timer(0.25).timeout
 		await get_tree().create_timer(0.3).timeout
 		# 阵亡统一移除（aoe 不触发反击）
@@ -1166,7 +1164,7 @@ func _update_aoe_forecast(cell: Vector2i) -> void:
 	var hits := targeting.aoe_victims(selected, active_skill, cell, TEAM_ENEMY)  # 玩家施法，命中敌方
 	var max_dmg := 0
 	for u: Unit in hits:
-		max_dmg = maxi(max_dmg, _calc_skill_damage(selected, u, active_skill))
+		max_dmg = maxi(max_dmg, resolver.calc_skill_damage(selected, u, active_skill))
 	fc_atk_card["panel"].visible = false
 	fc_def_card["panel"].visible = false
 	fc_vs.text = _skill_title(active_skill)
@@ -1205,12 +1203,12 @@ func _update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {
 		return
 	# 伤害显示期望值（不乘暴击）——暴击在结算飘字阶段才揭晓，火纹传统
 	# 正手：左 -> 右，右卡标注受到的伤害
-	var dmg := _calc_damage(attacker, target) if skill.is_empty() else _calc_skill_damage(attacker, target, skill)
+	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() else resolver.calc_skill_damage(attacker, target, skill)
 	fc_vs.text = "VS" if skill.is_empty() else _skill_title(skill)
 	_show_hit_crit(attacker, target)
 	_update_forecast_card(fc_def_card, target, dmg, "damage")
 	# 反击：右 -> 左，左卡标注受到的反击；无反击时伤害为 0，标签显示灰色"无反击"
-	var cdmg := _calc_counter(target, attacker)
+	var cdmg := resolver.calc_counter(target, attacker)
 	if cdmg >= 0:
 		_update_forecast_card(fc_atk_card, attacker, cdmg, "counter")
 	else:
@@ -1219,9 +1217,9 @@ func _update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {
 
 ## 预估面板中栏：显示命中率（灰白）与暴击率（橙色）两行
 func _show_hit_crit(attacker: Unit, target: Unit) -> void:
-	fc_hit.text = "命中 %d%%" % _hit_rate(attacker, target)
+	fc_hit.text = "命中 %d%%" % resolver.hit_rate(attacker, target)
 	fc_hit.visible = true
-	fc_crit.text = "暴击 %d%%" % _crit_rate(attacker, target)
+	fc_crit.text = "暴击 %d%%" % resolver.crit_rate(attacker, target)
 	fc_crit.visible = true
 
 
@@ -1305,85 +1303,11 @@ func _view_unit_info(u: Unit) -> void:
 	u.set_info_highlighted(true)
 
 
-## 伤害公式：max(1, 攻击方atk - 目标def - 目标所在格森林防御加成)
-## 森林加成仅对 1×1 单位生效（Stage 2.6 大单位免疫地貌正向加成；未来惩罚类效果全员生效）
-func _calc_damage(attacker: Unit, target: Unit) -> int:
-	var forest_bonus := 2 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(1, attacker.atk - target.def - forest_bonus)
-
-
-## 技能伤害公式：max(1, 施法者atk + skill.power - 目标def - 森林加成2)
-## 普攻与技能共用森林加成与保底 1 点，技能额外叠 power 作为爆发来源
-func _calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
-	var forest_bonus := 2 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(1, caster.atk + int(def.get("power", 0)) - target.def - forest_bonus)
-
-
-## 反击判定 + 反击伤害（预估面板与结算共用，保证两处逻辑一致）：
-## defender = 受击方（潜在反击者），striker = 攻击方；
-## 受击方存活且 striker 处于其攻击距离（footprint 矩形间隙，Stage 2.6）内才反击，返回反击伤害（≥1），否则返回 -1
-func _calc_counter(defender: Unit, striker: Unit) -> int:
-	if defender.hp <= 0:
-		return -1
-	if Rules.unit_distance(defender, striker) > defender.range:
-		return -1
-	return _calc_damage(defender, striker)
-
-
-## 命中率(%) = clamp(HIT_BASE + (攻方技 - 守方速) × HIT_PER_DIFF, HIT_MIN, 100)
-func _hit_rate(attacker: Unit, target: Unit) -> int:
-	return clampi(HIT_BASE + (attacker.skill - target.speed) * HIT_PER_DIFF, HIT_MIN, 100)
-
-
-## 暴击率(%) = clamp(CRIT_BASE + (攻方技 - 守方技) × CRIT_PER_DIFF, 0, CRIT_MAX)
-func _crit_rate(attacker: Unit, target: Unit) -> int:
-	return clampi(CRIT_BASE + (attacker.skill - target.skill) * CRIT_PER_DIFF, 0, CRIT_MAX)
-
-
-## 暴击伤害 = floor(伤害 × CRIT_MUL)，保底比原伤害 +1
-func _crit_damage(dmg: int) -> int:
-	return maxi(int(floor(dmg * CRIT_MUL)), dmg + 1)
-
-
-## 单次攻击判定 + 演出（Stage 2.2）：
-## 先掷命中（randi_range(1,100) ≤ 命中率），未命中 -> 灰色"未命中！"飘字、无伤害，返回 false；
-## 命中再独立掷暴击，暴击 -> 橙色大号"暴击 -X！"飘字（字号 +4），伤害按 _crit_damage 计算
-## is_counter = 是否反击步（决定飘字措辞与偏移）；返回是否命中，供调用方决定是否触发反击
-func _strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false) -> bool:
-	if randi_range(1, 100) > _hit_rate(attacker, target):
-		vfx.spawn_miss_text(target.position)
-		return false
-	var dmg := base_dmg
-	var is_crit := randi_range(1, 100) <= _crit_rate(attacker, target)
-	if is_crit:
-		dmg = _crit_damage(base_dmg)
-	target.take_damage(dmg)
-	vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter, is_crit)
-	vfx.flash_hit(target)
-	_refresh_panel_if_showing(target)
-	return true
-
-
-## 结算伤害：火纹式分步演出——
-## 正手（命中/暴击独立掷骰，未命中无伤害）→ 停 0.5s → 反击（仅正手命中才触发，独立掷骰）→ 停 0.4s → 阵亡清理 → 收尾
-## 全程 busy=true 冻结输入；收尾统一走 _finish_action
+## 结算伤害（main 侧入口，薄包装）：冻结输入 → 交给 CombatResolver 分步演出（正手→反击→收尾信号）
+## 编排本体在 battle/combat_resolver.gd；阵亡清理/面板刷新/行动收尾由信号回调 main 现有函数
 func _do_attack(attacker: Unit, target: Unit) -> void:
 	busy = true
-	attacker.face_toward(board.world_to_grid(target.position))  # 攻击时面向目标
-	# ---- 正手攻击步 ----
-	var dmg := _calc_damage(attacker, target)
-	var hit := _strike(attacker, target, dmg, false)
-	await get_tree().create_timer(0.5).timeout
-	# ---- 反击步：仅正手命中才触发；反击方作为攻方独立掷命中/暴击（判定与预估面板共用 _calc_counter）----
-	if hit and is_instance_valid(target) and is_instance_valid(attacker):
-		target.face_toward(board.world_to_grid(attacker.position))  # 反击方转向攻击者
-		var cdmg := _calc_counter(target, attacker)
-		if cdmg >= 0:
-			_strike(target, attacker, cdmg, true)  # 攻击方头顶略偏右
-			await get_tree().create_timer(0.4).timeout
-	# ---- 阵亡处理与收尾 ----
-	_remove_dead([target, attacker])
-	_finish_action(attacker)
+	await resolver.do_attack(attacker, target)
 
 
 ## 若右侧属性面板正在显示该单位，则刷新其 HP/状态
@@ -1478,7 +1402,7 @@ func _pick_focus_target() -> Unit:
 ## 敌方对某目标的"本回合预计伤害"：普攻与所有可用主动技（冷却 0 且 MP 够）的公式伤害取最大
 ## 启发式简化：只看武器威力不算站位射程（评分阶段尚未选落点），落点阶段再保证够得着
 func _enemy_expected_damage(enemy: Unit, target: Unit) -> int:
-	var best := _calc_damage(enemy, target)
+	var best := resolver.calc_damage(enemy, target)
 	for sid: Variant in enemy.skills:
 		if not skill_defs.has(sid):
 			continue
@@ -1487,7 +1411,7 @@ func _enemy_expected_damage(enemy: Unit, target: Unit) -> int:
 			continue  # 敌方决策只考虑伤害技（heal/aoe 不纳入，见报告遗留限制）
 		if int(enemy.cooldowns.get(sid, 0)) > 0 or enemy.mp < int(sdef.get("mp_cost", 0)):
 			continue
-		best = maxi(best, _calc_skill_damage(enemy, target, sdef))
+		best = maxi(best, resolver.calc_skill_damage(enemy, target, sdef))
 	return best
 
 
@@ -1501,7 +1425,7 @@ func _enemy_target_score(enemy: Unit, u: Unit) -> float:
 	const SCORE_DIST := 0.5          # 每点曼哈顿距离（接近成本）
 	const SCORE_FOCUS := 30.0        # 目标是本回合集火对象
 	var expected: int = _enemy_expected_damage(enemy, u)
-	var counter: int = _calc_counter(u, enemy)
+	var counter: int = resolver.calc_counter(u, enemy)
 	var score: float = expected * SCORE_DMG + float(u.max_hp - u.hp) * SCORE_WOUNDED \
 		- float(maxi(0, counter)) * SCORE_COUNTER \
 		- float(Rules.unit_distance(enemy, u)) * SCORE_DIST
@@ -1735,14 +1659,14 @@ func _enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 	var rng: int = int(sdef.get("range", 1))
 	var center_mode := str(sdef.get("center", "cell"))
 	# 阈值基准：对评分胜出目标（fallback_target）的 max(普攻期望, 最佳单体技伤害)（当前站位估算）
-	var single_best := _calc_damage(enemy, fallback_target)
+	var single_best := resolver.calc_damage(enemy, fallback_target)
 	for sid: Variant in enemy.skills:
 		if not skill_defs.has(sid):
 			continue
 		var cand: Dictionary = skill_defs[sid]
 		if str(cand.get("type", "active")) == "active" and str(cand.get("kind", "")) == "damage" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
-			single_best = maxi(single_best, _calc_skill_damage(enemy, fallback_target, cand))
+			single_best = maxi(single_best, resolver.calc_skill_damage(enemy, fallback_target, cand))
 	var dist_map := _bfs_distances(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, units), Rules.land_blocked(enemy, units))
 	var best_center := Vector2i(-1, -1)
 	var best_stage := Vector2i(-1, -1)
@@ -1835,7 +1759,7 @@ func _enemy_aoe_score(enemy: Unit, victims: Array, sdef: Dictionary) -> Dictiona
 	var total := 0
 	var kills := 0
 	for v: Unit in victims:
-		var vdmg := _calc_skill_damage(enemy, v, sdef)
+		var vdmg := resolver.calc_skill_damage(enemy, v, sdef)
 		total += vdmg
 		if vdmg >= v.hp:
 			kills += 1
@@ -1870,7 +1794,7 @@ func _enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, ce
 ## 兜底：普攻够不着但技能够得着 → 用技能。已行动返回 true，什么都没做返回 false
 func _enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
 	var dist_now := Rules.unit_distance(enemy, target)
-	var basic_dmg := _calc_damage(enemy, target)
+	var basic_dmg := resolver.calc_damage(enemy, target)
 	var basic_can_hit := dist_now <= enemy.range
 	var basic_kill := basic_can_hit and basic_dmg >= target.hp
 	var best_skill: Dictionary = {}
@@ -1885,7 +1809,7 @@ func _enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
 			continue
 		if dist_now > int(sdef.get("range", 1)):
 			continue
-		var sdmg := _calc_skill_damage(enemy, target, sdef)
+		var sdmg := resolver.calc_skill_damage(enemy, target, sdef)
 		if sdmg > best_skill_dmg:
 			best_skill_dmg = sdmg
 			best_skill = sdef
