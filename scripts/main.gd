@@ -1878,7 +1878,7 @@ func _enemy_act(enemy: Unit) -> void:
 	var best_cell_score := -1e9
 	var any_can_hit := false
 	for c: Vector2i in dist_map:
-		var can_hit := Rules.cell_unit_distance(c, best_target) <= eff_range
+		var can_hit := Rules.anchor_unit_distance(c, enemy.size, best_target) <= eff_range
 		var score: float = -float(dist_map[c]) * CELL_STEP \
 			- float(_adjacent_player_count(c)) * CELL_ADJ_PENALTY
 		if can_hit:
@@ -1894,7 +1894,7 @@ func _enemy_act(enemy: Unit) -> void:
 		best_cell = enemy_cell
 		var best_dist := Rules.unit_distance(enemy, best_target)
 		for c: Vector2i in dist_map:
-			var d := Rules.cell_unit_distance(c, best_target)
+			var d := Rules.anchor_unit_distance(c, enemy.size, best_target)
 			if d < best_dist:
 				best_dist = d
 				best_cell = c
@@ -1963,7 +1963,7 @@ func _enemy_try_heal(enemy: Unit) -> bool:
 	var best_cell := Vector2i(-1, -1)
 	var best_score := -1e9
 	for c: Vector2i in dist_map:
-		if Rules.cell_unit_distance(c, ally) > rng:
+		if Rules.anchor_unit_distance(c, enemy.size, ally) > rng:
 			continue
 		var score: float = -float(dist_map[c]) * CELL_STEP \
 			- float(_adjacent_player_count(c)) * CELL_ADJ_PENALTY

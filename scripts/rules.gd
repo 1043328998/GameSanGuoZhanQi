@@ -37,6 +37,16 @@ static func cell_unit_distance(cell: Vector2i, u: Unit) -> int:
 	return rect_gap(cell.x, cell.y, 1, uc.x, uc.y, u.size)
 
 
+## "单位若站在候选锚点格 cell（size×size 身体）时，到目标单位的 footprint 边缘距离"——AI 落点评估专用。
+## 与 _compute_attackable 的 rect_gap(cell, u.size, ...) 完全同口径（台账 #21 原则：施法/移动侧距离按 footprint 边缘）；
+## 区别：cell_unit_distance 把 cell 当 1×1（格级判定用），本函数把 cell 当 size×size 身体（落点评估用）。
+## 1×1 时两函数完全等价。修泰坦冻结 bug 的关键：大单位锚点格比身体边缘远 (size−1)/轴，
+## 用 1×1 口径会让大单位永远找不到"更近"的落点而原地冻结
+static func anchor_unit_distance(cell: Vector2i, unit_size: int, u: Unit) -> int:
+	var uc := u.anchor_cell()
+	return rect_gap(cell.x, cell.y, unit_size, uc.x, uc.y, u.size)
+
+
 ## 敌方占位集（穿越禁）：敌方单位 footprint 全部格子；排除 unit 自己
 static func path_blocked(unit: Unit, units: Array) -> Dictionary:
 	var result := {}

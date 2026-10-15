@@ -30,6 +30,7 @@ func _run() -> void:
 	_test_rect_gap()            # 距离族基础（台账 #17 公式本源）
 	_test_unit_distance()       # 单位距离（#17/#21 口径）
 	_test_cell_unit_distance()  # 格到单位距离
+	_test_anchor_unit_distance()  # AI 落点评估口径（泰坦冻结回归）
 	_test_aoe_area_cells()      # AOE 面积统一出口（#20）
 	_test_aoe_victims()         # 命中判定与去重（#18/#20）
 	_test_aoe_unit_targets()    # unit 中心型逐格可点（#19）
@@ -116,6 +117,20 @@ func _test_cell_unit_distance() -> void:
 
 
 # ---------------------------------------------------------------- AOE 族
+
+func _test_anchor_unit_distance() -> void:
+	print("[anchor_unit_distance] AI 落点评估口径（泰坦冻结回归）")
+	var mage := _mk_unit("player", Vector2i(3, 6), 1)
+	# 3×3 身体在候选锚点 (6,0)：footprint y0~2，到 (3,6) 边缘距离 dx=3 + dy=4 = 7
+	_check(Rules.anchor_unit_distance(Vector2i(6, 0), 3, mage) == 7, "3×3@(6,0) → 1×1@(3,6) = 7（footprint 边缘）")
+	# 同格用 1×1 口径（旧 bug）算出来是 9：锚点格被当点，身体延伸的 2 格优势被丢弃
+	_check(Rules.cell_unit_distance(Vector2i(6, 0), mage) == 9, "对照：同格 1×1 口径 = 9（旧 bug 高估距离）")
+	_check(Rules.anchor_unit_distance(Vector2i(8, 0), 3, mage) == 9, "3×3 原地(8,0) → 法师 = 9（修复前永远找不到更近格）")
+	# 1×1 时两口径必须完全等价（无回归承诺）
+	var foe := _mk_unit("enemy", Vector2i(5, 5), 2)
+	_check(Rules.anchor_unit_distance(Vector2i(2, 2), 1, foe) == Rules.cell_unit_distance(Vector2i(2, 2), foe),
+		"1×1 时 anchor 口径 ≡ cell 口径（等价性）")
+
 
 func _test_aoe_area_cells() -> void:
 	print("[aoe_area_cells] 面积统一出口（#20）")
