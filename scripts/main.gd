@@ -31,6 +31,7 @@ var board: GridBoard
 var units: Array[Unit] = []
 var game_manager: GameManager
 var targeting: Targeting
+var vfx: BattleVFX
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
@@ -181,6 +182,10 @@ func _build_world(data: Dictionary) -> void:
 	targeting.board = board
 	targeting.units = units
 	add_child(targeting)
+	# 战斗演出层（Step 2.3 从本文件迁出）：飘字/受击白闪，单向调用
+	vfx = BattleVFX.new()
+	vfx.board = board
+	add_child(vfx)
 	for udata in data.get("units", []):
 		var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 		# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
@@ -670,7 +675,7 @@ func _handle_left_click() -> void:
 			elif targeting_mode != "skill_aoe" and Rules.cell_unit_distance(cell, selected) <= targeting_range:
 				# 射程内但不是合法目标（空格 / 满血友军 / 错阵营单位等；aoe_unit 逐格判定下
 				# 射程内敌人格必已可点，不会走到这里）：飘字反馈，保持 TARGETING
-				_spawn_invalid_text(board.grid_to_world(cell))
+				vfx.spawn_invalid_text(board.grid_to_world(cell))
 			elif target != null and target.team == TEAM_PLAYER and not target.moved:
 				# 射程外改选其他未行动单位
 				_select_unit(target)
@@ -678,7 +683,7 @@ func _handle_left_click() -> void:
 			elif targeting_mode != "skill_aoe":
 				# 射程外点击（敌人/空地，含 aoe_unit 的射程外敌人格）：无效目标飘字反馈，
 				# 保持 TARGETING，右键才是退出
-				_spawn_invalid_text(board.grid_to_world(cell))
+				vfx.spawn_invalid_text(board.grid_to_world(cell))
 			elif target != null:
 				# 落点 aoe 模式下点单位：仅查看信息（白框转移到该单位）
 				_view_unit_info(target)
@@ -970,7 +975,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		var before_hp: int = heal_target.hp
 		heal_target.heal(power)
 		# 飘字显示实际恢复量（满血目标为 +0，与预估面板一致）
-		_spawn_heal_text(heal_target.position, heal_target.hp - before_hp)
+		vfx.spawn_heal_text(heal_target.position, heal_target.hp - before_hp)
 		_refresh_panel_if_showing(heal_target)
 		await get_tree().create_timer(0.5).timeout
 		# 注意：满血目标恢复 0，MP 与冷却照扣——这是允许的行为（点选即承诺施法）
@@ -1346,15 +1351,15 @@ func _crit_damage(dmg: int) -> int:
 ## is_counter = 是否反击步（决定飘字措辞与偏移）；返回是否命中，供调用方决定是否触发反击
 func _strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false) -> bool:
 	if randi_range(1, 100) > _hit_rate(attacker, target):
-		_spawn_miss_text(target.position)
+		vfx.spawn_miss_text(target.position)
 		return false
 	var dmg := base_dmg
 	var is_crit := randi_range(1, 100) <= _crit_rate(attacker, target)
 	if is_crit:
 		dmg = _crit_damage(base_dmg)
 	target.take_damage(dmg)
-	_spawn_damage_text(target.position, dmg, is_counter, is_counter, is_crit)
-	_flash_hit(target)
+	vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter, is_crit)
+	vfx.flash_hit(target)
 	_refresh_panel_if_showing(target)
 	return true
 
@@ -1385,93 +1390,6 @@ func _do_attack(attacker: Unit, target: Unit) -> void:
 func _refresh_panel_if_showing(u: Unit) -> void:
 	if info_unit != null and info_unit == u and is_instance_valid(u):
 		_update_info_panel(u)
-
-
-## 受击反馈：单位本体白色快闪（约 0.15s 往返）
-## 注意闪的是 Unit 节点的 modulate，置灰 tint 在子节点 _body 上，两者互不冲突
-func _flash_hit(u: Unit) -> void:
-	if not is_instance_valid(u):
-		return
-	var tw := create_tween()
-	tw.tween_property(u, "modulate", Color(4.0, 4.0, 4.0), 0.06)
-	tw.tween_property(u, "modulate", Color.WHITE, 0.12)
-
-
-## 伤害飘字：向上飘出并淡出；is_counter=反击（橙色带前缀），offset_right=头顶略偏右
-## is_crit=暴击：橙色大号"暴击 -X！"（字号比正常大 4），优先级高于反击措辞
-## 正手偏左 / 反击偏右，避免相邻单位的两串数字叠在一起
-func _spawn_damage_text(world_pos: Vector2, dmg: int, is_counter := false, offset_right := false, is_crit := false) -> void:
-	var l := Label.new()
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 飘字不拦截点击
-	if is_crit:
-		l.text = "暴击 -%d！" % dmg
-		l.add_theme_font_size_override("font_size", 26)
-		l.modulate = Color(1.0, 0.62, 0.15)
-	elif is_counter:
-		l.text = "反击 -%d" % dmg
-		l.add_theme_font_size_override("font_size", 22)
-		l.modulate = Color(1.0, 0.75, 0.2)
-	else:
-		l.text = "-%d" % dmg
-		l.add_theme_font_size_override("font_size", 22)
-		l.modulate = Color(1.0, 0.3, 0.2)
-	var x_off := 18.0 if offset_right else -26.0
-	l.position = world_pos + Vector2(x_off, -cell_size_half())
-	add_child(l)
-	var tw := create_tween()
-	tw.tween_property(l, "position", l.position + Vector2(0, -44), 0.8)
-	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.8)
-	tw.tween_callback(l.queue_free)
-
-
-## 未命中飘字：灰色"未命中！"，样式与伤害飘字一致（偏左、上飘淡出）
-func _spawn_miss_text(world_pos: Vector2) -> void:
-	var l := Label.new()
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l.text = "未命中！"
-	l.add_theme_font_size_override("font_size", 20)
-	l.modulate = Color(0.6, 0.6, 0.6)
-	l.position = world_pos + Vector2(-30, -cell_size_half())
-	add_child(l)
-	var tw := create_tween()
-	tw.tween_property(l, "position", l.position + Vector2(0, -40), 0.8)
-	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.8)
-	tw.tween_callback(l.queue_free)
-
-
-## 无效目标反馈：点击格子处弹灰色小飘字"无效目标"，1.2s 上飘淡出，不切换状态
-## 触发：attack / skill_dmg / skill_heal 三种模式下，点在射程内非合法目标或射程外的格子
-func _spawn_invalid_text(world_pos: Vector2) -> void:
-	var l := Label.new()
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 飘字不拦截点击
-	l.text = "无效目标"
-	l.add_theme_font_size_override("font_size", 14)
-	l.modulate = Color(0.6, 0.6, 0.6)
-	l.position = world_pos + Vector2(-20, -cell_size_half())
-	add_child(l)
-	var tw := create_tween()
-	tw.tween_property(l, "position", l.position + Vector2(0, -30), 1.2)
-	tw.parallel().tween_property(l, "modulate:a", 0.0, 1.2)
-	tw.tween_callback(l.queue_free)
-
-
-## 治疗飘字：绿色 +X，样式与伤害飘字一致（偏左、上飘淡出）
-func _spawn_heal_text(world_pos: Vector2, amount: int) -> void:
-	var l := Label.new()
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l.text = "+%d" % amount
-	l.add_theme_font_size_override("font_size", 22)
-	l.modulate = Color(0.35, 0.95, 0.45)
-	l.position = world_pos + Vector2(-26.0, -cell_size_half())
-	add_child(l)
-	var tw := create_tween()
-	tw.tween_property(l, "position", l.position + Vector2(0, -44), 0.8)
-	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.8)
-	tw.tween_callback(l.queue_free)
-
-
-func cell_size_half() -> float:
-	return board.cell_size / 2.0 if board != null else 32.0
 
 
 # ---------------- 敌人回合 AI ----------------
