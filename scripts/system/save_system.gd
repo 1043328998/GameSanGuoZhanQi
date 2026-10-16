@@ -172,10 +172,10 @@ func restore_battle_state(data: Dictionary) -> void:
 	main._refresh_turn_label()
 	if main.game_over:
 		# 终局存档：直接复现终局画面与冻结态（终局时保存按钮已禁用，此分支仅供调试直存）
-		main.message_label.text = "玩家胜利！" if main.winner == main.TEAM_PLAYER else "敌人胜利！"
-		main.message_label.visible = true
+		main.hud.message_label.text = "玩家胜利！" if main.winner == main.TEAM_PLAYER else "敌人胜利！"
+		main.hud.message_label.visible = true
 		main.end_turn_button.disabled = true
-		main.save_button.disabled = true
+		main.hud.save_button.disabled = true
 		main.game_manager.finish(main.winner)
 		return
 	# current_turn 照字段恢复（UI 在敌人回合 busy 时禁保存，正常存档恒为 "player"）；

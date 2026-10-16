@@ -6,10 +6,9 @@ const LEVEL_PATH := "res://levels/level_01.json"
 const SKILLS_PATH := "res://data/skills.json"
 const TEAM_PLAYER := "player"
 const TEAM_ENEMY := "enemy"
-# 信息面板迷你条宽度（HP/MP 共用；面板内宽 216，条 110 + 数字"12/12 · 回合+2"约 91px = 207 不溢出）
-const INFO_BAR_W := 110
 # 命中/暴击公式常量已随结算链迁入 battle/combat_resolver.gd（Step 2.4，调平衡去那里改）
 # MP 回复已改为公式函数 ai.mp_regen_amount()（上限的 10% 缓慢恢复 + 被动加成），不再用固定常量
+# 信息面板迷你条宽度 INFO_BAR_W 已随 HUD 迁入 ui/hud.gd（Step 2.6 后半）
 const CLASSES_PATH := "res://data/classes.json"
 # 存档路径与版本号已随存档系统迁入 system/save_system.gd（Step 2.6 前半）
 
@@ -66,54 +65,20 @@ var space_panning := false
 var space_held := false
 var last_mouse := Vector2.ZERO
 
-# 简易 UI
-const HINT_BASE := "左键：选择/移动/攻击 · 右键：取消 · 中键或空格+左键拖拽：平移 · 滚轮：缩放"
-var ui_layer: CanvasLayer
-var turn_label: Label
-var hint_label: Label
-var message_label: Label
-var end_turn_button: Button
-var save_button: Button    # 保存当前战斗快照（Stage 2.4）
-var load_button: Button    # 从存档重开（pending_load + reload_current_scene）
+# HUD（顶栏/信息面板/指令菜单）与预估面板已迁出（Step 2.6 后半）：部件经 hud.* / forecast.* 访问
+var hud: HUD
 var _hint_extra := ""      # 顶部提示追加段：已保存时间 / 本关已通关标记 / 读档失败提示
-
-# 右侧角色信息面板（紧凑卡片式；容器构建于 _setup_ui，内容填充于 _update_info_panel）
-var info_panel: PanelContainer
-var info_rows: Array[Control] = []  # 卡片内容行（选中单位后统一显示，空提示隐藏）
-var info_name: Label              # 名称（队伍色 18px，扩展占位）
-var info_level: Label             # Lv.x（灰 14px）
-var info_class: Label             # 职业 · 队伍（灰 14px）
-var info_hp_fill: ColorRect       # HP 迷你条填充（绿）
-var info_hp_text: Label           # HP 数字（贴条右端）
-var info_mp_fill: ColorRect       # MP 迷你条填充（蓝）
-var info_mp_text: Label           # MP 数字 + 回蓝提示
-var info_stats1: Label            # 属性第一行：攻 / 防 / 技
-var info_stats2: Label            # 属性第二行：速 / 移动 / 射程
-var info_active_vbox: VBoxContainer  # 主动技能行容器（每主动一行，行 tooltip = desc）
-var info_passive_label: Label     # 被动行前缀（"被动" / "被动　无"）
-var info_chip_box: HBoxContainer  # 被动芯片盒（每被动一个独立 tooltip 芯片）
-var info_status: Label            # 状态：已行动（橙色，仅己方已行动显示）
-var info_empty: Label             # 未选中提示
-var info_unit: Unit = null      # 面板当前显示的单位
 
 # 敌方回合集火目标：Step 2.5 起归 ai/ai_controller.gd 自有（focus_target），main 不再持有
 
-# 天地劫式战斗预估面板（顶部居中三栏：攻击方 | 伤害结算 | 受击方）
-# 整体 mouse_filter=IGNORE，只读不写，不拦截棋盘点击
 var forecast: ForecastPanel          # 天地劫式战斗预估面板（Step 2.6 后半迁出 ui/forecast_panel.gd）
-
-# COMMAND 状态的指令菜单（攻击 / 技能 / 待机；技能子菜单含各技能按钮与"返回"）
-# command_panel 不变，内部 command_vbox 按 command / skill 两种模式切换内容
-var command_panel: PanelContainer
-var command_vbox: VBoxContainer
-var attack_button: Button
-var skill_button: Button
-var wait_button: Button
-var back_button: Button              # 技能子菜单底部"返回"
 
 
 func _ready() -> void:
-	# 战斗预估面板（Step 2.6 后半迁出）：_setup_ui 需实例已存在；targeting/resolver 在 _build_world 注入
+	# HUD 与预估面板（Step 2.6 后半迁出）：_setup_ui 需实例已存在；targeting/resolver 在 _build_world 注入
+	hud = HUD.new()
+	hud.main = self
+	add_child(hud)
 	forecast = ForecastPanel.new()
 	forecast.main = self
 	add_child(forecast)
@@ -282,17 +247,14 @@ func _load_level() -> Dictionary:
 # Step 2.6 前半已迁出至 system/save_system.gd（存档格式常量 SAVE_PATH/SAVE_VERSION 随文件迁入）；
 # main 只留按钮回调薄包装，序列化/进度/读档恢复全在 saver。
 
-## 顶部提示统一出口：基础操作提示 + 追加段（已保存时间 / 通关标记 / 读档失败提示）
+## 顶部提示统一出口（薄包装）：本体在 ui/hud.gd
 func _compose_hint() -> void:
-	hint_label.text = HINT_BASE + _hint_extra
+	hud.compose_hint(_hint_extra)
 
 
-## 回合指示统一出口："当前回合：玩家/敌人 · 第N回合"
+## 回合指示统一出口（薄包装）：本体在 ui/hud.gd
 func _refresh_turn_label() -> void:
-	var who := "玩家"
-	if game_manager != null and game_manager.current == GameManager.Turn.ENEMY:
-		who = "敌人"
-	turn_label.text = "当前回合：%s · 第%d回合" % [who, turn_no]
+	hud.refresh_turn_label()
 
 
 ## 保存按钮：busy（移动补间/敌人回合）或 game_over 时禁用，由按钮 disabled 保证，这里再兜底
@@ -586,7 +548,7 @@ func _enter_command() -> void:
 	board.clear_highlights()
 	# 从新位置（仅当前格）计算可攻击敌人
 	attackable = targeting.compute_attackable(selected, {})
-	skill_button.disabled = selected.skills.is_empty()
+	hud.skill_button.disabled = selected.skills.is_empty()
 	_update_info_panel(selected)
 	_switch_menu_content("command")
 	_set_state(State.COMMAND)
@@ -664,50 +626,10 @@ func _on_skill_menu_back() -> void:
 	_show_command_menu()
 
 
-## 切换指令菜单内容：command = 攻击/技能/待机；skill = 每个技能一个按钮 + 底部"返回"
-## 技能按钮按冷却与目标可用性置灰：冷却中显示"冷却N"并禁用；无合法目标也禁用
+## 切换指令菜单内容（薄包装）：command = 攻击/技能/待机；skill = 每个技能一个按钮 + 底部"返回"
+## 技能按钮按冷却与 MP 状态置灰，本体在 ui/hud.gd
 func _switch_menu_content(mode: String) -> void:
-	if command_vbox == null:
-		return
-	# 清空旧内容：四个常驻按钮仅移除不释放，动态技能按钮释放防泄漏
-	for child: Node in command_vbox.get_children():
-		command_vbox.remove_child(child)
-		if child != attack_button and child != skill_button and child != wait_button and child != back_button:
-			child.queue_free()
-	if mode == "command":
-		command_vbox.add_child(attack_button)
-		command_vbox.add_child(skill_button)
-		command_vbox.add_child(wait_button)
-		return
-	# skill 子菜单：按 skill_defs 取名，冷却/MP 状态实时显示，tooltip 展示技能说明
-	if selected != null and is_instance_valid(selected):
-		for sid: Variant in selected.skills:
-			if not skill_defs.has(sid):
-				continue
-			var def: Dictionary = skill_defs[sid]
-			# 被动技能不进子菜单：常驻生效无按钮，展示在属性面板"被动"行
-			if str(def.get("type", "active")) == "passive":
-				continue
-			var cd: int = int(selected.cooldowns.get(sid, 0))
-			var cost: int = int(def.get("mp_cost", 0))
-			var b := Button.new()
-			b.add_theme_font_size_override("font_size", 16)
-			# tooltip：悬停显示技能说明（用户查看技能信息的入口）
-			b.tooltip_text = str(def.get("desc", ""))
-			# 三态：冷却中 > MP不足 > 可使用；前两种 disabled（Godot 禁用按钮自动灰字）
-			# 两段式交互：不再因"无合法目标"禁用——进 TARGETING 后点错给"无效目标"反馈
-			if cd > 0:
-				b.text = "%s　MP%d　冷却%d" % [str(def.get("name", sid)), cost, cd]
-				b.disabled = true
-			elif selected.mp < cost:
-				b.text = "%s　MP%d　MP不足" % [str(def.get("name", sid)), cost]
-				b.disabled = true
-			else:
-				b.text = "%s　MP%d　可使用" % [str(def.get("name", sid)), cost]
-				b.disabled = false
-			b.pressed.connect(_on_skill_picked.bind(def))
-			command_vbox.add_child(b)
-	command_vbox.add_child(back_button)
+	hud.switch_menu_content(mode)
 
 
 ## 技能子菜单：点某个技能 -> 按 kind 进入对应目标选择
@@ -876,25 +798,13 @@ func _on_wait_pressed() -> void:
 	_reset_interaction()
 
 
-## 弹出指令菜单：跟随单位屏幕坐标，钳制在窗口内；按钮保持 STOP 以区分菜单点击与棋盘点击
-## 高度按按钮数量动态计算（主菜单 3 个按钮，技能菜单 = 技能数 + 返回）
+## 弹出指令菜单（薄包装）：跟随单位屏幕坐标与窗口钳制本体在 ui/hud.gd
 func _show_command_menu() -> void:
-	if selected == null or command_panel == null:
-		return
-	var vp := get_viewport_rect().size
-	# 世界坐标 -> 屏幕坐标：以相机为中心做缩放平移
-	var screen_pos := (selected.position - camera.position) * camera.zoom + vp / 2.0
-	var menu_size := Vector2(120, 34 * command_vbox.get_child_count() + 12)
-	var pos := screen_pos + Vector2(28, -menu_size.y / 2.0)  # 默认弹在单位右侧
-	pos.x = clampf(pos.x, 4.0, maxf(4.0, vp.x - menu_size.x - 4.0))
-	pos.y = clampf(pos.y, 4.0, maxf(4.0, vp.y - menu_size.y - 4.0))
-	command_panel.position = pos
-	command_panel.visible = true
+	hud.show_command_menu()
 
 
 func _hide_command_menu() -> void:
-	if command_panel != null:
-		command_panel.visible = false
+	hud.hide_command_menu()
 
 
 ## TARGETING 状态悬停：按 targeting_mode 分派预估预览
@@ -1021,16 +931,9 @@ func _update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {
 	forecast.update_battle_forecast(attacker, target, skill)
 
 
-## 查看单位信息（白框归属管理）：右侧面板切到该单位，白框跟随转移——清除上一个白框、点亮当前单位。
-## 点空地不调用本函数，白框保留（与信息面板保留策略一致）；
-## 行动选中（黄框）优先：被选中单位的白框由 unit._refresh_info_border 自动让位，取消选中后自动恢复
+## 查看单位信息（薄包装）：白框归属管理与面板切换本体在 ui/hud.gd
 func _view_unit_info(u: Unit) -> void:
-	if u == null or not is_instance_valid(u):
-		return
-	if info_unit != null and is_instance_valid(info_unit) and info_unit != u:
-		info_unit.set_info_highlighted(false)
-	_update_info_panel(u)
-	u.set_info_highlighted(true)
+	hud.view_unit_info(u)
 
 
 ## 结算伤害（main 侧入口，薄包装）：冻结输入 → 交给 CombatResolver 分步演出（正手→反击→收尾信号）
@@ -1040,10 +943,9 @@ func _do_attack(attacker: Unit, target: Unit) -> void:
 	await resolver.do_attack(attacker, target)
 
 
-## 若右侧属性面板正在显示该单位，则刷新其 HP/状态
+## 若右侧属性面板正在显示该单位，则刷新其 HP/状态（薄包装）：本体在 ui/hud.gd
 func _refresh_panel_if_showing(u: Unit) -> void:
-	if info_unit != null and info_unit == u and is_instance_valid(u):
-		_update_info_panel(u)
+	hud.refresh_panel_if_showing(u)
 
 
 # ---------------- 敌人回合 AI ----------------
@@ -1065,9 +967,9 @@ func _on_end_turn_pressed() -> void:
 func _run_enemy_turn() -> void:
 	busy = true
 	game_manager.start_enemy_turn()
-	end_turn_button.disabled = true
-	save_button.disabled = true   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
-	load_button.disabled = true   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
+	hud.end_turn_button.disabled = true
+	hud.save_button.disabled = true   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
+	hud.load_button.disabled = true   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
 	# 敌方回合开始：冷却推进 1 回合（最低 0）+ 按玩家同款公式回蓝（含被动加成）——与玩家回合完全对称
 	for e in units:
 		if is_instance_valid(e) and e.team == TEAM_ENEMY:
@@ -1082,9 +984,9 @@ func _run_enemy_turn() -> void:
 	game_manager.start_player_turn()
 	turn_no += 1  # 一个完整敌我轮次结束，回合计数 +1
 	_refresh_turn_label()
-	end_turn_button.disabled = false
-	save_button.disabled = false
-	load_button.disabled = false
+	hud.end_turn_button.disabled = false
+	hud.save_button.disabled = false
+	hud.load_button.disabled = false
 	for u in units:
 		if is_instance_valid(u) and u.team == TEAM_PLAYER:
 			u.moved = false
@@ -1120,11 +1022,11 @@ func _finish_game(winner: String) -> void:
 	_reset_interaction()
 	game_manager.finish(winner)
 	var text := "玩家胜利！" if winner == TEAM_PLAYER else "敌人胜利！"
-	message_label.text = text
-	message_label.visible = true
-	end_turn_button.disabled = true
-	save_button.disabled = true   # 终局后禁止保存（战斗已结束，快照无意义）
-	load_button.disabled = false  # 终局后允许读档重开（从存档恢复）
+	hud.message_label.text = text
+	hud.message_label.visible = true
+	hud.end_turn_button.disabled = true
+	hud.save_button.disabled = true   # 终局后禁止保存（战斗已结束，快照无意义）
+	hud.load_button.disabled = false  # 终局后允许读档重开（从存档恢复）
 	if winner == TEAM_PLAYER:
 		saver.record_progress()  # 通关标记写回存档 progress.cleared_levels（玩家胜利才记录）
 
@@ -1134,347 +1036,17 @@ func _on_game_over(_winner: String) -> void:
 	busy = false
 
 
-## 屏幕中央显示错误信息（关卡加载失败等）
+## 屏幕中央显示错误信息（薄包装）：本体在 ui/hud.gd
 func _show_error(text: String) -> void:
-	if message_label == null:
-		return
-	message_label.text = text
-	message_label.modulate = Color(1.0, 0.35, 0.3)
-	message_label.visible = true
+	hud.show_error(text)
 
 
-## 迷你条（复用单位脚下条风格：深色底当 1px 黑边，内部 6px 彩色填充，总高 8）
-## 返回 {"bg": ColorRect, "fill": ColorRect}；调用方按数值比例设置 fill.size.x（0 ~ width-2）
-func _make_mini_bar(width: int, fill_color: Color) -> Dictionary:
-	var bg := ColorRect.new()
-	bg.custom_minimum_size = Vector2(width, 8)
-	bg.color = Color(0.06, 0.06, 0.08)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fill := ColorRect.new()
-	fill.position = Vector2(1, 1)
-	fill.size = Vector2(width - 2, 6)
-	fill.color = fill_color
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.add_child(fill)
-	return {"bg": bg, "fill": fill}
-
-
-## 信息面板分隔线（暗色横线）
-func _make_info_separator() -> HSeparator:
-	var sep := HSeparator.new()
-	sep.add_theme_color_override("separator", Color(0.30, 0.33, 0.30))
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return sep
-
-
-## 更新右侧角色信息面板（紧凑卡片式）：名称/职业/迷你血蓝条/属性两行三列/主动行/被动芯片/已行动状态
-## 每次调用全量重建可变内容（主动行标签、被动芯片先清空再填充），无缓存无累加
+## 更新右侧角色信息面板（薄包装）：本体在 ui/hud.gd——每次调用全量重建可变内容，无缓存无累加
 func _update_info_panel(u: Unit) -> void:
-	if u == null or not is_instance_valid(u) or info_panel == null:
-		return
-	info_unit = u
-	# 空提示让位，内容行统一显示
-	info_empty.visible = false
-	for row: Control in info_rows:
-		row.visible = true
-	# 名称（队伍色）+ 等级（class 制单位才显示等级）
-	info_name.text = u.unit_name
-	var team_color := Color(0.45, 0.65, 1.0) if u.team == TEAM_PLAYER else Color(1.0, 0.45, 0.4)
-	info_name.add_theme_color_override("font_color", team_color)
-	info_level.text = "Lv.%d" % u.level if u.cls_name != "" else ""
-	# 职业行：class 制单位"职业 · 队伍"，手动数值单位只显示队伍
-	var team_name := "玩家" if u.team == TEAM_PLAYER else "敌人"
-	info_class.text = "%s · %s" % [u.cls_name, team_name] if u.cls_name != "" else team_name
-	# HP 迷你条：填充宽 = 条内宽 × 血量比例，数字贴条右端
-	info_hp_fill.size.x = (INFO_BAR_W - 2) * clampf(float(u.hp) / max(1, u.max_hp), 0.0, 1.0)
-	info_hp_text.text = "%d/%d" % [u.hp, u.max_hp]
-	# MP 行：max_mp=0 的敌人显示"—"且条清空；否则填充 + 数字 + 回蓝提示
-	if u.max_mp > 0:
-		info_mp_fill.size.x = (INFO_BAR_W - 2) * clampf(float(u.mp) / max(1, u.max_mp), 0.0, 1.0)
-		info_mp_text.text = "%d/%d · 回合+%d" % [u.mp, u.max_mp, ai.mp_regen_amount(u)]
-	else:
-		info_mp_fill.size.x = 0.0
-		info_mp_text.text = "—"
-	# 属性两行三列（14px 紧凑排）
-	info_stats1.text = "攻 %d　防 %d　技 %d" % [u.atk, u.def, u.skill]
-	info_stats2.text = "速 %d　移动 %d　射程 %d" % [u.speed, u.move, u.range]
-	# 主动技能：清空容器后每主动一行（首行带"主动"前缀，后续缩进对齐），行 tooltip = desc
-	for child: Node in info_active_vbox.get_children():
-		child.queue_free()
-	var active_count := 0
-	for sid: Variant in u.skills:
-		if not skill_defs.has(sid):
-			continue
-		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) == "passive":
-			continue
-		var scost: int = int(sdef.get("mp_cost", 0))
-		var cd: int = int(u.cooldowns.get(sid, 0))
-		var prefix := "主动　" if active_count == 0 else "　　　"
-		active_count += 1
-		var line := Label.new()
-		line.text = "%s%s　MP%d · %s" % [prefix, str(sdef.get("name", sid)), scost,
-			"可使用" if cd <= 0 else "冷却%d" % cd]
-		line.add_theme_font_size_override("font_size", 13)
-		line.tooltip_text = str(sdef.get("desc", ""))
-		line.mouse_filter = Control.MOUSE_FILTER_PASS  # 允许悬停出 tooltip，不拦截棋盘点击
-		info_active_vbox.add_child(line)
-	if active_count == 0:
-		var no_active := Label.new()
-		no_active.text = "主动　无"
-		no_active.add_theme_font_size_override("font_size", 13)
-		no_active.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		info_active_vbox.add_child(no_active)
-	# 被动芯片：清空后每被动一个独立 tooltip 芯片（名称首字 14px，琥珀底）
-	for child: Node in info_chip_box.get_children():
-		child.queue_free()
-	var passive_count := 0
-	for sid: Variant in u.skills:
-		if not skill_defs.has(sid):
-			continue
-		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) != "passive":
-			continue
-		passive_count += 1
-		var sname := str(sdef.get("name", sid))
-		var chip := PanelContainer.new()
-		chip.custom_minimum_size = Vector2(18, 18)
-		var chip_style := StyleBoxFlat.new()
-		chip_style.bg_color = Color(0.85, 0.62, 0.20)  # 琥珀色 = 技能类型色
-		chip.add_theme_stylebox_override("panel", chip_style)
-		# 每芯片独立 tooltip：名称 / 效果摘要 / desc 三行
-		chip.tooltip_text = "%s\n%s\n%s" % [sname, _skill_effect_summary(sdef), str(sdef.get("desc", ""))]
-		var chip_char := Label.new()
-		chip_char.text = sname.substr(0, 1)  # 技能名首字
-		chip_char.add_theme_font_size_override("font_size", 14)
-		chip_char.add_theme_color_override("font_color", Color(0.12, 0.09, 0.04))
-		chip_char.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		chip_char.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		chip_char.set_anchors_preset(Control.PRESET_FULL_RECT)
-		chip_char.mouse_filter = Control.MOUSE_FILTER_PASS
-		chip.add_child(chip_char)
-		info_chip_box.add_child(chip)
-	info_passive_label.text = "被动" if passive_count > 0 else "被动　无"
-	# 已行动状态：仅己方且已行动显示（橙色小字）
-	info_status.visible = (u.team == TEAM_PLAYER and u.moved)
-	info_status.text = "状态：已行动"
+	hud.update_info_panel(u)
 
 
-## 构建战斗预估面板的单侧卡片（Panel，非容器，子节点手动布局）：
-## 名称 18px（队伍色）/ 攻防 14px / "HP x → y" 文字 / 160x14 自绘 HP 条 / 伤害标签 16px / 击杀徽章
-## 返回部件字典：panel/style/name/stats/hp_text/bar/remain/dmg_seg/dmg_label/badge
+## UI 装配薄包装（Step 2.6 后半迁出）：HUD 本体在 ui/hud.gd，预估面板在 ui/forecast_panel.gd
 func _setup_ui() -> void:
-	ui_layer = CanvasLayer.new()
-	add_child(ui_layer)
-
-	# 顶部操作提示（相当于标题栏附近）；MOUSE_FILTER_IGNORE 避免吃掉棋盘点击
-	hint_label = Label.new()
-	hint_label.text = HINT_BASE
-	hint_label.add_theme_font_size_override("font_size", 14)
-	hint_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hint_label.position = Vector2(-330, 8)
-	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_layer.add_child(hint_label)
-
-	# 当前回合指示（带回合计数，初始第 1 回合，构建完成后 _ready 会再刷新一次）
-	turn_label = Label.new()
-	turn_label.text = "当前回合：玩家 · 第1回合"
-	turn_label.add_theme_font_size_override("font_size", 16)
-	turn_label.position = Vector2(12, 36)
-	turn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_layer.add_child(turn_label)
-
-	# 结束回合按钮（真按钮，保持 STOP 以接收点击）
-	end_turn_button = Button.new()
-	end_turn_button.text = "结束回合"
-	end_turn_button.position = Vector2(12, 64)
-	end_turn_button.pressed.connect(_on_end_turn_pressed)
-	ui_layer.add_child(end_turn_button)
-
-	# 存档按钮（Stage 2.4）：保存当前战斗快照 / 从存档重开；busy（敌人回合）与终局期间禁用
-	save_button = Button.new()
-	save_button.text = "保存"
-	save_button.position = Vector2(12, 94)
-	save_button.pressed.connect(_on_save_pressed)
-	ui_layer.add_child(save_button)
-
-	load_button = Button.new()
-	load_button.text = "读取"
-	load_button.position = Vector2(12, 122)
-	load_button.pressed.connect(_on_load_pressed)
-	ui_layer.add_child(load_button)
-
-	# 屏幕中央信息（胜利/失败/错误）
-	message_label = Label.new()
-	message_label.add_theme_font_size_override("font_size", 40)
-	message_label.set_anchors_preset(Control.PRESET_CENTER)
-	message_label.position = Vector2(-140, -40)
-	message_label.visible = false
-	message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_layer.add_child(message_label)
-
-	# 右侧角色信息面板（紧凑卡片式，参考天地劫角色信息界面）
-	# VBox 容器重排：标题 / 名称+等级 / 职业·队伍 / 迷你血蓝条 / 属性两行三列 / 主动行 / 被动芯片 / 已行动状态
-	# 布局控件全部 MOUSE_FILTER_IGNORE（不挡棋盘点击）；仅 tooltip 控件用 PASS（悬停提示且不吞点击）
-	# 左缘 x=920：预估面板右缘约 916，错开 4px 不重叠
-	info_panel = PanelContainer.new()
-	info_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	info_panel.position = Vector2(-232, 8)
-	info_panel.custom_minimum_size = Vector2(236, 0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.10, 0.08, 0.78)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
-	info_panel.add_theme_stylebox_override("panel", style)
-	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 卡片整体不挡点击
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_panel.add_child(vbox)
-	var title := Label.new()
-	title.text = "角色信息"
-	title.add_theme_font_size_override("font_size", 15)
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(title)
-	# 名称行：名称（队伍色 18px，扩展占位）+ 等级（灰 14px 右对齐）
-	var name_row := HBoxContainer.new()
-	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_name = Label.new()
-	info_name.add_theme_font_size_override("font_size", 18)
-	info_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	name_row.add_child(info_name)
-	info_level = Label.new()
-	info_level.add_theme_font_size_override("font_size", 14)
-	info_level.add_theme_color_override("font_color", Color(0.62, 0.65, 0.62))
-	info_level.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	name_row.add_child(info_level)
-	vbox.add_child(name_row)
-	info_rows.append(name_row)
-	# 职业 · 队伍（灰 14px）
-	info_class = Label.new()
-	info_class.add_theme_font_size_override("font_size", 14)
-	info_class.add_theme_color_override("font_color", Color(0.62, 0.65, 0.62))
-	info_class.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(info_class)
-	info_rows.append(info_class)
-	# HP 行：迷你条（绿）+ 数字贴条右端
-	var hp_row := HBoxContainer.new()
-	hp_row.add_theme_constant_override("separation", 6)
-	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var hp_bar := _make_mini_bar(INFO_BAR_W, Color(0.35, 0.80, 0.35))
-	info_hp_fill = hp_bar["fill"]
-	hp_row.add_child(hp_bar["bg"])
-	info_hp_text = Label.new()
-	info_hp_text.add_theme_font_size_override("font_size", 12)
-	info_hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hp_row.add_child(info_hp_text)
-	vbox.add_child(hp_row)
-	info_rows.append(hp_row)
-	# MP 行：迷你条（蓝）+ 数字与回蓝提示；敌人（max_mp=0）由填充逻辑显示"—"
-	var mp_row := HBoxContainer.new()
-	mp_row.add_theme_constant_override("separation", 6)
-	mp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var mp_bar := _make_mini_bar(INFO_BAR_W, Color(0.30, 0.55, 1.00))
-	info_mp_fill = mp_bar["fill"]
-	mp_row.add_child(mp_bar["bg"])
-	info_mp_text = Label.new()
-	info_mp_text.add_theme_font_size_override("font_size", 12)
-	info_mp_text.add_theme_color_override("font_color", Color(0.62, 0.65, 0.62))
-	info_mp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mp_row.add_child(info_mp_text)
-	vbox.add_child(mp_row)
-	info_rows.append(mp_row)
-	# 分隔线 + 属性两行三列
-	vbox.add_child(_make_info_separator())
-	info_rows.append(vbox.get_child(vbox.get_child_count() - 1))
-	info_stats1 = Label.new()
-	info_stats1.add_theme_font_size_override("font_size", 14)
-	info_stats1.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(info_stats1)
-	info_rows.append(info_stats1)
-	info_stats2 = Label.new()
-	info_stats2.add_theme_font_size_override("font_size", 14)
-	info_stats2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(info_stats2)
-	info_rows.append(info_stats2)
-	vbox.add_child(_make_info_separator())
-	info_rows.append(vbox.get_child(vbox.get_child_count() - 1))
-	# 主动技能行容器（_update_info_panel 动态填充，每主动一行）
-	info_active_vbox = VBoxContainer.new()
-	info_active_vbox.add_theme_constant_override("separation", 2)
-	info_active_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(info_active_vbox)
-	info_rows.append(info_active_vbox)
-	# 被动行：前缀标签 + 芯片盒（芯片间距 4px）
-	var passive_row := HBoxContainer.new()
-	passive_row.add_theme_constant_override("separation", 6)
-	passive_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_passive_label = Label.new()
-	info_passive_label.add_theme_font_size_override("font_size", 13)
-	info_passive_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	passive_row.add_child(info_passive_label)
-	info_chip_box = HBoxContainer.new()
-	info_chip_box.add_theme_constant_override("separation", 4)
-	info_chip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	passive_row.add_child(info_chip_box)
-	vbox.add_child(passive_row)
-	info_rows.append(passive_row)
-	# 已行动状态（橙色小字，默认隐藏）
-	info_status = Label.new()
-	info_status.add_theme_font_size_override("font_size", 13)
-	info_status.add_theme_color_override("font_color", Color(1.0, 0.65, 0.25))
-	info_status.visible = false
-	info_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(info_status)
-	info_rows.append(info_status)
-	# 未选中提示（默认只显示它）
-	info_empty = Label.new()
-	info_empty.text = "点击任意单位查看属性"
-	info_empty.add_theme_font_size_override("font_size", 13)
-	info_empty.add_theme_color_override("font_color", Color(0.62, 0.65, 0.62))
-	info_empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(info_empty)
-	# 初始：内容行全部隐藏，只留空提示
-	for row: Control in info_rows:
-		row.visible = false
-	ui_layer.add_child(info_panel)
-
-	# 战斗预估面板（Step 2.6 后半迁出至 ui/forecast_panel.gd）：构建与更新全在 forecast
-	forecast.build(ui_layer)
-
-	# COMMAND 状态指令菜单：攻击 / 技能 / 待机；与技能子菜单共用面板，内容动态切换
-	# 按钮保持 STOP（点菜单与点棋盘天然区分）
-	command_panel = PanelContainer.new()
-	command_panel.visible = false
-	command_panel.custom_minimum_size = Vector2(120, 0)
-	var menu_style := StyleBoxFlat.new()
-	menu_style.bg_color = Color(0.08, 0.10, 0.08, 0.85)
-	menu_style.content_margin_left = 8
-	menu_style.content_margin_right = 8
-	menu_style.content_margin_top = 6
-	menu_style.content_margin_bottom = 6
-	command_panel.add_theme_stylebox_override("panel", menu_style)
-	var menu_vbox := VBoxContainer.new()
-	command_vbox = menu_vbox
-	command_panel.add_child(menu_vbox)
-	# 四个常驻按钮：先建好不在树中，由 _switch_menu_content 按模式挂到 command_vbox
-	attack_button = Button.new()
-	attack_button.text = "攻击"
-	attack_button.add_theme_font_size_override("font_size", 16)
-	attack_button.pressed.connect(_on_attack_command_pressed)
-	skill_button = Button.new()
-	skill_button.text = "技能"
-	skill_button.add_theme_font_size_override("font_size", 16)
-	skill_button.pressed.connect(_on_skill_menu_pressed)
-	wait_button = Button.new()
-	wait_button.text = "待机"
-	wait_button.add_theme_font_size_override("font_size", 16)
-	wait_button.pressed.connect(_on_wait_pressed)
-	back_button = Button.new()
-	back_button.text = "返回"
-	back_button.add_theme_font_size_override("font_size", 16)
-	back_button.pressed.connect(_on_skill_menu_back)
-	ui_layer.add_child(command_panel)
+	hud.build()
+	forecast.build(hud.ui_layer)
