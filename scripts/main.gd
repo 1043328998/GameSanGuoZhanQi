@@ -2,7 +2,9 @@ extends Node2D
 class_name Main
 ## 主控脚本：加载关卡 JSON、构建棋盘与单位、处理玩家交互、驱动敌人回合 AI
 
-const LEVEL_PATH := "res://levels/level_01.json"
+# 调试覆盖：非空则跳过战役选关直接用此路径（开发与截图用）；正常值为空字符串（阶段 5a）
+const LEVEL_PATH := ""
+const CAMPAIGN_PATH := "res://data/campaign.json"
 const SKILLS_PATH := "res://data/skills.json"
 const TEAM_PLAYER := "player"
 const TEAM_ENEMY := "enemy"
@@ -50,6 +52,7 @@ var _last_preview_cell := Vector2i(-1, -1)  # 移动路径预览去重：上次�
 var busy := false      # 移动补间 / 敌人回合进行中，冻结玩家操作
 # game_over / winner / turn_no 已收归 GameManager（阶段 3，回合状态唯一真相源），经 game_manager.* 访问
 var level_name := ""   # 当前关卡名（存档 battle 段用，读档时从存档还原）
+var level_path := ""   # 当前关卡路径（阶段 5a：战役选关结果或 LEVEL_PATH 调试覆盖，存档 battle/progress 段共用）
 
 # 读取按钮置位、reload_current_scene 后由新实例在 _ready 里读取的读档标志。
 # 必须用 static：重载场景会重建 Main 实例，普通实例变量跨场景传递不了。
@@ -89,6 +92,12 @@ func _ready() -> void:
 	saver = SaveSystem.new()
 	saver.main = self
 	add_child(saver)
+	# 选关（阶段 5a）：读档场景下关卡由存档 battle.level_path 决定（load_battle_from_save 后填），
+	# 正常开局走战役选关；LEVEL_PATH 非空时为调试覆盖，直接跳过选关
+	if Main.pending_load:
+		level_path = ""
+	else:
+		level_path = _pick_level_path()
 	# 读档分派（Stage 2.4）：读取按钮先置 Main.pending_load 再 reload_current_scene，
 	# 新实例在这里检测到标志后改从存档构建；读档失败（无文件/版本不符/解析失败）回退正常开局
 	var data: Dictionary = {}
@@ -96,9 +105,12 @@ func _ready() -> void:
 	if Main.pending_load:
 		data = saver.load_battle_from_save()
 		from_save = not data.is_empty()
-		if not from_save:
+		if from_save:
+			level_path = str(data.get("level_path", level_path))
+		else:
 			_hint_extra = " · 存档读取失败，已重新开局"
 			_compose_hint()
+			level_path = _pick_level_path()  # 读档失败回退正常开局，仍需选关
 	if not from_save:
 		data = _load_level()
 	if data.is_empty():
@@ -106,9 +118,9 @@ func _ready() -> void:
 	if from_save:
 		# 直建分支标记：_build_world 见标记后逐字段还原单位，不重算职业公式与被动
 		data["_from_save"] = true
-		level_name = str(data.get("level_name", LEVEL_PATH))
+		level_name = str(data.get("level_name", level_path))
 	else:
-		level_name = str(data.get("name", LEVEL_PATH))
+		level_name = str(data.get("name", level_path))
 	_build_world(data)
 	game_manager = GameManager.new()
 	add_child(game_manager)
@@ -119,7 +131,7 @@ func _ready() -> void:
 	else:
 		_refresh_turn_label()
 		# 通关标记：progress 已含本关则追加"本关已通关"提示（只读，不写入）
-		if saver.read_progress().get("cleared_levels", []).has(LEVEL_PATH):
+		if saver.read_progress().get("cleared_levels", []).has(level_path):
 			_hint_extra += " · 本关已通关✓"
 			_compose_hint()
 
@@ -227,18 +239,51 @@ func _build_world(data: Dictionary) -> void:
 
 ## 读取关卡 JSON，解析失败时 push_error 并在屏幕显示错误文字
 func _load_level() -> Dictionary:
-	if not FileAccess.file_exists(LEVEL_PATH):
-		push_error("关卡文件不存在: " + LEVEL_PATH)
-		_show_error("关卡文件不存在:\n" + LEVEL_PATH)
+	if not FileAccess.file_exists(level_path):
+		push_error("关卡文件不存在: " + level_path)
+		_show_error("关卡文件不存在:\n" + level_path)
 		return {}
-	var f := FileAccess.open(LEVEL_PATH, FileAccess.READ)
+	var f := FileAccess.open(level_path, FileAccess.READ)
 	var text := f.get_as_text()
 	var data = JSON.parse_string(text)
 	if data == null or typeof(data) != TYPE_DICTIONARY:
-		push_error("关卡 JSON 解析失败: " + LEVEL_PATH)
-		_show_error("关卡 JSON 解析失败，\n请检查 levels/level_01.json 格式")
+		push_error("关卡 JSON 解析失败: " + level_path)
+		_show_error("关卡 JSON 解析失败，\n请检查 " + level_path + " 格式")
 		return {}
 	return data
+
+
+## 读取战役配置（阶段 5a）：levels 为关卡路径数组；文件缺失/格式错退化为只含第一关的保底列表
+func _load_campaign() -> Array:
+	if not FileAccess.file_exists(CAMPAIGN_PATH):
+		push_error("战役配置不存在: " + CAMPAIGN_PATH)
+		return ["res://levels/level_01.json"]
+	var f := FileAccess.open(CAMPAIGN_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		push_error("战役配置解析失败: " + CAMPAIGN_PATH)
+		return ["res://levels/level_01.json"]
+	var levels: Array = []
+	for p: Variant in data.get("levels", []):
+		levels.append(str(p))
+	if levels.is_empty():
+		push_error("战役配置 levels 为空: " + CAMPAIGN_PATH)
+		return ["res://levels/level_01.json"]
+	return levels
+
+
+## 战役选关（阶段 5a）：LEVEL_PATH 非空为调试覆盖直接用；否则选 cleared_levels 之外的第一关，
+## 全部通关则回第一关并在顶部提示"已全部通关"
+func _pick_level_path() -> String:
+	if LEVEL_PATH != "":
+		return LEVEL_PATH
+	var levels := _load_campaign()
+	var cleared: Array = saver.read_progress().get("cleared_levels", [])
+	for p: String in levels:
+		if not cleared.has(p):
+			return p
+	_hint_extra += " · 已全部通关"
+	return levels[0]
 
 
 # ---------------- 存档系统 ----------------
@@ -1025,6 +1070,12 @@ func _finish_game(winner: String) -> void:
 	hud.load_button.disabled = false  # 终局后允许读档重开（从存档恢复）
 	if winner == TEAM_PLAYER:
 		saver.record_progress()  # 通关标记写回存档 progress.cleared_levels（玩家胜利才记录）
+		# 战役推进（阶段 5a）：延时后重载场景，新实例的选关逻辑自动选中下一未通关关；
+		# 已是最后一关则回第一关并提示"已全部通关"（_pick_level_path 兜底）
+		hud.message_label.text = text + "\n即将进入下一关…"
+		await get_tree().create_timer(2.0).timeout
+		if is_inside_tree():
+			get_tree().reload_current_scene()
 
 
 func _on_game_over(_winner: String) -> void:

@@ -62,7 +62,7 @@ func save_game() -> void:
 		"cell_size": main.board.cell_size,
 		"terrains": terrains_serial,
 		"level_name": main.level_name,
-		"level_path": main.LEVEL_PATH,
+		"level_path": main.level_path,
 		"turn_no": main.game_manager.turn_no,
 		"current_turn": cur,
 		"game_over": main.game_manager.game_over,
@@ -146,8 +146,8 @@ func read_progress() -> Dictionary:
 ## 无存档文件时新建一个只含 progress 的档（无 battle 段，不可读档，仅作通关标记保存）
 func record_progress() -> void:
 	var levels: Array = read_progress()["cleared_levels"]
-	if not levels.has(main.LEVEL_PATH):
-		levels.append(main.LEVEL_PATH)
+	if not levels.has(main.level_path):
+		levels.append(main.level_path)
 	var save: Dictionary = {}
 	if FileAccess.file_exists(SAVE_PATH):
 		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
