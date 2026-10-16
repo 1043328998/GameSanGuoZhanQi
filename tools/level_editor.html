@@ -142,8 +142,9 @@
     player: { hp: 20, move: 4, atk: 8, def: 3, range: 1 },
     enemy:  { hp: 12, move: 3, atk: 6, def: 1, range: 1 }
   };
-  // 技能目录：必须与 Godot 项目的 data/skills.json 保持一致（手工同步，id + 显示名 + 类型 + MP 消耗 + 说明）
+  // 技能目录：由 tools/sync_catalogs.py 从 data/skills.json 单向生成（锚点区内勿手改，改 JSON 后跑脚本）
   // type:"passive" 为被动技能（常驻生效，无按钮），勾选后同样进 "skills" 数组
+  // >>> CATALOG:skills (generated from data/skills.json — do not edit)
   var SKILL_CATALOG = [
     { id: "fireball", name: "火球术", type: "active", mp_cost: 3, desc: "射程2单体法术，atk+7-防御，森林减伤，敌人够不着则无反击" },
     { id: "heal", name: "治疗术", type: "active", mp_cost: 2, desc: "射程2治疗友方5点HP，不超过上限，不触发反击" },
@@ -155,22 +156,25 @@
     { id: "swift", name: "疾风", type: "passive", mp_cost: 0, desc: "被动：速度+2，常驻生效（更难被命中）" },
     { id: "meditation", name: "冥想", type: "passive", mp_cost: 0, desc: "被动：每回合MP回复+2" }
   ];
-  // 职业目录：必须与 Godot 项目的 data/classes.json 保持一致（手工同步，仅 id + 显示名）
+  // <<< CATALOG:skills
+  // 职业目录：由 tools/sync_catalogs.py 从 data/classes.json 单向生成（锚点区内勿手改）
+  // >>> CATALOG:classes (generated from data/classes.json — do not edit)
   var CLASS_CATALOG = [
     { id: "sword", name: "剑士" },
     { id: "archer", name: "弓手" },
     { id: "mage", name: "法师" },
     { id: "priest", name: "祭司" },
     { id: "bandit", name: "盗匪" },
-    { id: "warlock", name: "术士" },   // Stage 2.3 新增敌人职业，与 data/classes.json 手工同步
-    { id: "berserker", name: "狂战士" }, // Stage 2.4 新增，玩家前排 AOE 近战
-    { id: "shaman", name: "萨满" },     // Stage 2.4 新增，敌方后排 AOE 炮
-    { id: "witchdoctor", name: "巫医" }, // Stage 2.4 新增，敌方治疗
+    { id: "warlock", name: "术士" },
+    { id: "berserker", name: "狂战士" },
+    { id: "shaman", name: "萨满" },
+    { id: "witchdoctor", name: "巫医" },
     { id: "heavy", name: "重盾" },
-    { id: "behemoth", name: "巨兽" },    // Stage 2.6 新增，2×2 活动城墙（与 data/classes.json 手工同步）
-    { id: "golem", name: "魔像" },       // Stage 2.7 新增，玩家 2×2 重型前排（与 data/classes.json 手工同步，双份同步勿漏）
-    { id: "titan", name: "泰坦" }        // Stage 2.7 新增，敌方 3×3 Boss（与 data/classes.json 手工同步，双份同步勿漏）
+    { id: "behemoth", name: "巨兽" },
+    { id: "golem", name: "魔像" },
+    { id: "titan", name: "泰坦" }
   ];
+  // <<< CATALOG:classes
 
   // ---------- 状态 ----------
   var gridW = 12, gridH = 10;
