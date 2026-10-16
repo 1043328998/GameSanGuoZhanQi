@@ -271,7 +271,7 @@ func refresh_turn_label() -> void:
 	var who := "玩家"
 	if main.game_manager != null and main.game_manager.current == GameManager.Turn.ENEMY:
 		who = "敌人"
-	turn_label.text = "当前回合：%s · 第%d回合" % [who, main.turn_no]
+	turn_label.text = "当前回合：%s · 第%d回合" % [who, main.game_manager.turn_no]
 
 
 ## 屏幕中央显示错误信息（关卡加载失败等）

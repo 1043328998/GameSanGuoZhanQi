@@ -63,10 +63,10 @@ func save_game() -> void:
 		"terrains": terrains_serial,
 		"level_name": main.level_name,
 		"level_path": main.LEVEL_PATH,
-		"turn_no": main.turn_no,
+		"turn_no": main.game_manager.turn_no,
 		"current_turn": cur,
-		"game_over": main.game_over,
-		"winner": main.winner,
+		"game_over": main.game_manager.game_over,
+		"winner": main.game_manager.winner,
 		"units": unit_arr,
 	}
 	var save := {
@@ -89,7 +89,7 @@ func save_game() -> void:
 
 ## 保存按钮回调：busy（移动补间/敌人回合）或 game_over 时禁用，由按钮 disabled 保证，这里再兜底
 func on_save_pressed() -> void:
-	if main.busy or main.game_over:
+	if main.busy or main.game_manager.game_over:
 		return
 	save_game()
 
@@ -164,27 +164,22 @@ func record_progress() -> void:
 	f2.close()
 
 
-## 读档后的回合/终局状态恢复：回合计数、回合归属、终局画面；交互清零（_reset_interaction + busy=false）
+## 读档后的回合/终局状态恢复：回合状态经 GameManager.restore 一次写全（阶段 3）；
+## 终局画面复现、交互清零（_reset_interaction + busy=false）仍在此
 func restore_battle_state(data: Dictionary) -> void:
-	main.turn_no = int(data.get("turn_no", 1))
-	main.game_over = bool(data.get("game_over", false))
-	main.winner = str(data.get("winner", ""))
+	main.game_manager.restore(str(data.get("current_turn", "player")),
+		int(data.get("turn_no", 1)), str(data.get("winner", "")),
+		bool(data.get("game_over", false)))
 	main._refresh_turn_label()
-	if main.game_over:
+	if main.game_manager.game_over:
 		# 终局存档：直接复现终局画面与冻结态（终局时保存按钮已禁用，此分支仅供调试直存）
-		main.hud.message_label.text = "玩家胜利！" if main.winner == main.TEAM_PLAYER else "敌人胜利！"
+		main.hud.message_label.text = "玩家胜利！" if main.game_manager.winner == main.TEAM_PLAYER else "敌人胜利！"
 		main.hud.message_label.visible = true
 		main.end_turn_button.disabled = true
 		main.hud.save_button.disabled = true
-		main.game_manager.finish(main.winner)
 		return
 	# current_turn 照字段恢复（UI 在敌人回合 busy 时禁保存，正常存档恒为 "player"）；
 	# 敌人回合存档恢复意义有限：状态机照置 ENEMY，但 AI 不会重跑，详见手册已知限制
-	var cur := str(data.get("current_turn", "player"))
-	if cur == "enemy":
-		main.game_manager.start_enemy_turn()
-	else:
-		main.game_manager.start_player_turn()
 	main._reset_interaction()
 	main.busy = false
 	# 读档单位按存档时的行动标记恢复可操作状态，按钮可用性随状态机

@@ -48,9 +48,7 @@ var move_from_cell := Vector2i(-1, -1)  # 移动前的格子备份（右键撤�
 var _last_preview_cell := Vector2i(-1, -1)  # 移动路径预览去重：上次悬停格（变化才重绘）
 
 var busy := false      # 移动补间 / 敌人回合进行中，冻结玩家操作
-var game_over := false
-var turn_no := 1       # 回合计数：敌人回合结束时 +1（一个完整敌我轮次 = 1 回合）
-var winner := ""       # 终局获胜方 team 名（"" = 未分胜负），存档与进度记录用
+# game_over / winner / turn_no 已收归 GameManager（阶段 3，回合状态唯一真相源），经 game_manager.* 访问
 var level_name := ""   # 当前关卡名（存档 battle 段用，读档时从存档还原）
 
 # 读取按钮置位、reload_current_scene 后由新实例在 _ready 里读取的读档标志。
@@ -114,7 +112,7 @@ func _ready() -> void:
 	_build_world(data)
 	game_manager = GameManager.new()
 	add_child(game_manager)
-	game_manager.game_over.connect(_on_game_over)
+	game_manager.game_over_signal.connect(_on_game_over)
 	Main.pending_load = false  # 读档标志使命完成，复位防止后续重进场景误读档
 	if from_save:
 		saver.restore_battle_state(data)
@@ -418,7 +416,7 @@ func _on_right_click() -> void:
 
 
 func _handle_left_click() -> void:
-	if game_over or busy:
+	if game_manager.game_over or busy:
 		return
 	if game_manager == null or game_manager.current != GameManager.Turn.PLAYER:
 		return
@@ -952,7 +950,7 @@ func _refresh_panel_if_showing(u: Unit) -> void:
 
 ## 结束回合按钮回调：进入敌人回合
 func _on_end_turn_pressed() -> void:
-	if game_over or busy:
+	if game_manager.game_over or busy:
 		return
 	if game_manager == null or game_manager.current != GameManager.Turn.PLAYER:
 		return
@@ -978,11 +976,11 @@ func _run_enemy_turn() -> void:
 			if e.max_mp > 0:
 				e.restore_mp(ai.mp_regen_amount(e))
 	await ai.run_enemy_turn()
-	if game_over:
+	if game_manager.game_over:
 		return
 	# 敌人回合结束：回到玩家回合并重置行动标记
 	game_manager.start_player_turn()
-	turn_no += 1  # 一个完整敌我轮次结束，回合计数 +1
+	game_manager.advance_turn()  # 一个完整敌我轮次结束，回合计数 +1
 	_refresh_turn_label()
 	hud.end_turn_button.disabled = false
 	hud.save_button.disabled = false
@@ -1017,10 +1015,8 @@ func _check_victory() -> void:
 
 
 func _finish_game(winner: String) -> void:
-	game_over = true
-	self.winner = winner  # 存档 battle 段记录获胜方
 	_reset_interaction()
-	game_manager.finish(winner)
+	game_manager.finish(winner)  # winner 收归 GameManager（阶段 3），存档 battle 段从 game_manager 读
 	var text := "玩家胜利！" if winner == TEAM_PLAYER else "敌人胜利！"
 	hud.message_label.text = text
 	hud.message_label.visible = true

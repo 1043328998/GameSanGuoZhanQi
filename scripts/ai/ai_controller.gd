@@ -26,12 +26,12 @@ func run_enemy_turn() -> void:
 	focus_target = pick_focus_target()
 	await get_tree().create_timer(0.4).timeout
 	for enemy in main.units.duplicate():
-		if main.game_over:
+		if main.game_manager.game_over:
 			return
 		if not is_instance_valid(enemy) or enemy.team != TEAM_ENEMY:
 			continue
 		await enemy_act(enemy)
-		if main.game_over:
+		if main.game_manager.game_over:
 			return
 	# 敌人回合结束：清集火目标（生命周期 = 本回合）
 	focus_target = null
@@ -218,7 +218,7 @@ func enemy_act(enemy: Unit) -> void:
 				best_cell = c
 	# ---- ⑤ 移动（BFS 寻路 + Tween 平滑移动；玩家单位同样阻挡路径，敌人不能穿过我方） ----
 	await enemy_move_to(enemy, best_cell)
-	if main.game_over or not is_instance_valid(best_target):
+	if main.game_manager.game_over or not is_instance_valid(best_target):
 		return
 	# ---- ⑥ 到点决策：普攻 / 单体伤害技，拆到 enemy_pick_attack ----
 	await enemy_pick_attack(enemy, best_target)
@@ -293,7 +293,7 @@ func enemy_try_heal(enemy: Unit) -> bool:
 	if best_cell.x < 0:
 		return false  # 本回合移动也够不到治疗射程，放弃治疗走常规流程
 	await enemy_move_to(enemy, best_cell)
-	if main.game_over or not is_instance_valid(ally):
+	if main.game_manager.game_over or not is_instance_valid(ally):
 		return true  # 已为治疗目的移动过，本回合不再做别的
 	await main._cast_skill(enemy, sdef, ally)
 	return true
@@ -400,7 +400,7 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 	if not ok:
 		return false
 	await enemy_move_to(enemy, best_stage)
-	if main.game_over:
+	if main.game_manager.game_over:
 		return true
 	if center_mode == "unit" and (best_unit == null or not is_instance_valid(best_unit)):
 		return true  # 目标已阵亡：走位过但不再施放
