@@ -1,0 +1,293 @@
+class_name ForecastPanel
+extends Node
+## 天地劫式战斗预估面板（Step 2.6 后半从 main.gd 迁出）：顶部居中三栏 攻击方 | 伤害结算 | 受击方。
+## 整体 mouse_filter=IGNORE：只读不写，不拦截棋盘点击。
+## 构建由 build(ui_layer) 完成（main._setup_ui 调用）；数据更新走 update_* 方法；
+## 公式经注入的 resolver，aoe 命中集经注入的 targeting（预览与结算同函数）；队伍标记读 main。
+
+var main: Main
+var targeting: Targeting
+var resolver: CombatResolver
+
+var panel: PanelContainer
+var atk_card: Dictionary = {}    # 左卡部件（panel/style/name/stats/hp_text/bar/remain/dmg_seg/dmg_label/badge）
+var def_card: Dictionary = {}    # 右卡部件
+var vs: Label                     # 中栏：VS 标志（仅表达双方交战，不承担伤害数字）
+var info: Label                   # 中栏第二行：技能名 / aoe 命中预览等补充文字
+var hit: Label                    # 中栏第三行：命中率 %（灰白，heal 隐藏）
+var crit: Label                   # 中栏第四行：暴击率 %（橙色，heal 隐藏）
+
+
+## 面板装配（原 main._setup_ui 的预估面板段）：双卡 + 中栏，挂到传入的 ui_layer
+func build(ui_layer: CanvasLayer) -> void:
+	panel = PanelContainer.new()
+	panel.visible = false
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 面板只读，不吃鼠标事件
+	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	panel.position = Vector2(-340, 36)  # 下移避让顶部 hint_label（y8~28 区间）
+	var fc_style := StyleBoxFlat.new()
+	fc_style.bg_color = Color(0.05, 0.06, 0.05, 0.85)
+	fc_style.content_margin_left = 14
+	fc_style.content_margin_right = 14
+	fc_style.content_margin_top = 10
+	fc_style.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", fc_style)
+	var fc_hbox := HBoxContainer.new()
+	fc_hbox.add_theme_constant_override("separation", 16)
+	fc_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(fc_hbox)
+
+	# 左卡：攻击方；右卡：受击方（由 _build_card 统一构建）
+	atk_card = _build_card()
+	fc_hbox.add_child(atk_card["panel"])
+
+	# 中栏：第一行 "VS" 标志（22px 灰白）；第二行 info（16px，aoe 命中预览等补充文字，默认隐藏）
+	var fc_mid := VBoxContainer.new()
+	fc_mid.custom_minimum_size = Vector2(120, 130)
+	fc_mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	fc_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fc_hbox.add_child(fc_mid)
+	vs = Label.new()
+	vs.text = "VS"
+	vs.add_theme_font_size_override("font_size", 22)
+	vs.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+	vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fc_mid.add_child(vs)
+	info = Label.new()
+	info.add_theme_font_size_override("font_size", 16)
+	info.add_theme_color_override("font_color", Color(0.92, 0.92, 0.88))
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.visible = false
+	fc_mid.add_child(info)
+	# 命中率（灰白 14px）/ 暴击率（橙 14px）：伤害类预估显示，治疗隐藏
+	hit = Label.new()
+	hit.add_theme_font_size_override("font_size", 14)
+	hit.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+	hit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hit.visible = false
+	fc_mid.add_child(hit)
+	crit = Label.new()
+	crit.add_theme_font_size_override("font_size", 14)
+	crit.add_theme_color_override("font_color", Color(1.0, 0.62, 0.15))
+	crit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	crit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crit.visible = false
+	fc_mid.add_child(crit)
+
+	def_card = _build_card()
+	fc_hbox.add_child(def_card["panel"])
+	ui_layer.add_child(panel)
+
+
+func show() -> void:
+	if panel != null:
+		panel.visible = true
+
+
+func hide() -> void:
+	if panel != null:
+		panel.visible = false
+
+
+## 单位目标模式悬停进入：恢复左右卡显示，隐藏 aoe 补充行（原 _handle_hover 末尾的部件操作）
+func show_cards() -> void:
+	atk_card["panel"].visible = true
+	def_card["panel"].visible = true
+	info.visible = false
+
+
+## aoe 命中预览：隐藏左右卡，中栏显示技能名与命中统计（X 取命中敌人中的最大伤害）
+## 命中集合与结算完全同函数（targeting.aoe_victims），预览即结算
+func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary) -> void:
+	var hits := targeting.aoe_victims(caster, skill, cell, main.TEAM_ENEMY)  # 玩家施法，命中敌方
+	var max_dmg := 0
+	for u: Unit in hits:
+		max_dmg = maxi(max_dmg, resolver.calc_skill_damage(caster, u, skill))
+	atk_card["panel"].visible = false
+	def_card["panel"].visible = false
+	vs.text = main._skill_title(skill)
+	info.text = "命中 %d 名敌人\n各受到约 %d 点" % [hits.size(), max_dmg]
+	info.visible = true
+	# 命中/暴击率以十字范围内第一个敌人为准（不同敌人速/技不同，取代表值）
+	if hits.is_empty():
+		_hide_hit_crit()
+	else:
+		_show_hit_crit(caster, hits[0])
+
+
+## 战斗预估：更新三栏内容。左卡=攻击方 attacker，右卡=受击方 target
+## 伤害与反击判定与结算共用 resolver.calc_damage / calc_skill_damage / calc_counter，保证预览与结算一致
+## skill 非空时为技能预估：damage 用技能伤害公式，heal 时右卡显示绿色"恢复 X 点"
+func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}) -> void:
+	if not is_instance_valid(attacker) or not is_instance_valid(target):
+		return
+	var skill_kind: String = skill.get("kind", "")
+	if skill_kind == "heal":
+		vs.text = main._skill_title(skill)
+		_hide_hit_crit()  # 治疗必中，不显示命中/暴击
+		_update_card(atk_card, attacker, 0, "none")
+		var amount: int = mini(int(skill.get("power", 0)), target.max_hp - target.hp)
+		_update_card(def_card, target, amount, "heal")
+		return
+	# 伤害显示期望值（不乘暴击）——暴击在结算飘字阶段才揭晓，火纹传统
+	# 正手：左 -> 右，右卡标注受到的伤害
+	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() else resolver.calc_skill_damage(attacker, target, skill)
+	vs.text = "VS" if skill.is_empty() else main._skill_title(skill)
+	_show_hit_crit(attacker, target)
+	_update_card(def_card, target, dmg, "damage")
+	# 反击：右 -> 左，左卡标注受到的反击；无反击时伤害为 0，标签显示灰色"无反击"
+	var cdmg := resolver.calc_counter(target, attacker)
+	if cdmg >= 0:
+		_update_card(atk_card, attacker, cdmg, "counter")
+	else:
+		_update_card(atk_card, attacker, 0, "none")
+
+
+## 预估面板中栏：显示命中率（灰白）与暴击率（橙色）两行
+func _show_hit_crit(attacker: Unit, target: Unit) -> void:
+	hit.text = "命中 %d%%" % resolver.hit_rate(attacker, target)
+	hit.visible = true
+	crit.text = "暴击 %d%%" % resolver.crit_rate(attacker, target)
+	crit.visible = true
+
+
+func _hide_hit_crit() -> void:
+	hit.visible = false
+	crit.visible = false
+
+
+## 更新单侧卡片：名称（队伍色）、攻防、HP 文字与自绘 HP 条、伤害/恢复标签、击杀标识
+## value = 该方本次预计受到的伤害或恢复量；mode 四态：
+## "damage" 红色"受到 X 点伤害" / "counter" 橙色"受到 X 点反击" / "heal" 绿色"恢复 X 点" / "none" 灰色"无反击"
+## 击杀（damage/counter 致死）时升级金色并追加"击杀！"边框与徽章
+func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
+	var is_heal := mode == "heal"
+	var remain_hp := mini(u.max_hp, u.hp + value) if is_heal else maxi(0, u.hp - value)
+	var lethal := not is_heal and value > 0 and remain_hp <= 0
+	# 名称与队伍色（玩家蓝 / 敌人红），18px
+	card["name"].text = u.unit_name
+	var team_color := Color(0.45, 0.65, 1.0) if u.team == main.TEAM_PLAYER else Color(1.0, 0.45, 0.4)
+	card["name"].add_theme_color_override("font_color", team_color)
+	card["stats"].text = "攻 %d　防 %d" % [u.atk, u.def]
+	# HP 文字：击杀时红色大字
+	card["hp_text"].text = "HP %d → %d" % [u.hp, remain_hp]
+	if lethal:
+		card["hp_text"].add_theme_font_size_override("font_size", 20)
+		card["hp_text"].add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
+	else:
+		card["hp_text"].add_theme_font_size_override("font_size", 15)
+		card["hp_text"].add_theme_color_override("font_color", Color(0.92, 0.92, 0.88))
+	# HP 条（160x14 自绘）：底色深灰 + 预计剩余绿色段 + 本次扣除橙色段（治疗时不显示扣除段）
+	var bar: Control = card["bar"]
+	var remain_rect: ColorRect = card["remain"]
+	var dmg_rect: ColorRect = card["dmg_seg"]
+	var remain_w := 0.0
+	var dmg_w := 0.0
+	if u.max_hp > 0:
+		remain_w = bar.size.x * float(remain_hp) / float(u.max_hp)
+		if not is_heal:
+			dmg_w = bar.size.x * float(mini(value, u.hp)) / float(u.max_hp)
+	remain_rect.position = Vector2.ZERO
+	remain_rect.size = Vector2(remain_w, bar.size.y)
+	dmg_rect.position = Vector2(remain_w, 0.0)
+	dmg_rect.size = Vector2(dmg_w, bar.size.y)
+	# 伤害/恢复标签（HP 条下方一行 16px）：四态显示
+	var dmg_label: Label = card["dmg_label"]
+	if mode == "none":
+		# 仅攻击方可能走到这里：无反击
+		dmg_label.text = "无反击"
+		dmg_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55))
+	elif is_heal:
+		if value <= 0:
+			# 满血目标：恢复 0，灰色提示（HP 文字仍显示 "HP 20 → 20"）
+			dmg_label.text = "目标HP已满"
+			dmg_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55))
+		else:
+			dmg_label.text = "恢复 %d 点" % value
+			dmg_label.add_theme_color_override("font_color", Color(0.35, 0.9, 0.45))
+	elif lethal:
+		dmg_label.text = "受到 %d 点%s · 击杀！" % [value, "反击" if mode == "counter" else "伤害"]
+		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
+	elif mode == "counter":
+		dmg_label.text = "受到 %d 点反击" % value
+		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
+	else:
+		dmg_label.text = "受到 %d 点伤害" % value
+		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
+	# 击杀标识：卡片边框变红 + 右上角金色"击杀！"徽章
+	card["style"].border_color = Color(0.9, 0.25, 0.2) if lethal else Color(0.35, 0.35, 0.35)
+	card["badge"].visible = lethal
+
+
+## 单侧卡片构建：Panel 240x130 + 名称/攻防/HP 文字 + 自绘 HP 条（底/剩余/扣除三段）+ 伤害标签 + 击杀徽章
+func _build_card() -> Dictionary:
+	var card := Panel.new()
+	card.custom_minimum_size = Vector2(240, 130)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.10, 0.12, 0.10, 0.9)
+	st.set_border_width_all(2)
+	st.border_color = Color(0.35, 0.35, 0.35)
+	card.add_theme_stylebox_override("panel", st)
+
+	var name_l := Label.new()
+	name_l.position = Vector2(10, 6)
+	name_l.add_theme_font_size_override("font_size", 18)
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(name_l)
+
+	var stats_l := Label.new()
+	stats_l.position = Vector2(10, 34)
+	stats_l.add_theme_font_size_override("font_size", 14)
+	stats_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(stats_l)
+
+	var hp_text := Label.new()
+	hp_text.position = Vector2(10, 56)
+	hp_text.add_theme_font_size_override("font_size", 15)
+	hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(hp_text)
+
+	# HP 条：底色深灰，上面叠 预计剩余（绿）与 本次扣除（橙）两段 ColorRect
+	var bar := Control.new()
+	bar.position = Vector2(10, 82)
+	bar.size = Vector2(160, 14)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(bar)
+	var bg := ColorRect.new()
+	bg.color = Color(0.16, 0.16, 0.16)
+	bg.size = bar.size
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(bg)
+	var remain := ColorRect.new()
+	remain.color = Color(0.35, 0.78, 0.35)
+	remain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(remain)
+	var dmg_seg := ColorRect.new()
+	dmg_seg.color = Color(0.95, 0.55, 0.15)
+	dmg_seg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(dmg_seg)
+
+	# 伤害标签：HP 条下方一行 16px（"受到 X 点伤害/反击" / "无反击" / "恢复 X 点" / 击杀金色）
+	var dmg_label := Label.new()
+	dmg_label.position = Vector2(10, 102)
+	dmg_label.add_theme_font_size_override("font_size", 16)
+	dmg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(dmg_label)
+
+	# 击杀徽章：金色大字，默认隐藏，贴卡片右上角
+	var badge := Label.new()
+	badge.text = "击杀！"
+	badge.position = Vector2(168, 2)
+	badge.add_theme_font_size_override("font_size", 20)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.visible = false
+	card.add_child(badge)
+
+	return {"panel": card, "style": st, "name": name_l, "stats": stats_l,
+		"hp_text": hp_text, "bar": bar, "remain": remain, "dmg_seg": dmg_seg,
+		"dmg_label": dmg_label, "badge": badge}

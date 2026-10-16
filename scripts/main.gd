@@ -100,13 +100,7 @@ var info_unit: Unit = null      # 面板当前显示的单位
 
 # 天地劫式战斗预估面板（顶部居中三栏：攻击方 | 伤害结算 | 受击方）
 # 整体 mouse_filter=IGNORE，只读不写，不拦截棋盘点击
-var forecast_panel: PanelContainer
-var fc_atk_card: Dictionary = {}    # 左卡部件（panel/style/name/stats/hp_text/bar/remain/dmg_seg/badge）
-var fc_def_card: Dictionary = {}    # 右卡部件
-var fc_vs: Label                     # 中栏：VS 标志（仅表达双方交战，不承担伤害数字）
-var fc_info: Label                   # 中栏第二行：技能名 / aoe 命中预览等补充文字
-var fc_hit: Label                    # 中栏第三行：命中率 %（灰白，heal 隐藏）
-var fc_crit: Label                   # 中栏第四行：暴击率 %（橙色，heal 隐藏）
+var forecast: ForecastPanel          # 天地劫式战斗预估面板（Step 2.6 后半迁出 ui/forecast_panel.gd）
 
 # COMMAND 状态的指令菜单（攻击 / 技能 / 待机；技能子菜单含各技能按钮与"返回"）
 # command_panel 不变，内部 command_vbox 按 command / skill 两种模式切换内容
@@ -119,6 +113,10 @@ var back_button: Button              # 技能子菜单底部"返回"
 
 
 func _ready() -> void:
+	# 战斗预估面板（Step 2.6 后半迁出）：_setup_ui 需实例已存在；targeting/resolver 在 _build_world 注入
+	forecast = ForecastPanel.new()
+	forecast.main = self
+	add_child(forecast)
 	_setup_camera()
 	_setup_ui()
 	_load_skills()
@@ -195,6 +193,9 @@ func _build_world(data: Dictionary) -> void:
 	ai.resolver = resolver
 	ai.skill_defs = skill_defs
 	add_child(ai)
+	# 预估面板公式/命中集注入（Step 2.6 后半迁出）：build 在 _setup_ui 早于此，故引用后补
+	forecast.targeting = targeting
+	forecast.resolver = resolver
 	for udata in data.get("units", []):
 		var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 		# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
@@ -941,9 +942,7 @@ func _handle_hover() -> void:
 			_hide_battle_forecast()
 		return
 	# 单位目标模式：恢复卡片显示，隐藏 aoe 补充行
-	fc_atk_card["panel"].visible = true
-	fc_def_card["panel"].visible = true
-	fc_info.visible = false
+	forecast.show_cards()
 	var skill_arg: Dictionary = {} if targeting_mode == "attack" else active_skill
 	if attackable.has(cell):
 		_update_battle_forecast(selected, attackable[cell], skill_arg)
@@ -1001,137 +1000,25 @@ func _skill_effect_summary(sdef: Dictionary) -> String:
 
 ## aoe 命中预览：隐藏左右卡，中栏显示技能名与命中统计（X 取命中敌人中的最大伤害）
 ## 命中集合与结算完全同函数（_aoe_victims），预览即结算
+## aoe 命中预览（薄包装）：本体在 ui/forecast_panel.gd——命中集合与结算完全同函数，预览即结算
 func _update_aoe_forecast(cell: Vector2i) -> void:
-	if forecast_panel == null or selected == null:
+	if selected == null:
 		return
-	var hits := targeting.aoe_victims(selected, active_skill, cell, TEAM_ENEMY)  # 玩家施法，命中敌方
-	var max_dmg := 0
-	for u: Unit in hits:
-		max_dmg = maxi(max_dmg, resolver.calc_skill_damage(selected, u, active_skill))
-	fc_atk_card["panel"].visible = false
-	fc_def_card["panel"].visible = false
-	fc_vs.text = _skill_title(active_skill)
-	fc_info.text = "命中 %d 名敌人\n各受到约 %d 点" % [hits.size(), max_dmg]
-	fc_info.visible = true
-	# 命中/暴击率以十字范围内第一个敌人为准（不同敌人速/技不同，取代表值）
-	if hits.is_empty():
-		_hide_hit_crit()
-	else:
-		_show_hit_crit(selected, hits[0])
+	forecast.update_aoe_forecast(cell, selected, active_skill)
 
 
 func _show_battle_forecast() -> void:
-	if forecast_panel != null:
-		forecast_panel.visible = true
+	forecast.show()
 
 
 func _hide_battle_forecast() -> void:
-	if forecast_panel != null:
-		forecast_panel.visible = false
+	forecast.hide()
 
 
-## 战斗预估：更新三栏内容。左卡=攻击方 attacker，右卡=受击方 target
-## 伤害与反击判定与结算共用 _calc_damage / _calc_skill_damage / _calc_counter，保证预览与结算一致
-## skill 非空时为技能预估：damage 用技能伤害公式，heal 时右卡显示绿色"恢复 X 点"
+## 战斗预估（薄包装）：更新三栏内容，本体在 ui/forecast_panel.gd
+## 伤害与反击判定与结算共用 resolver，保证预览与结算一致
 func _update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}) -> void:
-	if forecast_panel == null or not is_instance_valid(attacker) or not is_instance_valid(target):
-		return
-	var skill_kind: String = skill.get("kind", "")
-	if skill_kind == "heal":
-		fc_vs.text = _skill_title(skill)
-		_hide_hit_crit()  # 治疗必中，不显示命中/暴击
-		_update_forecast_card(fc_atk_card, attacker, 0, "none")
-		var amount: int = mini(int(skill.get("power", 0)), target.max_hp - target.hp)
-		_update_forecast_card(fc_def_card, target, amount, "heal")
-		return
-	# 伤害显示期望值（不乘暴击）——暴击在结算飘字阶段才揭晓，火纹传统
-	# 正手：左 -> 右，右卡标注受到的伤害
-	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() else resolver.calc_skill_damage(attacker, target, skill)
-	fc_vs.text = "VS" if skill.is_empty() else _skill_title(skill)
-	_show_hit_crit(attacker, target)
-	_update_forecast_card(fc_def_card, target, dmg, "damage")
-	# 反击：右 -> 左，左卡标注受到的反击；无反击时伤害为 0，标签显示灰色"无反击"
-	var cdmg := resolver.calc_counter(target, attacker)
-	if cdmg >= 0:
-		_update_forecast_card(fc_atk_card, attacker, cdmg, "counter")
-	else:
-		_update_forecast_card(fc_atk_card, attacker, 0, "none")
-
-
-## 预估面板中栏：显示命中率（灰白）与暴击率（橙色）两行
-func _show_hit_crit(attacker: Unit, target: Unit) -> void:
-	fc_hit.text = "命中 %d%%" % resolver.hit_rate(attacker, target)
-	fc_hit.visible = true
-	fc_crit.text = "暴击 %d%%" % resolver.crit_rate(attacker, target)
-	fc_crit.visible = true
-
-
-func _hide_hit_crit() -> void:
-	fc_hit.visible = false
-	fc_crit.visible = false
-
-
-## 更新单侧卡片：名称（队伍色）、攻防、HP 文字与自绘 HP 条、伤害/恢复标签、击杀标识
-## value = 该方本次预计受到的伤害或恢复量；mode 四态：
-## "damage" 红色"受到 X 点伤害" / "counter" 橙色"受到 X 点反击" / "heal" 绿色"恢复 X 点" / "none" 灰色"无反击"
-## 击杀（damage/counter 致死）时升级金色并追加"击杀！"边框与徽章
-func _update_forecast_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
-	var is_heal := mode == "heal"
-	var remain_hp := mini(u.max_hp, u.hp + value) if is_heal else maxi(0, u.hp - value)
-	var lethal := not is_heal and value > 0 and remain_hp <= 0
-	# 名称与队伍色（玩家蓝 / 敌人红），18px
-	card["name"].text = u.unit_name
-	var team_color := Color(0.45, 0.65, 1.0) if u.team == TEAM_PLAYER else Color(1.0, 0.45, 0.4)
-	card["name"].add_theme_color_override("font_color", team_color)
-	card["stats"].text = "攻 %d　防 %d" % [u.atk, u.def]
-	# HP 文字：击杀时红色大字
-	card["hp_text"].text = "HP %d → %d" % [u.hp, remain_hp]
-	if lethal:
-		card["hp_text"].add_theme_font_size_override("font_size", 20)
-		card["hp_text"].add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
-	else:
-		card["hp_text"].add_theme_font_size_override("font_size", 15)
-		card["hp_text"].add_theme_color_override("font_color", Color(0.92, 0.92, 0.88))
-	# HP 条（160x14 自绘）：底色深灰 + 预计剩余绿色段 + 本次扣除橙色段（治疗时不显示扣除段）
-	var bar: Control = card["bar"]
-	var remain_rect: ColorRect = card["remain"]
-	var dmg_rect: ColorRect = card["dmg_seg"]
-	var remain_w := 0.0
-	var dmg_w := 0.0
-	if u.max_hp > 0:
-		remain_w = bar.size.x * float(remain_hp) / float(u.max_hp)
-		if not is_heal:
-			dmg_w = bar.size.x * float(mini(value, u.hp)) / float(u.max_hp)
-	remain_rect.position = Vector2.ZERO
-	remain_rect.size = Vector2(remain_w, bar.size.y)
-	dmg_rect.position = Vector2(remain_w, 0.0)
-	dmg_rect.size = Vector2(dmg_w, bar.size.y)
-	# 伤害/恢复标签（HP 条下方一行 16px）：四态显示
-	var dmg_label: Label = card["dmg_label"]
-	if mode == "none":
-		# 仅攻击方可能走到这里：无反击
-		dmg_label.text = "无反击"
-		dmg_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55))
-	elif is_heal:
-		if value <= 0:
-			# 满血目标：恢复 0，灰色提示（HP 文字仍显示 "HP 20 → 20"）
-			dmg_label.text = "目标HP已满"
-			dmg_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55))
-		else:
-			dmg_label.text = "恢复 %d 点" % value
-			dmg_label.add_theme_color_override("font_color", Color(0.35, 0.9, 0.45))
-	elif lethal:
-		dmg_label.text = "受到 %d 点%s · 击杀！" % [value, "反击" if mode == "counter" else "伤害"]
-		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
-	elif mode == "counter":
-		dmg_label.text = "受到 %d 点反击" % value
-		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
-	else:
-		dmg_label.text = "受到 %d 点伤害" % value
-		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
-	# 击杀标识：卡片边框变红 + 右上角金色“击杀！”徽章
-	card["style"].border_color = Color(0.9, 0.25, 0.2) if lethal else Color(0.35, 0.35, 0.35)
-	card["badge"].visible = lethal
+	forecast.update_battle_forecast(attacker, target, skill)
 
 
 ## 查看单位信息（白框归属管理）：右侧面板切到该单位，白框跟随转移——清除上一个白框、点亮当前单位。
@@ -1376,76 +1263,6 @@ func _update_info_panel(u: Unit) -> void:
 ## 构建战斗预估面板的单侧卡片（Panel，非容器，子节点手动布局）：
 ## 名称 18px（队伍色）/ 攻防 14px / "HP x → y" 文字 / 160x14 自绘 HP 条 / 伤害标签 16px / 击杀徽章
 ## 返回部件字典：panel/style/name/stats/hp_text/bar/remain/dmg_seg/dmg_label/badge
-func _build_forecast_card() -> Dictionary:
-	var card := Panel.new()
-	card.custom_minimum_size = Vector2(240, 130)
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.10, 0.12, 0.10, 0.9)
-	st.set_border_width_all(2)
-	st.border_color = Color(0.35, 0.35, 0.35)
-	card.add_theme_stylebox_override("panel", st)
-
-	var name_l := Label.new()
-	name_l.position = Vector2(10, 6)
-	name_l.add_theme_font_size_override("font_size", 18)
-	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(name_l)
-
-	var stats_l := Label.new()
-	stats_l.position = Vector2(10, 34)
-	stats_l.add_theme_font_size_override("font_size", 14)
-	stats_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(stats_l)
-
-	var hp_text := Label.new()
-	hp_text.position = Vector2(10, 56)
-	hp_text.add_theme_font_size_override("font_size", 15)
-	hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(hp_text)
-
-	# HP 条：底色深灰，上面叠 预计剩余（绿）与 本次扣除（橙）两段 ColorRect
-	var bar := Control.new()
-	bar.position = Vector2(10, 82)
-	bar.size = Vector2(160, 14)
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(bar)
-	var bg := ColorRect.new()
-	bg.color = Color(0.16, 0.16, 0.16)
-	bg.size = bar.size
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(bg)
-	var remain := ColorRect.new()
-	remain.color = Color(0.35, 0.78, 0.35)
-	remain.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(remain)
-	var dmg_seg := ColorRect.new()
-	dmg_seg.color = Color(0.95, 0.55, 0.15)
-	dmg_seg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(dmg_seg)
-
-	# 伤害标签：HP 条下方一行 16px（"受到 X 点伤害/反击" / "无反击" / "恢复 X 点" / 击杀金色）
-	var dmg_label := Label.new()
-	dmg_label.position = Vector2(10, 102)
-	dmg_label.add_theme_font_size_override("font_size", 16)
-	dmg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(dmg_label)
-
-	# 击杀徽章：金色大字，默认隐藏，贴卡片右上角
-	var badge := Label.new()
-	badge.text = "击杀！"
-	badge.position = Vector2(168, 2)
-	badge.add_theme_font_size_override("font_size", 20)
-	badge.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.visible = false
-	card.add_child(badge)
-
-	return {"panel": card, "style": st, "name": name_l, "stats": stats_l,
-		"hp_text": hp_text, "bar": bar, "remain": remain, "dmg_seg": dmg_seg,
-		"dmg_label": dmg_label, "badge": badge}
-
-
 func _setup_ui() -> void:
 	ui_layer = CanvasLayer.new()
 	add_child(ui_layer)
@@ -1625,68 +1442,8 @@ func _setup_ui() -> void:
 		row.visible = false
 	ui_layer.add_child(info_panel)
 
-	# 战斗预估面板（天地劫式，顶部居中三栏：攻击方 | 伤害结算 | 受击方）
-	# 整体 mouse_filter=IGNORE：只读不写，不拦截 _unhandled_input 的棋盘点击
-	forecast_panel = PanelContainer.new()
-	forecast_panel.visible = false
-	forecast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 面板只读，不吃鼠标事件
-	forecast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	forecast_panel.position = Vector2(-340, 36)  # 下移避让顶部 hint_label（y8~28 区间）
-	var fc_style := StyleBoxFlat.new()
-	fc_style.bg_color = Color(0.05, 0.06, 0.05, 0.85)
-	fc_style.content_margin_left = 14
-	fc_style.content_margin_right = 14
-	fc_style.content_margin_top = 10
-	fc_style.content_margin_bottom = 10
-	forecast_panel.add_theme_stylebox_override("panel", fc_style)
-	var fc_hbox := HBoxContainer.new()
-	fc_hbox.add_theme_constant_override("separation", 16)
-	fc_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	forecast_panel.add_child(fc_hbox)
-
-	# 左卡：攻击方；右卡：受击方（由 _build_forecast_card 统一构建）
-	fc_atk_card = _build_forecast_card()
-	fc_hbox.add_child(fc_atk_card["panel"])
-
-	# 中栏：第一行 "VS" 标志（22px 灰白）；第二行 fc_info（16px，aoe 命中预览等补充文字，默认隐藏）
-	var fc_mid := VBoxContainer.new()
-	fc_mid.custom_minimum_size = Vector2(120, 130)
-	fc_mid.alignment = BoxContainer.ALIGNMENT_CENTER
-	fc_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fc_hbox.add_child(fc_mid)
-	fc_vs = Label.new()
-	fc_vs.text = "VS"
-	fc_vs.add_theme_font_size_override("font_size", 22)
-	fc_vs.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
-	fc_vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fc_vs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fc_mid.add_child(fc_vs)
-	fc_info = Label.new()
-	fc_info.add_theme_font_size_override("font_size", 16)
-	fc_info.add_theme_color_override("font_color", Color(0.92, 0.92, 0.88))
-	fc_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fc_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fc_info.visible = false
-	fc_mid.add_child(fc_info)
-	# 命中率（灰白 14px）/ 暴击率（橙 14px）：伤害类预估显示，治疗隐藏
-	fc_hit = Label.new()
-	fc_hit.add_theme_font_size_override("font_size", 14)
-	fc_hit.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
-	fc_hit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fc_hit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fc_hit.visible = false
-	fc_mid.add_child(fc_hit)
-	fc_crit = Label.new()
-	fc_crit.add_theme_font_size_override("font_size", 14)
-	fc_crit.add_theme_color_override("font_color", Color(1.0, 0.62, 0.15))
-	fc_crit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fc_crit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fc_crit.visible = false
-	fc_mid.add_child(fc_crit)
-
-	fc_def_card = _build_forecast_card()
-	fc_hbox.add_child(fc_def_card["panel"])
-	ui_layer.add_child(forecast_panel)
+	# 战斗预估面板（Step 2.6 后半迁出至 ui/forecast_panel.gd）：构建与更新全在 forecast
+	forecast.build(ui_layer)
 
 	# COMMAND 状态指令菜单：攻击 / 技能 / 待机；与技能子菜单共用面板，内容动态切换
 	# 按钮保持 STOP（点菜单与点棋盘天然区分）
