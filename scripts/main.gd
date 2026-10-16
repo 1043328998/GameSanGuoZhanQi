@@ -199,8 +199,8 @@ func _build_world(data: Dictionary) -> void:
 			u.speed = int(udata.get("speed", u.speed))
 			u.level = int(udata.get("level", 1))
 			u.cls_name = str(udata.get("class", ""))
-			u.sprite_id = str(udata.get("sprite_id", ""))  # 贴图基名一并存档还原（读档后朝向贴图不丢）
-			u.size = clampi(int(udata.get("size", 1)), 1, 3)  # 体型缺省 1（旧档向后兼容）
+			u.sprite_id = str(udata["sprite_id"])  # 贴图基名一并存档还原（读档后朝向贴图不丢；v1 旧档缺省在迁移钩子补 ""，见 save_system.gd）
+			u.size = clampi(int(udata["size"]), 1, 3)  # 体型（v1 旧档缺省在迁移钩子补 1）
 			u.moved = bool(udata.get("moved", false))
 			u.mp_regen_bonus = int(udata.get("mp_regen_bonus", 0))
 			u.skills = []

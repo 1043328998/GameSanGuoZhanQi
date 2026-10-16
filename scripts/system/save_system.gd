@@ -11,7 +11,8 @@ extends Node
 ## user:// 在 Windows 下解析到 %APPDATA%\Godot\app_userdata\<项目名>\savegame.json（项目名以 project.godot 的 config/name 为准）。
 
 const SAVE_PATH := "user://savegame.json"
-const SAVE_VERSION := 1  # 存档结构版本号，读档时校验，不匹配则拒绝读取
+const SAVE_VERSION := 2  # 存档结构版本号（阶段 5b）：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
+# 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）
 
 var main: Main
 
@@ -106,7 +107,9 @@ func on_load_pressed() -> void:
 	main.get_tree().reload_current_scene()
 
 
-## 从存档读取 battle 段；无文件 / 版本不符 / 解析失败返回 {}（调用方回退正常开局）
+## 从存档读取 battle 段；无文件 / 版本不可迁移 / 解析失败返回 {}（调用方回退正常开局）
+## 版本迁移（阶段 5b）：match 逐版本升级，今后每次存档结构变更 = 版本号 +1 + 新增一个
+## _migrate_vN_to_vN+1，旧档永远可读；未知版本拒绝读取
 func load_battle_from_save() -> Dictionary:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return {}
@@ -115,14 +118,32 @@ func load_battle_from_save() -> Dictionary:
 	if data == null or typeof(data) != TYPE_DICTIONARY:
 		push_warning("存档解析失败: " + SAVE_PATH)
 		return {}
-	if int(data.get("version", 0)) != SAVE_VERSION:
-		push_warning("存档版本不符（%s ≠ %d），无法读取" % [str(data.get("version")), SAVE_VERSION])
-		return {}
+	match int(data.get("version", 0)):
+		1:
+			_migrate_v1_to_v2(data)
+		SAVE_VERSION:
+			pass
+		_:
+			push_warning("存档版本不符（%s ≠ %d），无法读取" % [str(data.get("version")), SAVE_VERSION])
+			return {}
 	var battle: Dictionary = data.get("battle", {})
 	if battle.is_empty():
 		push_warning("存档缺少 battle 段: " + SAVE_PATH)
 		return {}
 	return battle
+
+
+## v1 → v2 迁移（阶段 5b）：旧档缺省字段在此显式补默认值，单位读档代码不再散落兼容分支。
+## 当前清单：size 缺省 1（旧档无体型概念）、sprite_id 缺省 ""（旧档无贴图基名，读档后色块回退）
+func _migrate_v1_to_v2(save: Dictionary) -> void:
+	var battle: Dictionary = save.get("battle", {})
+	for u: Variant in battle.get("units", []):
+		if typeof(u) != TYPE_DICTIONARY:
+			continue
+		var ud: Dictionary = u
+		ud["size"] = clampi(int(ud.get("size", 1)), 1, 3)
+		ud["sprite_id"] = str(ud.get("sprite_id", ""))
+	save["version"] = 2
 
 
 ## 读取 progress 段；无档 / 无 progress 段 / 解析失败一律返回空通关列表（开局与保存共用）
