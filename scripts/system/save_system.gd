@@ -64,6 +64,7 @@ func save_game() -> void:
 		"terrains": terrains_serial,
 		"level_name": main.level_name,
 		"level_path": main.level_path,
+		"ai_profile": main.ai_profile_id,
 		"turn_no": main.game_manager.turn_no,
 		"current_turn": cur,
 		"game_over": main.game_manager.game_over,

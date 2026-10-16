@@ -14,6 +14,14 @@ var board: GridBoard
 var targeting: Targeting
 var resolver: CombatResolver
 var skill_defs: Dictionary = {}  # 技能 id -> 定义字典（main 加载后注入的共享引用）
+# AI 性格（阶段 6 外置）：main 按关卡 JSON "ai_profile" 字段（缺省 standard）从 data/ai_profiles.json
+# 选出后注入。所有评分常量改经 w() 读取；profile 缺键/整个缺失时 fallback = 阶段 2 反标定值，行为零变化
+var profile: Dictionary = {}
+
+
+## profile 权重读取：缺键回退 fallback（fallback 恒等于阶段 2 硬编码值，保证旧档/缺配行为不变）
+func w(key: String, fallback: float) -> float:
+	return float(profile.get(key, fallback))
 
 # 回合集火目标：回合开始选定、回合结束清空；全场敌人共享同一集火对象——简化集火（不做仇恨管理）
 var focus_target: Unit = null
@@ -88,13 +96,13 @@ func enemy_target_score(enemy: Unit, u: Unit) -> float:
 	const SCORE_FOCUS := 30.0        # 目标是本回合集火对象
 	var expected: int = enemy_expected_damage(enemy, u)
 	var counter: int = resolver.calc_counter(u, enemy)
-	var score: float = expected * SCORE_DMG + float(u.max_hp - u.hp) * SCORE_WOUNDED \
-		- float(maxi(0, counter)) * SCORE_COUNTER \
-		- float(Rules.unit_distance(enemy, u)) * SCORE_DIST
+	var score: float = expected * w("dmg_weight", SCORE_DMG) + float(u.max_hp - u.hp) * w("hp_weight", SCORE_WOUNDED) \
+		- float(maxi(0, counter)) * w("counter_weight", SCORE_COUNTER) \
+		- float(Rules.unit_distance(enemy, u)) * w("dist_weight", SCORE_DIST)
 	if expected >= u.hp:
-		score += SCORE_KILL  # 可击杀：最大优先级项
+		score += w("kill_bonus", SCORE_KILL)  # 可击杀：最大优先级项
 	if focus_target != null and u == focus_target:
-		score += SCORE_FOCUS
+		score += w("focus_bonus", SCORE_FOCUS)
 	return score
 
 
@@ -137,11 +145,15 @@ func adjacent_player_count(cell: Vector2i) -> int:
 ## ② 在可达格中按落点评分（够得着/森林/被围/步数）选落点；够不着就沿 BFS 尽量靠近，本回合不攻击
 ## ③ 到点后再决策：技能点杀 > 射程优势（站远处无反击）> 普攻；技能走 main._cast_skill（await，自管 busy）
 func enemy_act(enemy: Unit) -> void:
-	# ---- 落点评分常量（目标评分常量在 enemy_target_score 里，两处分开调） ----
+	# ---- 落点评分常量（目标评分常量在 enemy_target_score 里，两处分开调；阶段 6 起经 w() 读 profile） ----
 	const CELL_CAN_HIT := 40.0       # 落点能攻击到目标（硬性前提；打不到的格子只在够不着时用于靠近）
 	const CELL_FOREST := 12.0        # 森林格（防御加成 +2）
 	const CELL_ADJ_PENALTY := 2.0    # 每个相邻玩家单位（避免被围）
 	const CELL_STEP := 0.2           # 每步移动成本（省移动力）
+	var can_hit_bonus := w("can_hit_bonus", CELL_CAN_HIT)
+	var forest_bonus := w("forest_bonus", CELL_FOREST)
+	var adj_penalty := w("adj_penalty", CELL_ADJ_PENALTY)
+	var step_cost := w("step_cost", CELL_STEP)
 	var enemy_cell := board.world_to_grid(enemy.position)
 	# ---- ① 目标评分 ----
 	var best_target: Unit = null
@@ -197,13 +209,13 @@ func enemy_act(enemy: Unit) -> void:
 	var any_can_hit := false
 	for c: Vector2i in dist_map:
 		var can_hit := Rules.anchor_unit_distance(c, enemy.size, best_target) <= eff_range
-		var score: float = -float(dist_map[c]) * CELL_STEP \
-			- float(adjacent_player_count(c)) * CELL_ADJ_PENALTY
+		var score: float = -float(dist_map[c]) * step_cost \
+			- float(adjacent_player_count(c)) * adj_penalty
 		if can_hit:
-			score += CELL_CAN_HIT
+			score += can_hit_bonus
 			any_can_hit = true
 		if board.get_terrain_at(c) == GridBoard.Terrain.FOREST:
-			score += CELL_FOREST
+			score += forest_bonus
 		if score > best_cell_score:
 			best_cell_score = score
 			best_cell = c
@@ -251,6 +263,10 @@ func enemy_try_heal(enemy: Unit) -> bool:
 	const CELL_FOREST := 12.0     # 治疗站位同样偏好森林（与落点评估同权重）
 	const CELL_ADJ_PENALTY := 2.0
 	const CELL_STEP := 0.2
+	var heal_trigger := w("heal_urgency", HEAL_TRIGGER)
+	var forest_bonus := w("forest_bonus", CELL_FOREST)
+	var adj_penalty := w("adj_penalty", CELL_ADJ_PENALTY)
+	var step_cost := w("step_cost", CELL_STEP)
 	# 可用 heal 技（一般只有一个，取第一个）
 	var sdef: Dictionary = {}
 	for sid: Variant in enemy.skills:
@@ -273,7 +289,7 @@ func enemy_try_heal(enemy: Unit) -> bool:
 		if ratio < best_ratio:
 			best_ratio = ratio
 			ally = u
-	if ally == null or best_ratio > HEAL_TRIGGER:
+	if ally == null or best_ratio > heal_trigger:
 		return false  # 没有残血友军，不施放
 	# 可达站位：BFS 格中距友军 ≤ 治疗射程者（格到单位 footprint 距离），按落点风格打分取最佳
 	var rng: int = int(sdef.get("range", 1))
@@ -283,10 +299,10 @@ func enemy_try_heal(enemy: Unit) -> bool:
 	for c: Vector2i in dist_map:
 		if Rules.anchor_unit_distance(c, enemy.size, ally) > rng:
 			continue
-		var score: float = -float(dist_map[c]) * CELL_STEP \
-			- float(adjacent_player_count(c)) * CELL_ADJ_PENALTY
+		var score: float = -float(dist_map[c]) * step_cost \
+			- float(adjacent_player_count(c)) * adj_penalty
 		if board.get_terrain_at(c) == GridBoard.Terrain.FOREST:
-			score += CELL_FOREST
+			score += forest_bonus
 		if score > best_score:
 			best_score = score
 			best_cell = c
@@ -424,7 +440,7 @@ func enemy_aoe_score(enemy: Unit, victims: Array, sdef: Dictionary) -> Dictionar
 		total += vdmg
 		if vdmg >= v.hp:
 			kills += 1
-	return {"total": total, "kills": kills, "score": float(total) + float(kills) * AOE_KILL_SCORE}
+	return {"total": total, "kills": kills, "score": float(total) + float(kills) * w("aoe_kill_bonus", AOE_KILL_SCORE)}
 
 
 ## aoe 走位站位：可达格中距中心 ≤ 技能射程的最佳格（森林/邻敌/步数打分），无则返回 (-1,-1)
@@ -433,16 +449,19 @@ func enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, cen
 	const CELL_FOREST := 12.0
 	const CELL_ADJ_PENALTY := 2.0
 	const CELL_STEP := 0.2
+	var forest_bonus := w("forest_bonus", CELL_FOREST)
+	var adj_penalty := w("adj_penalty", CELL_ADJ_PENALTY)
+	var step_cost := w("step_cost", CELL_STEP)
 	var stage := Vector2i(-1, -1)
 	var stage_score := -1e9
 	for sc: Vector2i in dist_map:
 		var in_range := (Rules.cell_unit_distance(sc, center_unit) <= rng) if center_unit != null else (Rules.manhattan(sc, center_cell) <= rng)
 		if not in_range:
 			continue
-		var s: float = -float(dist_map[sc]) * CELL_STEP \
-			- float(adjacent_player_count(sc)) * CELL_ADJ_PENALTY
+		var s: float = -float(dist_map[sc]) * step_cost \
+			- float(adjacent_player_count(sc)) * adj_penalty
 		if board.get_terrain_at(sc) == GridBoard.Terrain.FOREST:
-			s += CELL_FOREST
+			s += forest_bonus
 		if s > stage_score:
 			stage_score = s
 			stage = sc
@@ -482,7 +501,7 @@ func enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
 		# 规则二：射程优势——普攻够不着、技能够得着（站在目标反击距离外则无反击），且伤害不低于普攻七成
 		# 注：本引擎反击只看双方站位（resolver.calc_counter），同一落点上技能与普攻吃不吃反击相同，
 		# 所以"普攻会吃反击而技能不会"实际体现为"站远处用远程技白嫖近战"，即本分支
-		if best_skill_dmg >= int(ceil(basic_dmg * 0.7)):
+		if best_skill_dmg >= int(ceil(basic_dmg * w("skill_range_ratio", 0.7))):
 			await main._cast_skill(enemy, best_skill, target)
 			return true
 	if basic_can_hit:

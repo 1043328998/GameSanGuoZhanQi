@@ -12,6 +12,7 @@ const TEAM_ENEMY := "enemy"
 # MP 回复已改为公式函数 ai.mp_regen_amount()（上限的 10% 缓慢恢复 + 被动加成），不再用固定常量
 # 信息面板迷你条宽度 INFO_BAR_W 已随 HUD 迁入 ui/hud.gd（Step 2.6 后半）
 const CLASSES_PATH := "res://data/classes.json"
+const AI_PROFILES_PATH := "res://data/ai_profiles.json"  # AI 性格目录（阶段 6）：关卡 JSON "ai_profile" 字段选性格，缺省 standard
 # 存档路径与版本号已随存档系统迁入 system/save_system.gd（Step 2.6 前半）
 
 var board: GridBoard
@@ -31,6 +32,9 @@ var attackable: Dictionary = {}  # 可攻击目标 Vector2i -> Unit（技能目�
 var skill_defs: Dictionary = {}    # 技能 id -> 定义字典
 # 职业系统（data/classes.json，Stage 2.2）：id -> 职业定义（base/growth/default_skills）
 var class_defs: Dictionary = {}
+# AI 性格目录（data/ai_profiles.json，阶段 6）：性格 id -> 权重字典；按关卡 "ai_profile" 字段选
+var ai_profiles: Dictionary = {}
+var ai_profile_id := "standard"  # 当前关卡生效的 AI 性格 id（存档 battle 段记录，读档还原）
 var targeting_mode := "attack"     # attack / skill_dmg / skill_heal / skill_aoe(cell) / skill_aoe_self / skill_aoe_unit
 var targeting_range := 1           # 当前 TARGETING 指令的射程（无效目标反馈的范围判定用）
 var active_skill: Dictionary = {}  # 当前选定待释放的技能定义
@@ -87,6 +91,7 @@ func _ready() -> void:
 	_setup_ui()
 	_load_skills()
 	_load_classes()
+	_load_ai_profiles()
 	# 存档系统（Step 2.6 前半从本文件迁出）：在 _ready 最早处实例化——
 	# 读档分派（下方 load_battle_from_save）与按钮回调都依赖它，无需 board（经 main 引用动态读）
 	saver = SaveSystem.new()
@@ -167,6 +172,13 @@ func _build_world(data: Dictionary) -> void:
 	ai.targeting = targeting
 	ai.resolver = resolver
 	ai.skill_defs = skill_defs
+	# AI 性格注入（阶段 6）：关卡 JSON 可选 "ai_profile" 字段选性格，缺省/未命中回退 standard；
+	# 读档时 battle 段自带此字段（saver 存档写入），保证 aggressive 关卡存读档后性格不变
+	ai_profile_id = str(data.get("ai_profile", "standard"))
+	if not ai_profiles.has(ai_profile_id):
+		push_warning("未知 AI 性格 %s，回退 standard" % ai_profile_id)
+		ai_profile_id = "standard"
+	ai.profile = ai_profiles.get(ai_profile_id, {})
 	add_child(ai)
 	# 预估面板公式/命中集注入（Step 2.6 后半迁出）：build 在 _setup_ui 早于此，故引用后补
 	forecast.targeting = targeting
@@ -342,6 +354,23 @@ func _load_classes() -> void:
 	for item: Variant in data:
 		if typeof(item) == TYPE_DICTIONARY and item.has("id"):
 			class_defs[item["id"]] = item
+
+
+## 读取 AI 性格目录（阶段 6，对象格式：{ 性格id: {权重键: 数值, ...} }）
+## 缺文件/解析失败只 push_warning：ai_controller 的 w() 回退阶段 2 硬编码值，行为不变
+func _load_ai_profiles() -> void:
+	ai_profiles = {}
+	if not FileAccess.file_exists(AI_PROFILES_PATH):
+		push_warning("AI 性格文件不存在，评分回退阶段 2 默认值: " + AI_PROFILES_PATH)
+		return
+	var f := FileAccess.open(AI_PROFILES_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		push_error("AI 性格 JSON 解析失败: " + AI_PROFILES_PATH)
+		return
+	for pid: Variant in data:
+		if typeof(data[pid]) == TYPE_DICTIONARY:
+			ai_profiles[str(pid)] = data[pid]
 
 
 # ---------------- 输入与相机 ----------------
