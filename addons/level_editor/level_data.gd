@@ -19,6 +19,12 @@ const CELL_SIZE := 64  # 运行时固定 64（编辑器画布显示尺寸另算�
 
 var doc := {}
 
+# 校验用棋盘缓存（3A-2）：惰性 new 一个纯数据 GridBoard（不 add_child，无渲染/寻路副作用，
+# load_data_only 只灌数据成员），出生校验的"界内 + 可通过"经它调运行时 is_passable 真身；
+# 地形/尺寸变动即置脏重建
+var _board: GridBoard = null
+var _board_dirty := true
+
 
 ## 新建空白关卡
 static func create(level_name: String, w: int, h: int) -> RefCounted:
@@ -132,6 +138,7 @@ func set_terrain(x: int, y: int, type: String, h: int) -> bool:
 		return false
 	else:
 		terrains[key] = formatted
+	_board_dirty = true
 	changed.emit()
 	return true
 
@@ -145,3 +152,133 @@ func erase_terrain(x: int, y: int) -> bool:
 func get_terrain(x: int, y: int) -> Dictionary:
 	var v: String = str(doc["terrains"].get("%d,%d" % [x, y], ""))
 	return parse_terrain_value(v) if not v.is_empty() else {"type": "plain", "h": 1}
+
+
+# ---------------- 出生校验（3A-2：与运行时同源） ----------------
+## "界内 + 可通过（非障碍 ∧ 高度≤体型）"调 GridBoard.is_passable 运行时真身；
+## "不与已有单位重叠"为 footprint 矩形相交（唯一数学口径）。
+## ignore_index：校验/迁移已放置单位自身时跳过它（编辑器拖动、属性微调用）
+func placement_valid(anchor: Vector2i, usz: int, ignore_index: int = -1) -> bool:
+	if not in_bounds(anchor.x, anchor.y):
+		return false
+	_ensure_board()
+	for dy: int in range(usz):
+		for dx: int in range(usz):
+			var c := Vector2i(anchor.x + dx, anchor.y + dy)
+			if not in_bounds(c.x, c.y) or not _board.is_passable(c, usz):
+				return false
+	var units: Array = doc["units"]
+	for i: int in units.size():
+		if i == ignore_index:
+			continue
+		var u: Dictionary = units[i]
+		var other_sz := clampi(int(u.get("size", 1)), 1, 3)
+		if _rect_intersect(anchor, usz, Vector2i(int(u.get("x", -99)), int(u.get("y", -99))), other_sz):
+			return false
+	return true
+
+
+func _ensure_board() -> void:
+	if _board == null:
+		_board = GridBoard.new()  # 不 add_child：纯数据容器，无 _ready/渲染副作用
+	if _board_dirty:
+		_board.load_data_only(get_grid_width(), get_grid_height(), doc["terrains"])
+		_board_dirty = false
+
+
+## footprint 矩形相交（a/b 为左上角锚点 + 边长）——占用判定唯一口径
+static func _rect_intersect(a: Vector2i, asz: int, b: Vector2i, bsz: int) -> bool:
+	return a.x < b.x + bsz and a.x + asz > b.x and a.y < b.y + bsz and a.y + asz > b.y
+
+
+# ---------------- 单位 command（3A-2；撤销快照 3A-3 在此收口） ----------------
+
+func get_units() -> Array:
+	return doc["units"]
+
+
+## footprint 任一格反查单位下标（与游戏点选口径一致：身体任一格都算）；无则 -1
+func unit_index_at(cell: Vector2i) -> int:
+	var units: Array = doc["units"]
+	for i: int in units.size():
+		var u: Dictionary = units[i]
+		var usz := clampi(int(u.get("size", 1)), 1, 3)
+		if cell.x >= int(u.get("x", -1)) and cell.x < int(u.get("x", -1)) + usz \
+				and cell.y >= int(u.get("y", -1)) and cell.y < int(u.get("y", -1)) + usz:
+			return i
+	return -1
+
+
+## 新增单位（spec 需已含 team/name/class/level/x/y 等；调用方先过 placement_valid）。
+## 返回新单位下标；size/skills 缺省 1/[]，缺省补齐后写入
+func add_unit(spec: Dictionary) -> int:
+	var u := spec.duplicate()
+	u["size"] = clampi(int(u.get("size", 1)), 1, 3)
+	if typeof(u.get("skills")) != TYPE_ARRAY:
+		u["skills"] = []
+	doc["units"].append(u)
+	changed.emit()
+	return doc["units"].size() - 1
+
+
+## 合并修改单位字段（fields 顶层键）；返回是否成功（目标下标非法返回 false）
+func update_unit(index: int, fields: Dictionary) -> bool:
+	var units: Array = doc["units"]
+	if index < 0 or index >= units.size():
+		return false
+	var u: Dictionary = units[index]
+	for k: String in fields:
+		u[k] = fields[k]
+	changed.emit()
+	return true
+
+
+func remove_unit(index: int) -> bool:
+	var units: Array = doc["units"]
+	if index < 0 or index >= units.size():
+		return false
+	units.remove_at(index)
+	changed.emit()
+	return true
+
+
+## 迁移单位锚点（调用方先过 placement_valid(new_anchor, size, ignore_index=index)）
+func move_unit(index: int, new_anchor: Vector2i) -> bool:
+	return update_unit(index, {"x": new_anchor.x, "y": new_anchor.y})
+
+
+# ---------------- 尺寸调整（3A-2） ----------------
+## 改棋盘尺寸：越界地形格清除、越界/footprint 伸出边界的单位删除。
+## 返回裁剪统计 {"terrains": n, "units": n}，供面板弹确认前预演
+func resize(new_w: int, new_h: int) -> Dictionary:
+	doc["grid_width"] = maxi(1, new_w)
+	doc["grid_height"] = maxi(1, new_h)
+	var trimmed_t := 0
+	var terrains: Dictionary = doc["terrains"]
+	for key: String in terrains.keys():
+		var parts := key.split(",")
+		if parts.size() < 2 or not in_bounds(int(parts[0]), int(parts[1])):
+			terrains.erase(key)
+			trimmed_t += 1
+	var trimmed_u := 0
+	var units: Array = doc["units"]
+	for i: int in range(units.size() - 1, -1, -1):
+		var u: Dictionary = units[i]
+		var usz := clampi(int(u.get("size", 1)), 1, 3)
+		if not in_bounds(int(u.get("x", -1)), int(u.get("y", -1))) \
+				or int(u.get("x", -1)) + usz > get_grid_width() \
+				or int(u.get("y", -1)) + usz > get_grid_height():
+			units.remove_at(i)
+			trimmed_u += 1
+	_board_dirty = true
+	changed.emit()
+	return {"terrains": trimmed_t, "units": trimmed_u}
+
+
+# ---------------- 目录读取（3A-2：笔刷面板用，直读 data/*.json 真源） ----------------
+## 读 JSON 文件为 Variant；无文件/解析失败返回 null
+static func load_json(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	var f := FileAccess.open(path, FileAccess.READ)
+	return JSON.parse_string(f.get_as_text())

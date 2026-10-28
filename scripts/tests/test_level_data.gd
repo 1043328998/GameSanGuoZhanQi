@@ -32,6 +32,9 @@ func _run() -> void:
 	_test_level01_roundtrip()
 	_test_unknown_field_preserved()
 	_test_bounds_and_noop()
+	_test_placement_valid()
+	_test_unit_commands()
+	_test_resize()
 	# 清理临时文件
 	if FileAccess.file_exists(TMP):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
@@ -107,3 +110,78 @@ func _test_bounds_and_noop() -> void:
 	var r: RefCounted = LevelData.load_from_file(TMP)
 	_check(r != null and r.get_grid_height() == LevelData.DEFAULT_HEIGHT
 		and r.doc["terrains"] == {} and r.doc["units"] == [], "残档缺省补齐（高/terrains/units）")
+
+
+## 出生校验（3A-2）：与运行时同源——level_01 全部单位反向验证 + 各类非法用例
+func _test_placement_valid() -> void:
+	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
+	_check(d != null, "校验：level_01 读入")
+	if d == null:
+		return
+	var units: Array = d.get_units()
+	for i: int in units.size():
+		var u: Dictionary = units[i]
+		var anchor := Vector2i(int(u["x"]), int(u["y"]))
+		var usz := clampi(int(u.get("size", 1)), 1, 3)
+		_check(d.placement_valid(anchor, usz, i),
+			"反向验证：level_01 单位 %d（%s %s）合法" % [i, u.get("team", "?"), u.get("name", "?")])
+	# 非法用例：障碍格 / 高度>体型 / 重叠 / 越界（森林高度用例见下方合成关，level_01 的
+	# forest#2 两格都在泰坦 footprint 内，无法作独立用例）
+	_check(not d.placement_valid(Vector2i(3, 2), 1), "障碍格拒绝")
+	_check(not d.placement_valid(Vector2i(8, 0), 3), "泰坦 footprint 与他单位重叠拒绝")
+	_check(not d.placement_valid(Vector2i(11, 9), 2), "footprint 伸出右边界拒绝")
+	_check(not d.placement_valid(Vector2i(-1, 0), 1), "负坐标拒绝")
+	# footprint 任一格反查（与游戏点选口径一致）
+	_check(d.unit_index_at(Vector2i(8, 0)) == 10 and d.unit_index_at(Vector2i(10, 2)) == 10
+		and d.unit_index_at(Vector2i(9, 1)) == 10, "泰坦 footprint 任一格反查 = 下标 10")
+	_check(d.unit_index_at(Vector2i(0, 0)) == -1, "空格反查 = -1")
+	# 高度≤体型（合成关，隔离单位占用干扰）
+	var s: RefCounted = LevelData.create("高度关", 12, 10)
+	s.set_terrain(5, 5, "forest", 2)
+	_check(not s.placement_valid(Vector2i(5, 5), 1), "forest#2 上 1×1 拒绝（高度>体型）")
+	_check(s.placement_valid(Vector2i(5, 5), 2), "forest#2 上 2×2 通过（高度≤体型）")
+	_check(s.placement_valid(Vector2i(5, 5), 3), "forest#2 上 3×3 通过（高度≤体型）")
+
+
+## 单位 command（3A-2）：增改迁移删 + 缺省补齐 roundtrip
+func _test_unit_commands() -> void:
+	var d: RefCounted = LevelData.create("单位关", 12, 10)
+	var idx: int = d.add_unit({"team": "player", "name": "法师", "class": "mage",
+		"level": 3, "x": 3, "y": 6, "skills": ["fireball"]})
+	_check(idx == 0, "add_unit 返回下标")
+	_check(d.get_units()[0]["size"] == 1 and d.get_units()[0]["skills"] == ["fireball"],
+		"size 缺省补 1 / skills 保留")
+	var idx2: int = d.add_unit({"team": "enemy", "name": "泰坦", "class": "titan",
+		"level": 1, "x": 8, "y": 0, "size": 3})
+	_check(d.get_units()[1]["skills"] == [], "skills 缺省补 []")
+	_check(d.update_unit(idx, {"level": 5, "name": "大法师"}), "update_unit 成功")
+	_check(d.get_units()[0]["level"] == 5 and d.get_units()[0]["name"] == "大法师", "update_unit 生效")
+	_check(d.move_unit(idx, Vector2i(4, 6)) and d.get_units()[0]["x"] == 4, "move_unit 生效")
+	_check(not d.move_unit(99, Vector2i.ZERO), "非法下标拒绝")
+	_check(d.remove_unit(idx2) and d.get_units().size() == 1, "remove_unit 生效")
+	d.save_to_file(TMP)
+	var r: RefCounted = LevelData.load_from_file(TMP)
+	# int/float 坑（台账 #26）：JSON 往返数字变 float，字典 == 类型敏感——逐字段比（标量 == 数值等价）
+	if r == null:
+		_check(false, "单位 command roundtrip 语义相等")
+	else:
+		var ru: Dictionary = r.get_units()[0]
+		_check(r.get_units().size() == 1 and str(ru["name"]) == "大法师"
+			and str(ru["team"]) == "player" and str(ru["class"]) == "mage"
+			and int(ru["level"]) == 5 and int(ru["x"]) == 4 and int(ru["y"]) == 6
+			and ru["skills"] == ["fireball"], "单位 command roundtrip 语义相等")
+
+
+## 尺寸调整（3A-2）：裁剪计数 + 越界清除 + 放大无裁剪
+func _test_resize() -> void:
+	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
+	var trim: Dictionary = d.resize(8, 8)
+	_check(trim == {"terrains": 4, "units": 2},
+		"缩到 8×8：裁 4 地形格（x≥8）、删 2 单位（泰坦/萨满）")
+	_check(d.doc["terrains"].size() == 4 and d.get_units().size() == 9, "裁剪后数量正确")
+	for key: String in d.doc["terrains"]:
+		var parts := key.split(",")
+		_check(int(parts[0]) < 8 and int(parts[1]) < 8, "残留地形全在界内: " + key)
+	var trim2: Dictionary = d.resize(20, 20)
+	_check(trim2 == {"terrains": 0, "units": 0}, "放大无裁剪")
+	_check(d.get_grid_width() == 20 and d.get_grid_height() == 20, "尺寸生效")

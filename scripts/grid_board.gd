@@ -124,6 +124,34 @@ func setup(data: Dictionary) -> void:
 	_render_terrain()
 
 
+## 编辑器工具用（关卡配置插件 3A-2）：纯数据装载，不构建 TileMap/astar/渲染。
+## 只填数据成员，供 is_in_bounds / is_passable / get_height_at 等纯数据查询——
+## 关卡编辑器的出生校验因此与运行时 Rules.birth_valid 走同一行真身代码（杜绝双实现漂移）。
+## 用法：不 add_child，仅作数据容器（无 _ready 副作用）。
+func load_data_only(w: int, h: int, terrain_serial: Dictionary) -> void:
+	grid_width = maxi(1, w)
+	grid_height = maxi(1, h)
+	terrains = {}
+	heights = {}
+	for key: String in terrain_serial:
+		var parts := key.split(",")
+		if parts.size() != 2:
+			continue
+		var cell := Vector2i(parts[0].to_int(), parts[1].to_int())
+		if not is_in_bounds(cell):
+			continue
+		var raw := str(terrain_serial[key])
+		var type_str := raw
+		var hh := 1
+		var hash_i := raw.find("#")
+		if hash_i >= 0:
+			type_str = raw.substr(0, hash_i)
+			hh = clampi(raw.substr(hash_i + 1).to_int(), 1, HEIGHT_COUNT)
+		terrains[cell] = TERRAIN_PARSE.get(type_str, Terrain.PLAIN)
+		if hh > 1:
+			heights[cell] = hh
+
+
 ## 格子是否在棋盘范围内
 func is_in_bounds(cell: Vector2i) -> bool:
 	return cell.x >= 0 and cell.y >= 0 and cell.x < grid_width and cell.y < grid_height
