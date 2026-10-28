@@ -1,0 +1,16 @@
+recombined_8x5_32x51_256x255.png 列朝向映射（像素比对+目视双重确认）
+原图 8 列并非 8 个 compass 方向，而是 4 个正方向 x 2 份拷贝：
+  列0 = 上(拷贝A)   列3 = 上(拷贝B)
+  列1 = 左(拷贝A)   列4 = 左(拷贝B)
+  列2 = 右(拷贝A)   列5 = 右(拷贝B)
+  列6 = 下(拷贝A)   列7 = 下(拷贝B)  -- 列6与列7差异仅4，近乎相同
+行：row0 = 待机帧；row1-4 = 走路循环(4帧)
+导出（均取拷贝A）：
+  ../hero_{up,left,right,down}.png      待机帧 32x51  -> unit.gd 静态回退链直接可用
+  hero_{up,left,right,down}_walk.png    走路条 128x51 -> 移动动画(4帧循环)
+
+演示用法提示：
+- 待机：hero_<dir>.png 单帧（32x51），静止显示即可
+- 移动：hero_<dir>_walk.png 横条（128x51 = 4帧x32宽），
+  SpriteFrames.hframes=4，循环播放，建议 0.12s/帧（约8fps）
+- 方向与 unit.gd 朝向约定一致：down=面向玩家(下), up=背对(上), left/right=侧面
