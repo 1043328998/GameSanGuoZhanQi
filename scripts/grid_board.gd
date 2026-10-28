@@ -196,31 +196,40 @@ func _footprint_blocked(anchor: Vector2i, unit_size: int, blocked: Dictionary) -
 	return false
 
 
-## BFS 计算移动范围（Stage 2.6 泛化）：返回可落点的锚点集合 Vector2i -> true（不含起点）
-## 锚点可进入 ⟺ 整个 footprint 格全部"可通过 ∧ 不在 path_blocked"（穿越校验）；
-## 可落点额外要求整 footprint 不压 land_blocked 中任何格
-## 双占位集语义（main.gd 提供）：path_blocked=敌方占格（穿越禁止）、land_blocked=全部单位占格（仅禁落点）
-## → 友军可穿越但不可停靠；selected 自己的占格由调用方排除在两个集合之外
-func get_reachable(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary) -> Dictionary:
-	var result := {}
-	var dist := {from: 0}
+## BFS 行走表统一出口（2026-10-29 与 ai_controller.bfs_distances 合并，两处同一实现）：
+## 返回 可落点锚点 -> 步数（含起点 = 0）。穿越校验/落点语义与 get_reachable 完全一致：
+## 锚点可进入 ⟺ 整个 footprint 格全部"可通过 ∧ 不在 path_blocked"；
+## 可落点额外要求整 footprint 不压 land_blocked 中任何格（友军格可穿越、不可停靠）
+func bfs_landing_map(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary) -> Dictionary:
+	var visited := {from: 0}   # BFS 访问标记（含可穿越的友军格，仅用于扩展前沿）
+	var dist := {from: 0}      # 结果：仅"可落点"格 -> 步数（调用方遍历这个）
 	var frontier: Array[Vector2i] = [from]
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	while not frontier.is_empty():
 		var cur: Vector2i = frontier.pop_front()
-		var d: int = dist[cur]
+		var d: int = visited[cur]
 		if d >= move_points:
 			continue
 		for dir: Vector2i in dirs:
 			var nxt: Vector2i = cur + dir
-			if dist.has(nxt):
+			if visited.has(nxt) or not _footprint_enterable(nxt, unit_size, path_blocked):
 				continue
-			if not _footprint_enterable(nxt, unit_size, path_blocked):
-				continue
-			dist[nxt] = d + 1
+			visited[nxt] = d + 1
+			frontier.append(nxt)  # 友军占位格可穿越，照常扩展前沿
 			if not _footprint_blocked(nxt, unit_size, land_blocked):
-				result[nxt] = true
-			frontier.append(nxt)  # 友军占格可穿越：进 BFS 前沿但不进可达集合
+				dist[nxt] = d + 1  # 整 footprint 无占位才记入落点候选
+	return dist
+
+
+## BFS 计算移动范围（Stage 2.6 泛化）：返回可落点的锚点集合 Vector2i -> true（不含起点）
+## 口径与 bfs_landing_map 完全一致（本函数即其布尔化包装：值为 true、剔除起点）
+## 双占位集语义（main.gd 提供）：path_blocked=敌方占格（穿越禁止）、land_blocked=全部单位占格（仅禁落点）
+## → 友军可穿越但不可停靠；selected 自己的占格由调用方排除在两个集合之外
+func get_reachable(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary) -> Dictionary:
+	var result := {}
+	for c: Vector2i in bfs_landing_map(from, move_points, unit_size, path_blocked, land_blocked):
+		if c != from:
+			result[c] = true
 	return result
 
 

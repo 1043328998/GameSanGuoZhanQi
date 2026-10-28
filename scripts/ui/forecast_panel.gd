@@ -108,7 +108,7 @@ func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary) -> voi
 		max_dmg = maxi(max_dmg, resolver.calc_skill_damage(caster, u, skill))
 	atk_card["panel"].visible = false
 	def_card["panel"].visible = false
-	vs.text = main._skill_title(skill)
+	vs.text = _skill_title(skill)
 	info.text = "命中 %d 名敌人\n各受到约 %d 点" % [hits.size(), max_dmg]
 	info.visible = true
 	# 命中/暴击率以十字范围内第一个敌人为准（不同敌人速/技不同，取代表值）
@@ -126,7 +126,7 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 		return
 	var skill_kind: String = skill.get("kind", "")
 	if skill_kind == "heal":
-		vs.text = main._skill_title(skill)
+		vs.text = _skill_title(skill)
 		_hide_hit_crit()  # 治疗必中，不显示命中/暴击
 		_update_card(atk_card, attacker, 0, "none")
 		var amount: int = mini(int(skill.get("power", 0)), target.max_hp - target.hp)
@@ -135,7 +135,7 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 	# 伤害显示期望值（不乘暴击）——暴击在结算飘字阶段才揭晓，火纹传统
 	# 正手：左 -> 右，右卡标注受到的伤害
 	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() else resolver.calc_skill_damage(attacker, target, skill)
-	vs.text = "VS" if skill.is_empty() else main._skill_title(skill)
+	vs.text = "VS" if skill.is_empty() else _skill_title(skill)
 	_show_hit_crit(attacker, target)
 	_update_card(def_card, target, dmg, "damage")
 	# 反击：右 -> 左，左卡标注受到的反击；无反击时伤害为 0，标签显示灰色"无反击"
@@ -157,6 +157,12 @@ func _show_hit_crit(attacker: Unit, target: Unit) -> void:
 func _hide_hit_crit() -> void:
 	hit.visible = false
 	crit.visible = false
+
+
+## 技能标题：技能名 + MP 消耗标注（预估面板中栏用），如 "火球术 · MP3"
+##（2026-10-29 从 main.gd 迁入：仅预估面板使用）
+func _skill_title(def: Dictionary) -> String:
+	return "%s · MP%d" % [str(def.get("name", "")), int(def.get("mp_cost", 0))]
 
 
 ## 更新单侧卡片：名称（队伍色）、攻防、HP 文字与自绘 HP 条、伤害/恢复标签、击杀标识

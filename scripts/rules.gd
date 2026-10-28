@@ -48,7 +48,7 @@ static func anchor_unit_distance(cell: Vector2i, unit_size: int, u: Unit) -> int
 
 
 ## 敌方占位集（穿越禁）：敌方单位 footprint 全部格子；排除 unit 自己
-static func path_blocked(unit: Unit, units: Array) -> Dictionary:
+static func path_blocked(unit: Unit, units: Array[Unit]) -> Dictionary:
 	var result := {}
 	for u: Unit in units:
 		if not is_instance_valid(u) or u == unit:
@@ -62,7 +62,7 @@ static func path_blocked(unit: Unit, units: Array) -> Dictionary:
 
 ## 全部单位占位集（仅禁落点）：敌我所有单位 footprint 全部格子；排除 unit 自己
 ## 与 path_blocked 配合实现友军穿越：友军格不在 path_blocked（可穿过），但在 land_blocked（不能落在上面）
-static func land_blocked(unit: Unit, units: Array) -> Dictionary:
+static func land_blocked(unit: Unit, units: Array[Unit]) -> Dictionary:
 	var result := {}
 	for u: Unit in units:
 		if not is_instance_valid(u) or u == unit:
@@ -73,7 +73,7 @@ static func land_blocked(unit: Unit, units: Array) -> Dictionary:
 
 
 ## 所有单位占用的格子集合（footprint 全格；AI 等仍用它做全图占位参考）
-static func occupied_cells(except: Unit, units: Array) -> Dictionary:
+static func occupied_cells(except: Unit, units: Array[Unit]) -> Dictionary:
 	var result := {}
 	for u: Unit in units:
 		if not is_instance_valid(u) or u == except:
@@ -84,7 +84,7 @@ static func occupied_cells(except: Unit, units: Array) -> Dictionary:
 
 
 ## 查询某格上的单位：footprint 成员查询（大单位占多格，任一格命中即返回该单位）
-static func unit_at(cell: Vector2i, units: Array) -> Unit:
+static func unit_at(cell: Vector2i, units: Array[Unit]) -> Unit:
 	for u: Unit in units:
 		if not is_instance_valid(u):
 			continue
@@ -95,7 +95,7 @@ static func unit_at(cell: Vector2i, units: Array) -> Unit:
 
 
 ## 出生校验：anchor 起 size×size 整 footprint 界内 + 全格可通过 + 无占用
-static func birth_valid(anchor: Vector2i, usz: int, board: GridBoard, units: Array) -> bool:
+static func birth_valid(anchor: Vector2i, usz: int, board: GridBoard, units: Array[Unit]) -> bool:
 	if not board.is_in_bounds(anchor):
 		return false
 	for dy in range(usz):

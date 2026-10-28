@@ -1,19 +1,16 @@
 extends Node2D
 class_name Main
 ## 主控脚本：加载关卡 JSON、构建棋盘与单位、处理玩家交互、驱动敌人回合 AI
+##（2026-10-29 评估后重构：JSON 目录加载 → system/catalog_db.gd；单位生成 → system/unit_factory.gd；
+##   薄包装层全部拆除，HUD/预估面板调用点直指 hud.*/forecast.*——main 只留状态机、输入分发、战斗编排）
 
 # 调试覆盖：非空则跳过战役选关直接用此路径（开发与截图用）；正常值为空字符串（阶段 5a）
 const LEVEL_PATH := ""
-const CAMPAIGN_PATH := "res://data/campaign.json"
-const SKILLS_PATH := "res://data/skills.json"
 const TEAM_PLAYER := "player"
 const TEAM_ENEMY := "enemy"
 # 命中/暴击公式常量已随结算链迁入 battle/combat_resolver.gd（Step 2.4，调平衡去那里改）
 # MP 回复已改为公式函数 ai.mp_regen_amount()（上限的 10% 缓慢恢复 + 被动加成），不再用固定常量
-# 信息面板迷你条宽度 INFO_BAR_W 已随 HUD 迁入 ui/hud.gd（Step 2.6 后半）
-const CLASSES_PATH := "res://data/classes.json"
-const AI_PROFILES_PATH := "res://data/ai_profiles.json"  # AI 性格目录（阶段 6）：关卡 JSON "ai_profile" 字段选性格，缺省 standard
-# 存档路径与版本号已随存档系统迁入 system/save_system.gd（Step 2.6 前半）
+# 数据目录路径与加载器已迁入 system/catalog_db.gd（2026-10-29）；存档路径与版本号在 system/save_system.gd
 
 var board: GridBoard
 var units: Array[Unit] = []
@@ -23,6 +20,7 @@ var vfx: BattleVFX
 var resolver: CombatResolver
 var ai: AIController
 var saver: SaveSystem
+var catalog: CatalogDB
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
@@ -63,6 +61,10 @@ var level_path := ""   # 当前关卡路径（阶段 5a：战役选关结果或 
 # 也因为是 static，访问必须写 Main.pending_load（实例内直接写 pending_load 会创建实例遮蔽副本）
 static var pending_load := false
 
+# GM 面板选关注入（调试）：非空则跳过战役自动选关直接用它；
+# reload_current_scene 后由新实例在 _ready 里消费并复位（与 pending_load 同套路）
+static var pending_level_path := ""
+
 # 相机控制状态
 var camera: Camera2D
 var panning := false
@@ -70,9 +72,13 @@ var space_panning := false
 var space_held := false
 var last_mouse := Vector2.ZERO
 
-# HUD（顶栏/信息面板/指令菜单）与预估面板已迁出（Step 2.6 后半）：部件经 hud.* / forecast.* 访问
+# HUD（顶栏/信息面板/指令菜单）与预估面板（Step 2.6 后半迁出 ui/）：
+# 部件与文本助手本体在各自文件，main 不再留薄包装，调用点直指 hud.*/forecast.*
 var hud: HUD
 var _hint_extra := ""      # 顶部提示追加段：已保存时间 / 本关已通关标记 / 读档失败提示
+
+# GM 调试面板（选关重开 + 战场临时加角色）：本体在 ui/gm_panel.gd，F9 开关
+var gm_panel: GMPanel
 
 # 敌方回合集火目标：Step 2.5 起归 ai/ai_controller.gd 自有（focus_target），main 不再持有
 
@@ -80,29 +86,47 @@ var forecast: ForecastPanel          # 天地劫式战斗预估面板（Step 2.6
 
 
 func _ready() -> void:
-	# HUD 与预估面板（Step 2.6 后半迁出）：_setup_ui 需实例已存在；targeting/resolver 在 _build_world 注入
+	# HUD/预估/GM 面板实例先行（部件本体在各自文件）
 	hud = HUD.new()
 	hud.main = self
 	add_child(hud)
 	forecast = ForecastPanel.new()
 	forecast.main = self
 	add_child(forecast)
-	_setup_camera()
-	_setup_ui()
-	_load_skills()
-	_load_classes()
-	_load_ai_profiles()
-	# 存档系统（Step 2.6 前半从本文件迁出）：在 _ready 最早处实例化——
-	# 读档分派（下方 load_battle_from_save）与按钮回调都依赖它，无需 board（经 main 引用动态读）
+	gm_panel = GMPanel.new()
+	gm_panel.main = self
+	add_child(gm_panel)
+	# 存档系统（Step 2.6 前半从本文件迁出）：在 UI 装配**之前**实例化——
+	# HUD 保存/读取按钮直连 saver 回调（薄包装 _on_save_pressed 已拆），读档分派也依赖它
 	saver = SaveSystem.new()
 	saver.main = self
 	add_child(saver)
+	_setup_camera()
+	# HUD 与预估面板装配（原 _setup_ui 内联）：targeting/resolver 在 _build_world 后注入 forecast
+	hud.build()
+	forecast.build(hud.ui_layer)
+	# 数据目录加载（2026-10-29 迁入 CatalogDB）：技能/职业/AI 性格
+	catalog = CatalogDB.new()
+	skill_defs = catalog.load_skills()
+	class_defs = catalog.load_classes()
+	ai_profiles = catalog.load_ai_profiles()
+	gm_panel.build()  # 职业/战役目录加载完后装配（职业下拉需要 class_defs）
 	# 选关（阶段 5a）：读档场景下关卡由存档 battle.level_path 决定（load_battle_from_save 后填），
 	# 正常开局走战役选关；LEVEL_PATH 非空时为调试覆盖，直接跳过选关
 	if Main.pending_load:
 		level_path = ""
+	elif Main.pending_level_path != "":
+		# GM 面板选关：调试覆盖战役自动选关，优先级仅次于读档
+		level_path = Main.pending_level_path
+		Main.pending_level_path = ""
+		_hint_extra += " · GM选关: " + level_path.get_file()
+		hud.compose_hint(_hint_extra)
 	else:
-		level_path = _pick_level_path()
+		var picked: Dictionary = catalog.pick_level_path(LEVEL_PATH, saver.read_progress().get("cleared_levels", []))
+		level_path = picked["path"]
+		if picked["all_cleared"]:
+			_hint_extra += " · 已全部通关"
+			hud.compose_hint(_hint_extra)
 	# 读档分派（Stage 2.4）：读取按钮先置 Main.pending_load 再 reload_current_scene，
 	# 新实例在这里检测到标志后改从存档构建；读档失败（无文件/版本不符/解析失败）回退正常开局
 	var data: Dictionary = {}
@@ -114,10 +138,18 @@ func _ready() -> void:
 			level_path = str(data.get("level_path", level_path))
 		else:
 			_hint_extra = " · 存档读取失败，已重新开局"
-			_compose_hint()
-			level_path = _pick_level_path()  # 读档失败回退正常开局，仍需选关
+			hud.compose_hint(_hint_extra)
+			var repick: Dictionary = catalog.pick_level_path(LEVEL_PATH, saver.read_progress().get("cleared_levels", []))
+			level_path = repick["path"]
+			if repick["all_cleared"]:
+				_hint_extra += " · 已全部通关"
+				hud.compose_hint(_hint_extra)
 	if not from_save:
-		data = _load_level()
+		var res: Dictionary = catalog.load_level(level_path)
+		if res.has("error"):
+			hud.show_error(res["error"])
+			return
+		data = res["data"]
 	if data.is_empty():
 		return
 	if from_save:
@@ -134,11 +166,11 @@ func _ready() -> void:
 	if from_save:
 		saver.restore_battle_state(data)
 	else:
-		_refresh_turn_label()
+		hud.refresh_turn_label()
 		# 通关标记：progress 已含本关则追加"本关已通关"提示（只读，不写入）
 		if saver.read_progress().get("cleared_levels", []).has(level_path):
 			_hint_extra += " · 本关已通关✓"
-			_compose_hint()
+			hud.compose_hint(_hint_extra)
 
 
 # ---------------- 场景构建 ----------------
@@ -160,7 +192,7 @@ func _build_world(data: Dictionary) -> void:
 	resolver = CombatResolver.new()
 	resolver.board = board
 	resolver.vfx = vfx
-	resolver.hp_changed.connect(_refresh_panel_if_showing)
+	resolver.hp_changed.connect(hud.refresh_panel_if_showing)
 	resolver.dead_cleanup.connect(_remove_dead)
 	resolver.attack_finished.connect(_finish_action)
 	add_child(resolver)
@@ -183,194 +215,31 @@ func _build_world(data: Dictionary) -> void:
 	# 预估面板公式/命中集注入（Step 2.6 后半迁出）：build 在 _setup_ui 早于此，故引用后补
 	forecast.targeting = targeting
 	forecast.resolver = resolver
-	for udata in data.get("units", []):
-		var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
-		# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
-		var usz := clampi(int(udata.get("size", 1)), 1, 3)
-		if not Rules.birth_valid(cell, usz, board, units):
-			push_warning("出生点非法(界内/可通过/无占用)，已跳过: %s" % str(udata))
-			continue
-		# 职业制：class 合法时按等级公式算属性，JSON 显式写的字段作为覆盖值优先
-		var eff: Dictionary = udata.duplicate()
-		var u := Unit.new()
-		if data.get("_from_save", false):
-			# 读档直建分支（Stage 2.4）：存的是最终结算值，setup 建视觉骨架后逐字段覆盖。
-			# 不重算职业公式、不叠被动（保存值已含被动加成，再叠会翻倍），
-			# 保证"存什么读回什么"严格一致。
-			# 注意：setup 会把 max_hp=max(原hp)、max_mp=mp、cooldowns 全置 0、moved 不设，全部必须显式覆盖
-			u.setup(udata, board.cell_size)
-			u.max_hp = int(udata.get("max_hp", u.hp))
-			u.max_mp = int(udata.get("max_mp", u.mp))
-			u.hp = int(udata.get("hp", u.max_hp))
-			u.mp = int(udata.get("mp", u.max_mp))
-			u.atk = int(udata.get("atk", u.atk))
-			u.def = int(udata.get("def", u.def))
-			u.move = int(udata.get("move", u.move))
-			u.range = int(udata.get("range", u.range))
-			u.skill = int(udata.get("skill", u.skill))
-			u.speed = int(udata.get("speed", u.speed))
-			u.level = int(udata.get("level", 1))
-			u.cls_name = str(udata.get("class", ""))
-			u.sprite_id = str(udata["sprite_id"])  # 贴图基名一并存档还原（读档后朝向贴图不丢；v1 旧档缺省在迁移钩子补 ""，见 save_system.gd）
-			u.size = clampi(int(udata["size"]), 1, 3)  # 体型（v1 旧档缺省在迁移钩子补 1）
-			u.moved = bool(udata.get("moved", false))
-			u.mp_regen_bonus = int(udata.get("mp_regen_bonus", 0))
-			u.skills = []
-			u.cooldowns = {}
-			for sid: Variant in udata.get("skills", []):
-				u.skills.append(str(sid))
-			for sid: Variant in udata.get("cooldowns", {}):
-				u.cooldowns[str(sid)] = int(udata["cooldowns"][sid])
-			u.refresh_tint()  # 应用 moved 染色（setup 不处理行动标记）
-		elif udata.has("class"):
-			var cid := str(udata["class"])
-			if class_defs.has(cid):
-				var cdef: Dictionary = class_defs[cid]
-				var lv := int(udata.get("level", 1))
-				var base: Dictionary = cdef.get("base", {})
-				var growth: Dictionary = cdef.get("growth", {})
-				for key: Variant in base:
-					if not eff.has(key):
-						eff[key] = int(round(float(base[key]) + float(growth.get(key, 0)) * (lv - 1)))
-				if not eff.has("skills") and cdef.has("default_skills"):
-					eff["skills"] = cdef["default_skills"]
-				u.cls_name = str(cdef.get("name", cid))
-				u.level = lv
-				u.sprite_id = cid  # 贴图基名 = 职业 id（assets/characters/<cid>_*.png）
-			else:
-				push_warning("未知职业 %s，退回显式数值: %s" % [cid, str(udata)])
-			u.setup(eff, board.cell_size)
-			u._apply_passives(skill_defs)  # 被动在职业公式/显式数值之后叠加（先基础值 → 后被动加成）
-		else:
-			u.setup(eff, board.cell_size)
-			u._apply_passives(skill_defs)
-		u.position = board.grid_to_world(cell)
-		add_child(u)
-		units.append(u)
+	for udata: Variant in data.get("units", []):
+		_spawn_unit(udata, data.get("_from_save", false))
 
 
-## 读取关卡 JSON，解析失败时 push_error 并在屏幕显示错误文字
-func _load_level() -> Dictionary:
-	if not FileAccess.file_exists(level_path):
-		push_error("关卡文件不存在: " + level_path)
-		_show_error("关卡文件不存在:\n" + level_path)
-		return {}
-	var f := FileAccess.open(level_path, FileAccess.READ)
-	var text := f.get_as_text()
-	var data = JSON.parse_string(text)
-	if data == null or typeof(data) != TYPE_DICTIONARY:
-		push_error("关卡 JSON 解析失败: " + level_path)
-		_show_error("关卡 JSON 解析失败，\n请检查 " + level_path + " 格式")
-		return {}
-	return data
+## 单个单位生成（原 _build_world 循环体抽出，关卡构建与 GM 临时加角色共用）：
+## 出生校验/职业公式/读档直建/被动叠加本体在 system/unit_factory.gd（2026-10-29 迁出，行为不变）；
+## main 只负责挂场景与入列。返回生成的 Unit；出生点非法返回 null（调用方决定跳过或提示）
+func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
+	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, from_save)
+	if u == null:
+		return null
+	add_child(u)
+	units.append(u)
+	return u
 
 
-## 读取战役配置（阶段 5a）：levels 为关卡路径数组；文件缺失/格式错退化为只含第一关的保底列表
-func _load_campaign() -> Array:
-	if not FileAccess.file_exists(CAMPAIGN_PATH):
-		push_error("战役配置不存在: " + CAMPAIGN_PATH)
-		return ["res://levels/level_01.json"]
-	var f := FileAccess.open(CAMPAIGN_PATH, FileAccess.READ)
-	var data = JSON.parse_string(f.get_as_text())
-	if data == null or typeof(data) != TYPE_DICTIONARY:
-		push_error("战役配置解析失败: " + CAMPAIGN_PATH)
-		return ["res://levels/level_01.json"]
-	var levels: Array = []
-	for p: Variant in data.get("levels", []):
-		levels.append(str(p))
-	if levels.is_empty():
-		push_error("战役配置 levels 为空: " + CAMPAIGN_PATH)
-		return ["res://levels/level_01.json"]
-	return levels
+## GM 面板入口：战场内临时加角色（与关卡构建同一套职业公式/被动/贴图回退链）。
+## 只进内存不进关卡 JSON；返回生成的 Unit，出生点非法返回 null
+func gm_spawn_unit(udata: Dictionary) -> Unit:
+	return _spawn_unit(udata, false)
 
 
-## 战役选关（阶段 5a）：LEVEL_PATH 非空为调试覆盖直接用；否则选 cleared_levels 之外的第一关，
-## 全部通关则回第一关并在顶部提示"已全部通关"
-func _pick_level_path() -> String:
-	if LEVEL_PATH != "":
-		return LEVEL_PATH
-	var levels := _load_campaign()
-	var cleared: Array = saver.read_progress().get("cleared_levels", [])
-	for p: String in levels:
-		if not cleared.has(p):
-			return p
-	_hint_extra += " · 已全部通关"
-	return levels[0]
-
-
-# ---------------- 存档系统 ----------------
-# Step 2.6 前半已迁出至 system/save_system.gd（存档格式常量 SAVE_PATH/SAVE_VERSION 随文件迁入）；
-# main 只留按钮回调薄包装，序列化/进度/读档恢复全在 saver。
-
-## 顶部提示统一出口（薄包装）：本体在 ui/hud.gd
-func _compose_hint() -> void:
-	hud.compose_hint(_hint_extra)
-
-
-## 回合指示统一出口（薄包装）：本体在 ui/hud.gd
-func _refresh_turn_label() -> void:
-	hud.refresh_turn_label()
-
-
-## 保存按钮：busy（移动补间/敌人回合）或 game_over 时禁用，由按钮 disabled 保证，这里再兜底
-func _on_save_pressed() -> void:
-	saver.on_save_pressed()
-
-
-## 读取按钮：无档给提示；有档则置读档标志并重载当前场景，新实例在 _ready 里走读档构建
-func _on_load_pressed() -> void:
-	saver.on_load_pressed()
-
-
-## 读取技能 JSON（数组格式，每项含 id/name/kind/target_team/range/power/cooldown）
-## 解析为 id -> 定义 字典，供指令菜单 / 目标选择 / 结算 / 预估面板共用
-func _load_skills() -> void:
-	skill_defs = {}
-	if not FileAccess.file_exists(SKILLS_PATH):
-		push_error("技能文件不存在: " + SKILLS_PATH)
-		return
-	var f := FileAccess.open(SKILLS_PATH, FileAccess.READ)
-	var data = JSON.parse_string(f.get_as_text())
-	if data == null or typeof(data) != TYPE_ARRAY:
-		push_error("技能 JSON 解析失败: " + SKILLS_PATH)
-		return
-	for item: Variant in data:
-		if typeof(item) == TYPE_DICTIONARY and item.has("id"):
-			skill_defs[item["id"]] = item
-
-
-## 读取职业 JSON（数组格式，每项含 id/name/base/growth/default_skills）
-## stat(等级L) = round(base + growth × (L-1))；move/range 的 growth 通常为 0
-func _load_classes() -> void:
-	class_defs = {}
-	if not FileAccess.file_exists(CLASSES_PATH):
-		push_warning("职业文件不存在，职业制单位将退回显式数值: " + CLASSES_PATH)
-		return
-	var f := FileAccess.open(CLASSES_PATH, FileAccess.READ)
-	var data = JSON.parse_string(f.get_as_text())
-	if data == null or typeof(data) != TYPE_ARRAY:
-		push_error("职业 JSON 解析失败: " + CLASSES_PATH)
-		return
-	for item: Variant in data:
-		if typeof(item) == TYPE_DICTIONARY and item.has("id"):
-			class_defs[item["id"]] = item
-
-
-## 读取 AI 性格目录（阶段 6，对象格式：{ 性格id: {权重键: 数值, ...} }）
-## 缺文件/解析失败只 push_warning：ai_controller 的 w() 回退阶段 2 硬编码值，行为不变
-func _load_ai_profiles() -> void:
-	ai_profiles = {}
-	if not FileAccess.file_exists(AI_PROFILES_PATH):
-		push_warning("AI 性格文件不存在，评分回退阶段 2 默认值: " + AI_PROFILES_PATH)
-		return
-	var f := FileAccess.open(AI_PROFILES_PATH, FileAccess.READ)
-	var data = JSON.parse_string(f.get_as_text())
-	if data == null or typeof(data) != TYPE_DICTIONARY:
-		push_error("AI 性格 JSON 解析失败: " + AI_PROFILES_PATH)
-		return
-	for pid: Variant in data:
-		if typeof(data[pid]) == TYPE_DICTIONARY:
-			ai_profiles[str(pid)] = data[pid]
+## 读取按钮回调已直连 saver（2026-10-29 薄包装拆除）：
+## 保存 → saver.on_save_pressed / 读取 → saver.on_load_pressed / 顶部提示 → hud.compose_hint /
+## 回合指示 → hud.refresh_turn_label / 错误展示 → hud.show_error，本体全在 ui/hud.gd 与 system/save_system.gd
 
 
 # ---------------- 输入与相机 ----------------
@@ -411,6 +280,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			# 非拖拽平移时处理悬停（TARGETING 状态的战斗预感预览）
 			_handle_hover()
+	elif event is InputEventKey and event.keycode == KEY_F9 and event.pressed and not event.echo:
+		gm_panel.toggle()
 	elif event is InputEventKey and event.keycode == KEY_SPACE:
 		space_held = event.pressed
 		if not event.pressed and space_panning:
@@ -441,9 +312,9 @@ func _setup_camera() -> void:
 ## 负责通用清理：离开 TARGETING 隐藏战斗预估面板、非 COMMAND 隐藏指令菜单
 func _set_state(s: State) -> void:
 	if state == State.TARGETING and s != State.TARGETING:
-		_hide_battle_forecast()
+		forecast.hide()
 	if s != State.COMMAND:
-		_hide_command_menu()
+		hud.hide_command_menu()
 	state = s
 
 
@@ -463,6 +334,8 @@ func _reset_interaction() -> void:
 func _on_right_click() -> void:
 	if busy:
 		return  # 移动/撤销补间或敌人回合进行中，不响应
+	if gm_panel != null:
+		gm_panel.cancel_placing()  # 右键同时退出 GM 放置模式
 	match state:
 		State.IDLE:
 			pass
@@ -484,15 +357,19 @@ func _on_right_click() -> void:
 				aoe_landing = {}
 				active_skill = {}
 				targeting_mode = "attack"
-				_switch_menu_content("skill")
+				hud.switch_menu_content("skill")
 				_set_state(State.COMMAND)
-				_show_command_menu()
+				hud.show_command_menu()
 
 
 func _handle_left_click() -> void:
-	if game_manager.game_over or busy:
+	if game_manager == null or game_manager.game_over or busy:
 		return
-	if game_manager == null or game_manager.current != GameManager.Turn.PLAYER:
+	if game_manager.current != GameManager.Turn.PLAYER:
+		return
+	# GM 放置模式优先：下一次棋盘左键落子，不走正常选择/移动流程
+	if gm_panel != null and gm_panel.placing:
+		gm_panel.place_at_mouse()
 		return
 	var cell := board.world_to_grid(get_global_mouse_position())
 	if not board.is_in_bounds(cell):
@@ -508,7 +385,7 @@ func _handle_left_click() -> void:
 				_set_state(State.SELECTED)
 			elif target != null:
 				# 已行动单位或敌人：仅查看信息（白框转移到该单位）
-				_view_unit_info(target)
+				hud.view_unit_info(target)
 		State.SELECTED:
 			if target == selected:
 				# 点自己所在格 = 原地待命，直接弹指令菜单（不播放移动）
@@ -518,7 +395,7 @@ func _handle_left_click() -> void:
 				_select_unit(target)
 			elif target != null:
 				# 已行动单位或敌人：仅查看信息（白框转移到该单位），保持当前选中
-				_view_unit_info(target)
+				hud.view_unit_info(target)
 			elif reachable.has(cell):
 				# 点蓝格：播放移动，到位后弹指令菜单
 				_start_move(selected, cell)
@@ -562,14 +439,14 @@ func _handle_left_click() -> void:
 				vfx.spawn_invalid_text(board.grid_to_world(cell))
 			elif target != null:
 				# 落点 aoe 模式下点单位：仅查看信息（白框转移到该单位）
-				_view_unit_info(target)
+				hud.view_unit_info(target)
 
 
 func _select_unit(u: Unit) -> void:
 	_deselect()
 	selected = u
 	u.set_selected(true)
-	_view_unit_info(u)  # 白框跟随信息面板转移（选中单位的白框由黄框优先级压制）
+	hud.view_unit_info(u)  # 白框跟随信息面板转移（选中单位的白框由黄框优先级压制）
 	# 显示移动范围（蓝）+ 从当前位置与可达格可攻击的敌人（红）
 	var reach := {}
 	if not u.moved:
@@ -621,10 +498,10 @@ func _enter_command() -> void:
 	# 从新位置（仅当前格）计算可攻击敌人
 	attackable = targeting.compute_attackable(selected, {})
 	hud.skill_button.disabled = selected.skills.is_empty()
-	_update_info_panel(selected)
-	_switch_menu_content("command")
+	hud.update_info_panel(selected)
+	hud.switch_menu_content("command")
 	_set_state(State.COMMAND)
-	_show_command_menu()
+	hud.show_command_menu()
 
 
 ## 撤销本次移动（原型阶段的友好设计，火纹正式规则无撤销；正式版可移除）
@@ -633,7 +510,7 @@ func _undo_move() -> void:
 	if selected == null or not is_instance_valid(selected):
 		_reset_interaction()
 		return
-	_hide_command_menu()  # 撤销滑动期间先收起菜单
+	hud.hide_command_menu()  # 撤销滑动期间先收起菜单
 	busy = true
 	# 撤销寻路同样绕开敌方占位（与正向移动同规则）
 	var path := board.find_path(board.world_to_grid(selected.position), move_from_cell, selected.size, Rules.path_blocked(selected, units))
@@ -682,8 +559,8 @@ func _on_attack_command_pressed() -> void:
 func _on_skill_menu_pressed() -> void:
 	if state != State.COMMAND or selected == null:
 		return
-	_switch_menu_content("skill")
-	_show_command_menu()
+	hud.switch_menu_content("skill")
+	hud.show_command_menu()
 
 
 ## 技能子菜单：返回按钮 -> 回到 攻击/技能/待机 主菜单
@@ -694,14 +571,8 @@ func _on_skill_menu_back() -> void:
 	aoe_landing = {}
 	active_skill = {}
 	targeting_mode = "attack"
-	_switch_menu_content("command")
-	_show_command_menu()
-
-
-## 切换指令菜单内容（薄包装）：command = 攻击/技能/待机；skill = 每个技能一个按钮 + 底部"返回"
-## 技能按钮按冷却与 MP 状态置灰，本体在 ui/hud.gd
-func _switch_menu_content(mode: String) -> void:
-	hud.switch_menu_content(mode)
+	hud.switch_menu_content("command")
+	hud.show_command_menu()
 
 
 ## 技能子菜单：点某个技能 -> 按 kind 进入对应目标选择
@@ -741,8 +612,8 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			targeting_mode = "skill_aoe_self"
 			var own := board.world_to_grid(selected.position)
 			board.highlight_cells(targeting.aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
-			_update_aoe_forecast(own)
-			_show_battle_forecast()
+			forecast.update_aoe_forecast(own, selected, active_skill)
+			forecast.show()
 		elif center_mode == "unit":
 			# 单位中心（逐格射程判定）：敌方单位每个 footprint 格单独判"施法者边缘距离→该格 ≤ 射程"，
 			# 只有射程内的格子可点（大单位可能只有边缘格可点）；十字中心 = 实际点击的那格，不再是目标锚点
@@ -759,7 +630,7 @@ func _start_skill_targeting(def: Dictionary) -> void:
 	# 任意 TARGETING 统一铺"射程外敌人占格"暗红棕弱高亮（含 self 模式；与可点集天然互斥，见 _weak_target_cells）
 	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing)
 	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
-	_hide_command_menu()
+	hud.hide_command_menu()
 	_set_state(State.TARGETING)
 
 
@@ -812,7 +683,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		heal_target.heal(power)
 		# 飘字显示实际恢复量（满血目标为 +0，与预估面板一致）
 		vfx.spawn_heal_text(heal_target.position, heal_target.hp - before_hp)
-		_refresh_panel_if_showing(heal_target)
+		hud.refresh_panel_if_showing(heal_target)
 		await get_tree().create_timer(0.5).timeout
 		# 注意：满血目标恢复 0，MP 与冷却照扣——这是允许的行为（点选即承诺施法）
 	elif kind == "aoe":
@@ -839,7 +710,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 func _remove_dead(list: Array) -> void:
 	for u: Unit in list:
 		if is_instance_valid(u) and u.hp <= 0:
-			_refresh_panel_if_showing(u)
+			hud.refresh_panel_if_showing(u)
 			units.erase(u)
 			u.queue_free()
 
@@ -850,7 +721,7 @@ func _finish_action(u: Unit) -> void:
 	if is_instance_valid(u):
 		u.moved = true
 		u.refresh_tint()
-		_refresh_panel_if_showing(u)  # 面板状态更新为"已行动"
+		hud.refresh_panel_if_showing(u)  # 面板状态更新为"已行动"
 	attackable = {}
 	aoe_landing = {}
 	if board != null:
@@ -866,17 +737,8 @@ func _on_wait_pressed() -> void:
 		return
 	selected.moved = true
 	selected.refresh_tint()
-	_update_info_panel(selected)
+	hud.update_info_panel(selected)
 	_reset_interaction()
-
-
-## 弹出指令菜单（薄包装）：跟随单位屏幕坐标与窗口钳制本体在 ui/hud.gd
-func _show_command_menu() -> void:
-	hud.show_command_menu()
-
-
-func _hide_command_menu() -> void:
-	hud.hide_command_menu()
 
 
 ## TARGETING 状态悬停：按 targeting_mode 分派预估预览
@@ -904,10 +766,10 @@ func _handle_hover() -> void:
 			board.highlight_cells(targeting.aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
 		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		if attackable.has(cell):
-			_update_aoe_forecast(cell)
-			_show_battle_forecast()
+			forecast.update_aoe_forecast(cell, selected, active_skill)
+			forecast.show()
 		else:
-			_hide_battle_forecast()
+			forecast.hide()
 		return
 	if targeting_mode == "skill_aoe":
 		# 落点中心：绿 landing 恒等于可点集；悬停落点的十字波及用紫色预览（绿盖顶同理），WEAK 垫底
@@ -918,19 +780,19 @@ func _handle_hover() -> void:
 			board.highlight_cells(targeting.aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
 		board.highlight_cells(aoe_landing.keys(), GridBoard.HL_HEAL)
 		if aoe_landing.has(cell):
-			_update_aoe_forecast(cell)
-			_show_battle_forecast()
+			forecast.update_aoe_forecast(cell, selected, active_skill)
+			forecast.show()
 		else:
-			_hide_battle_forecast()
+			forecast.hide()
 		return
 	# 单位目标模式：恢复卡片显示，隐藏 aoe 补充行
 	forecast.show_cards()
 	var skill_arg: Dictionary = {} if targeting_mode == "attack" else active_skill
 	if attackable.has(cell):
-		_update_battle_forecast(selected, attackable[cell], skill_arg)
-		_show_battle_forecast()
+		forecast.update_battle_forecast(selected, attackable[cell], skill_arg)
+		forecast.show()
 	else:
-		_hide_battle_forecast()
+		forecast.hide()
 
 
 ## 移动路径预览（Stage 2.6）：SELECTED 悬停可达格时，用 HL_PATH（深色底+白点）铺——
@@ -955,78 +817,20 @@ func _update_move_preview(cell: Vector2i) -> void:
 	board.highlight_cells(outline, GridBoard.HL_PATH)
 
 
-## 技能标题：技能名 + MP 消耗标注（预估面板中栏用），如 "火球术 · MP3"
-func _skill_title(def: Dictionary) -> String:
-	return "%s · MP%d" % [str(def.get("name", "")), int(def.get("mp_cost", 0))]
-
-
-## 被动效果摘要：从 effects 数组自动生成内联文本（属性面板"被动"行用）
-## stat_boost -> 攻/防/技/速+N（stat 中文映射）；mp_regen -> 回蓝+N
-## 多个 effect 顿号相连；未知 kind 显示 "?"（防御性处理，不崩溃不空白）
-func _skill_effect_summary(sdef: Dictionary) -> String:
-	var stat_cn := {"atk": "攻", "def": "防", "skill": "技", "speed": "速"}
-	var parts: Array[String] = []
-	for eff: Variant in sdef.get("effects", []):
-		if typeof(eff) != TYPE_DICTIONARY:
-			continue
-		match str(eff.get("kind", "")):
-			"stat_boost":
-				var cn: String = stat_cn.get(str(eff.get("stat", "")), "?")
-				parts.append("%s+%d" % [cn, int(eff.get("value", 0))])
-			"mp_regen":
-				parts.append("回蓝+%d" % int(eff.get("value", 0)))
-			_:
-				parts.append("?")
-	return "、".join(parts)
-
-
-## aoe 命中预览：隐藏左右卡，中栏显示技能名与命中统计（X 取命中敌人中的最大伤害）
-## 命中集合与结算完全同函数（_aoe_victims），预览即结算
-## aoe 命中预览（薄包装）：本体在 ui/forecast_panel.gd——命中集合与结算完全同函数，预览即结算
-func _update_aoe_forecast(cell: Vector2i) -> void:
-	if selected == null:
-		return
-	forecast.update_aoe_forecast(cell, selected, active_skill)
-
-
-func _show_battle_forecast() -> void:
-	forecast.show()
-
-
-func _hide_battle_forecast() -> void:
-	forecast.hide()
-
-
-## 战斗预估（薄包装）：更新三栏内容，本体在 ui/forecast_panel.gd
-## 伤害与反击判定与结算共用 resolver，保证预览与结算一致
-func _update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}) -> void:
-	forecast.update_battle_forecast(attacker, target, skill)
-
-
-## 查看单位信息（薄包装）：白框归属管理与面板切换本体在 ui/hud.gd
-func _view_unit_info(u: Unit) -> void:
-	hud.view_unit_info(u)
-
-
-## 结算伤害（main 侧入口，薄包装）：冻结输入 → 交给 CombatResolver 分步演出（正手→反击→收尾信号）
+## 结算伤害（main 侧入口）：冻结输入 → 交给 CombatResolver 分步演出（正手→反击→收尾信号）
 ## 编排本体在 battle/combat_resolver.gd；阵亡清理/面板刷新/行动收尾由信号回调 main 现有函数
 func _do_attack(attacker: Unit, target: Unit) -> void:
 	busy = true
 	await resolver.do_attack(attacker, target)
 
 
-## 若右侧属性面板正在显示该单位，则刷新其 HP/状态（薄包装）：本体在 ui/hud.gd
-func _refresh_panel_if_showing(u: Unit) -> void:
-	hud.refresh_panel_if_showing(u)
-
-
 # ---------------- 敌人回合 AI ----------------
 
 ## 结束回合按钮回调：进入敌人回合
 func _on_end_turn_pressed() -> void:
-	if game_manager.game_over or busy:
+	if game_manager == null or game_manager.game_over or busy:
 		return
-	if game_manager == null or game_manager.current != GameManager.Turn.PLAYER:
+	if game_manager.current != GameManager.Turn.PLAYER:
 		return
 	# 关闭可能存在的指令菜单/选中状态再进入敌人回合
 	_reset_interaction()
@@ -1055,7 +859,7 @@ func _run_enemy_turn() -> void:
 	# 敌人回合结束：回到玩家回合并重置行动标记
 	game_manager.start_player_turn()
 	game_manager.advance_turn()  # 一个完整敌我轮次结束，回合计数 +1
-	_refresh_turn_label()
+	hud.refresh_turn_label()
 	hud.end_turn_button.disabled = false
 	hud.save_button.disabled = false
 	hud.load_button.disabled = false
@@ -1069,7 +873,7 @@ func _run_enemy_turn() -> void:
 			# 法力回复：回合切换处统一回蓝（非单位行动时），封顶 max_mp；max_mp=0 的单位无蓝条跳过
 			if u.max_mp > 0:
 				u.restore_mp(ai.mp_regen_amount(u))
-			_refresh_panel_if_showing(u)
+			hud.refresh_panel_if_showing(u)
 	busy = false
 
 
@@ -1100,7 +904,7 @@ func _finish_game(winner: String) -> void:
 	if winner == TEAM_PLAYER:
 		saver.record_progress()  # 通关标记写回存档 progress.cleared_levels（玩家胜利才记录）
 		# 战役推进（阶段 5a）：延时后重载场景，新实例的选关逻辑自动选中下一未通关关；
-		# 已是最后一关则回第一关并提示"已全部通关"（_pick_level_path 兜底）
+		# 已是最后一关则回第一关并提示"已全部通关"（pick_level_path 兜底）
 		hud.message_label.text = text + "\n即将进入下一关…"
 		await get_tree().create_timer(2.0).timeout
 		if is_inside_tree():
@@ -1110,19 +914,3 @@ func _finish_game(winner: String) -> void:
 func _on_game_over(_winner: String) -> void:
 	# 状态机终局信号：此处冻结操作即可，文字在 _finish_game 中显示
 	busy = false
-
-
-## 屏幕中央显示错误信息（薄包装）：本体在 ui/hud.gd
-func _show_error(text: String) -> void:
-	hud.show_error(text)
-
-
-## 更新右侧角色信息面板（薄包装）：本体在 ui/hud.gd——每次调用全量重建可变内容，无缓存无累加
-func _update_info_panel(u: Unit) -> void:
-	hud.update_info_panel(u)
-
-
-## UI 装配薄包装（Step 2.6 后半迁出）：HUD 本体在 ui/hud.gd，预估面板在 ui/forecast_panel.gd
-func _setup_ui() -> void:
-	hud.build()
-	forecast.build(hud.ui_layer)

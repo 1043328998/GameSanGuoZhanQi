@@ -57,7 +57,7 @@ func build() -> void:
 	vbox.add_child(sec1)
 
 	level_option = OptionButton.new()
-	_level_paths.assign(main._load_campaign())  # 无类型 Array → Array[String] 需显式转换
+	_level_paths.assign(main.catalog.load_campaign())  # 无类型 Array → Array[String] 需显式转换
 	for p: String in _level_paths:
 		level_option.add_item(p.get_file().get_basename())
 	var cur := _level_paths.find(main.level_path)
@@ -125,6 +125,15 @@ func toggle() -> void:
 		cancel_placing()
 
 
+## GM 放置模式的棋盘左键入口（main._handle_left_click 分派进来）：
+## 取鼠标所在格落子（界外点击保持放置模式等待）
+func place_at_mouse() -> void:
+	var cell: Vector2i = main.board.world_to_grid(main.get_global_mouse_position())
+	if not main.board.is_in_bounds(cell):
+		return
+	spawn_at(cell)
+
+
 ## 退出放置模式（右键取消 / 关面板时调用）
 func cancel_placing() -> void:
 	placing = false
@@ -143,7 +152,7 @@ func _on_switch_level() -> void:
 	get_tree().reload_current_scene()
 
 
-## "点棋盘放置"：进入/退出放置模式，真正落子在 main._gm_place_at_mouse → spawn_at
+## "点棋盘放置"：进入/退出放置模式，真正落子经 place_at_mouse → spawn_at
 func _on_place_click() -> void:
 	if not _spawn_guard():
 		return

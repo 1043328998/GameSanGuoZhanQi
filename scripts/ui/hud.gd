@@ -4,7 +4,7 @@ extends Node
 ## build() 构建全部控件并把按钮回调接回 main；数据更新走本类方法，状态经 main 引用读取
 ## （selected/skill_defs/ai/camera/game_manager）。布局控件全部 MOUSE_FILTER_IGNORE（不挡棋盘点击）。
 
-const HINT_BASE := "左键：选择/移动/攻击 · 右键：取消 · 中键或空格+左键拖拽：平移 · 滚轮：缩放"
+const HINT_BASE := "左键：选择/移动/攻击 · 右键：取消 · 中键或空格+左键拖拽：平移 · 滚轮：缩放 · F9：GM面板"
 const INFO_BAR_W := 110
 
 var main: Main
@@ -79,13 +79,13 @@ func build() -> void:
 	save_button = Button.new()
 	save_button.text = "保存"
 	save_button.position = Vector2(12, 94)
-	save_button.pressed.connect(main._on_save_pressed)
+	save_button.pressed.connect(main.saver.on_save_pressed)
 	ui_layer.add_child(save_button)
 
 	load_button = Button.new()
 	load_button.text = "读取"
 	load_button.position = Vector2(12, 122)
-	load_button.pressed.connect(main._on_load_pressed)
+	load_button.pressed.connect(main.saver.on_load_pressed)
 	ui_layer.add_child(load_button)
 
 	# 屏幕中央信息（胜利/失败/错误）
@@ -377,7 +377,7 @@ func update_info_panel(u: Unit) -> void:
 		chip_style.bg_color = Color(0.85, 0.62, 0.20)  # 琥珀色 = 技能类型色
 		chip.add_theme_stylebox_override("panel", chip_style)
 		# 每芯片独立 tooltip：名称 / 效果摘要 / desc 三行
-		chip.tooltip_text = "%s\n%s\n%s" % [sname, main._skill_effect_summary(sdef), str(sdef.get("desc", ""))]
+		chip.tooltip_text = "%s\n%s\n%s" % [sname, _skill_effect_summary(sdef), str(sdef.get("desc", ""))]
 		var chip_char := Label.new()
 		chip_char.text = sname.substr(0, 1)  # 技能名首字
 		chip_char.add_theme_font_size_override("font_size", 14)
@@ -392,6 +392,27 @@ func update_info_panel(u: Unit) -> void:
 	# 已行动状态：仅己方且已行动显示（橙色小字）
 	info_status.visible = (u.team == main.TEAM_PLAYER and u.moved)
 	info_status.text = "状态：已行动"
+
+
+## 被动效果摘要：从 effects 数组自动生成内联文本（属性面板"被动"行用）
+## stat_boost -> 攻/防/技/速+N（stat 中文映射）；mp_regen -> 回蓝+N
+## 多个 effect 顿号相连；未知 kind 显示 "?"（防御性处理，不崩溃不空白）
+##（2026-10-29 从 main.gd 迁入：仅 HUD 被动芯片 tooltip 使用）
+func _skill_effect_summary(sdef: Dictionary) -> String:
+	var stat_cn := {"atk": "攻", "def": "防", "skill": "技", "speed": "速"}
+	var parts: Array[String] = []
+	for eff: Variant in sdef.get("effects", []):
+		if typeof(eff) != TYPE_DICTIONARY:
+			continue
+		match str(eff.get("kind", "")):
+			"stat_boost":
+				var cn: String = stat_cn.get(str(eff.get("stat", "")), "?")
+				parts.append("%s+%d" % [cn, int(eff.get("value", 0))])
+			"mp_regen":
+				parts.append("回蓝+%d" % int(eff.get("value", 0)))
+			_:
+				parts.append("?")
+	return "、".join(parts)
 
 
 ## 弹出指令菜单：跟随单位屏幕坐标，钳制在窗口内；按钮保持 STOP 以区分菜单点击与棋盘点击

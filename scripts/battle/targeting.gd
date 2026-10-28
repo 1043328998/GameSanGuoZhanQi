@@ -7,7 +7,7 @@ extends Node
 ## 禁止另算口径（问题台账 #18–#21 的教训）。
 
 var board: GridBoard
-var units: Array
+var units: Array[Unit]   # 由 main 注入（同一引用动态读，不经快照）
 
 
 ## 计算单位从"当前位置 + 可达格"出发能攻击到的敌人：Vector2i -> Unit

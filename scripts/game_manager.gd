@@ -41,7 +41,7 @@ func advance_turn() -> void:
 
 
 ## 胜负判定：传入当前存活单位列表，返回获胜方 team 名，"" 表示未分胜负
-func judge(units: Array) -> String:
+func judge(units: Array[Unit]) -> String:
 	var has_player := false
 	var has_enemy := false
 	for u in units:

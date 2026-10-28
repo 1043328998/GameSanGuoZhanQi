@@ -106,27 +106,8 @@ func enemy_target_score(enemy: Unit, u: Unit) -> float:
 	return score
 
 
-## 与 get_reachable 同规则的 BFS（带步数）：整 footprint 可通过才前进，落点整体验证
+## BFS 落点可达表（带步数）走棋盘统一出口 GridBoard.bfs_landing_map（2026-10-29 起本模块不再自带实现）：
 ## path_blocked = 敌方占位（穿越禁）；land_blocked = 全部单位占位（仅禁落点）；返回 锚点->步数（AI 落点评分用）
-func bfs_distances(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary) -> Dictionary:
-	var visited := {from: 0}   # BFS 访问标记（含可穿越的友军格，仅用于扩展前沿）
-	var dist := {from: 0}      # 结果：仅"可落点"格 -> 步数（AI 落点评分遍历这个）
-	var frontier: Array[Vector2i] = [from]
-	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-	while not frontier.is_empty():
-		var cur: Vector2i = frontier.pop_front()
-		var d: int = visited[cur]
-		if d >= move_points:
-			continue
-		for dir: Vector2i in dirs:
-			var nxt: Vector2i = cur + dir
-			if visited.has(nxt) or not board._footprint_enterable(nxt, unit_size, path_blocked):
-				continue
-			visited[nxt] = d + 1
-			frontier.append(nxt)  # 友军占位格可穿越，照常扩展前沿
-			if not board._footprint_blocked(nxt, unit_size, land_blocked):
-				dist[nxt] = d + 1  # 整 footprint 无占位才记入落点候选
-	return dist
 
 
 ## 四邻内玩家单位数（落点"避免被围"惩罚项用）
@@ -182,7 +163,7 @@ func enemy_act(enemy: Unit) -> void:
 		if str(sdef.get("type", "active")) == "active" and str(sdef.get("kind", "")) == "damage" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(sdef.get("mp_cost", 0)):
 			eff_range = maxi(eff_range, int(sdef.get("range", 1)))
-	var dist_map := bfs_distances(enemy_cell, enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
+	var dist_map := board.bfs_landing_map(enemy_cell, enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_reach := eff_range + 1  # best_target 本回合可达的最近边缘距离（> eff_range = 够不着）
 	for c: Vector2i in dist_map:
 		best_reach = mini(best_reach, Rules.anchor_unit_distance(c, enemy.size, best_target))
@@ -293,7 +274,7 @@ func enemy_try_heal(enemy: Unit) -> bool:
 		return false  # 没有残血友军，不施放
 	# 可达站位：BFS 格中距友军 ≤ 治疗射程者（格到单位 footprint 距离），按落点风格打分取最佳
 	var rng: int = int(sdef.get("range", 1))
-	var dist_map := bfs_distances(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
+	var dist_map := board.bfs_landing_map(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_cell := Vector2i(-1, -1)
 	var best_score := -1e9
 	for c: Vector2i in dist_map:
@@ -344,7 +325,7 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		if str(cand.get("type", "active")) == "active" and str(cand.get("kind", "")) == "damage" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
 			single_best = maxi(single_best, resolver.calc_skill_damage(enemy, fallback_target, cand))
-	var dist_map := bfs_distances(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
+	var dist_map := board.bfs_landing_map(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_center := Vector2i(-1, -1)
 	var best_stage := Vector2i(-1, -1)
 	var best_score := -1.0

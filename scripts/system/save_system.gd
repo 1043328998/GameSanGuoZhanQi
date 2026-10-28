@@ -81,12 +81,12 @@ func save_game() -> void:
 	if f == null:
 		push_error("存档写入失败: " + SAVE_PATH)
 		main._hint_extra = " · 存档写入失败"
-		main._compose_hint()
+		main.hud.compose_hint(main._hint_extra)
 		return
 	f.store_string(JSON.stringify(save, "  "))
 	f.close()
 	main._hint_extra = " · 已保存 " + save["saved_at"].substr(11, 8)
-	main._compose_hint()
+	main.hud.compose_hint(main._hint_extra)
 
 
 ## 保存按钮回调：busy（移动补间/敌人回合）或 game_over 时禁用，由按钮 disabled 保证，这里再兜底
@@ -102,7 +102,7 @@ func on_load_pressed() -> void:
 		return
 	if not FileAccess.file_exists(SAVE_PATH):
 		main._hint_extra = " · 没有存档"
-		main._compose_hint()
+		main.hud.compose_hint(main._hint_extra)
 		return
 	Main.pending_load = true
 	main.get_tree().reload_current_scene()
@@ -192,7 +192,7 @@ func restore_battle_state(data: Dictionary) -> void:
 	main.game_manager.restore(str(data.get("current_turn", "player")),
 		int(data.get("turn_no", 1)), str(data.get("winner", "")),
 		bool(data.get("game_over", false)))
-	main._refresh_turn_label()
+	main.hud.refresh_turn_label()
 	if main.game_manager.game_over:
 		# 终局存档：直接复现终局画面与冻结态（终局时保存按钮已禁用，此分支仅供调试直存）
 		main.hud.message_label.text = "玩家胜利！" if main.game_manager.winner == main.TEAM_PLAYER else "敌人胜利！"
