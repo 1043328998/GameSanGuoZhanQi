@@ -4,100 +4,100 @@
   "grid_height": 10,
   "cell_size": 64,
   "terrains": {
-    "3,2": "obstacle",
-    "7,5": "obstacle",
-    "4,4": "forest",
-    "5,6": "forest",
-    "8,2": "forest#2",
-    "9,2": "forest#2",
-    "10,8": "plain#3",
-    "10,9": "plain#3"
+	"3,2": "obstacle",
+	"7,5": "obstacle",
+	"4,4": "forest",
+	"5,6": "forest",
+	"8,2": "forest#2",
+	"9,2": "forest#2",
+	"10,8": "plain#3",
+	"10,9": "plain#3"
   },
   "units": [
-    {
-      "team": "player",
-      "name": "法师",
-      "class": "mage",
-      "level": 3,
-      "x": 3,
-      "y": 6,
-      "skills": ["fireball", "thunder_strike"]
-    },
-    {
-      "team": "player",
-      "name": "祭司",
-      "class": "priest",
-      "level": 2,
-      "x": 2,
-      "y": 5,
-      "skills": ["heal", "meditation"]
-    },
-    {
-      "team": "player",
-      "name": "狂战士",
-      "class": "berserker",
-      "level": 2,
-      "x": 4,
-      "y": 6
-    },
-    {
-      "team": "player",
-      "name": "魔像",
-      "class": "golem",
-      "level": 1,
-      "size": 2,
-      "x": 1,
-      "y": 6
-    },
-    {
-      "team": "enemy",
-      "name": "术士",
-      "class": "warlock",
-      "level": 2,
-      "x": 6,
-      "y": 1
-    },
-    {
-      "team": "enemy",
-      "name": "重盾",
-      "class": "heavy",
-      "level": 1,
-      "x": 7,
-      "y": 3
-    },
-    {
-      "team": "enemy",
-      "name": "萨满",
-      "class": "shaman",
-      "level": 2,
-      "x": 11,
-      "y": 2
-    },
-    {
-      "team": "enemy",
-      "name": "巫医",
-      "class": "witchdoctor",
-      "level": 1,
-      "x": 3,
-      "y": 1
-    },
-    {
-      "team": "enemy",
-      "name": "巨兽",
-      "class": "behemoth",
-      "level": 1,
-      "size": 2,
-      "x": 5,
-      "y": 3
-    },
-    {
-      "team": "enemy",
-      "name": "泰坦",
-      "class": "titan",
-      "level": 1,
-      "size": 3,
-      "x": 8,
-      "y": 0
-    }
+	{
+	  "team": "player",
+	  "name": "法师",
+	  "class": "mage",
+	  "level": 3,
+	  "x": 3,
+	  "y": 6,
+	  "skills": ["fireball", "thunder_strike"]
+	},
+	{
+	  "team": "player",
+	  "name": "祭司",
+	  "class": "priest",
+	  "level": 2,
+	  "x": 2,
+	  "y": 5,
+	  "skills": ["heal", "meditation"]
+	},
+	{
+	  "team": "player",
+	  "name": "狂战士",
+	  "class": "berserker",
+	  "level": 2,
+	  "x": 4,
+	  "y": 6
+	},
+	{
+	  "team": "player",
+	  "name": "魔像",
+	  "class": "golem",
+	  "level": 1,
+	  "size": 2,
+	  "x": 1,
+	  "y": 6
+	},
+	{
+	  "team": "enemy",
+	  "name": "术士",
+	  "class": "warlock",
+	  "level": 2,
+	  "x": 6,
+	  "y": 1
+	},
+	{
+	  "team": "enemy",
+	  "name": "重盾",
+	  "class": "heavy",
+	  "level": 1,
+	  "x": 7,
+	  "y": 3
+	},
+	{
+	  "team": "enemy",
+	  "name": "萨满",
+	  "class": "shaman",
+	  "level": 2,
+	  "x": 11,
+	  "y": 2
+	},
+	{
+	  "team": "enemy",
+	  "name": "巫医",
+	  "class": "witchdoctor",
+	  "level": 1,
+	  "x": 3,
+	  "y": 1
+	},
+	{
+	  "team": "enemy",
+	  "name": "巨兽",
+	  "class": "behemoth",
+	  "level": 1,
+	  "size": 2,
+	  "x": 5,
+	  "y": 3
+	},
+	{
+	  "team": "enemy",
+	  "name": "泰坦",
+	  "class": "titan",
+	  "level": 1,
+	  "size": 3,
+	  "x": 8,
+	  "y": 0
+	}
   ]
 }
