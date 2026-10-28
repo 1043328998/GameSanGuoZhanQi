@@ -197,7 +197,7 @@ func restore_battle_state(data: Dictionary) -> void:
 		# 终局存档：直接复现终局画面与冻结态（终局时保存按钮已禁用，此分支仅供调试直存）
 		main.hud.message_label.text = "玩家胜利！" if main.game_manager.winner == main.TEAM_PLAYER else "敌人胜利！"
 		main.hud.message_label.visible = true
-		main.end_turn_button.disabled = true
+		main.hud.end_turn_button.disabled = true
 		main.hud.save_button.disabled = true
 		return
 	# current_turn 照字段恢复（UI 在敌人回合 busy 时禁保存，正常存档恒为 "player"）；
@@ -205,4 +205,4 @@ func restore_battle_state(data: Dictionary) -> void:
 	main._reset_interaction()
 	main.busy = false
 	# 读档单位按存档时的行动标记恢复可操作状态，按钮可用性随状态机
-	main.end_turn_button.disabled = main.game_manager.current != GameManager.Turn.PLAYER
+	main.hud.end_turn_button.disabled = main.game_manager.current != GameManager.Turn.PLAYER
