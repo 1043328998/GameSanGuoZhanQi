@@ -162,22 +162,25 @@ func _draw() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	# 统一用 event.position（_gui_input 内即为控件本地坐标，与 get_local_mouse_position 同值；
+	# 显式取值是为了 headless 测试可直接构造事件驱动整条输入路径）
+	var mp: Vector2 = event.position if event is InputEventMouse else get_local_mouse_position()
 	if event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
 				if event.pressed:
-					_zoom_at(get_local_mouse_position(), 1.2)
+					_zoom_at(mp, 1.2)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if event.pressed:
-					_zoom_at(get_local_mouse_position(), 1.0 / 1.2)
+					_zoom_at(mp, 1.0 / 1.2)
 			MOUSE_BUTTON_MIDDLE:
 				_panning = event.pressed
-				_last_mouse = get_local_mouse_position()
+				_last_mouse = mp
 			MOUSE_BUTTON_LEFT:
 				if event.pressed:
-					_on_left_press()
+					_on_left_press(mp)
 				else:
-					_on_left_release()
+					_on_left_release(mp)
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed and editor_mode == "select":
 					selected_unit = -1
@@ -187,25 +190,25 @@ func _gui_input(event: InputEvent) -> void:
 				elif event.pressed:
 					_painting = 2
 					_last_brush_cell = Vector2i(-1, -1)
-					_emit_brush(get_local_mouse_position())
+					_emit_brush(mp)
 				else:
 					_painting = 0
 	elif event is InputEventMouseMotion:
 		if _panning:
-			pan += get_local_mouse_position() - _last_mouse
-			_last_mouse = get_local_mouse_position()
+			pan += mp - _last_mouse
+			_last_mouse = mp
 			queue_redraw()
 		elif _painting != 0:
-			_emit_brush(get_local_mouse_position())
+			_emit_brush(mp)
 		elif editor_mode == "select" and selected_unit >= 0 \
 				and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 			# 按住左键拖动：更新迁移预览
-			var c := point_to_cell(get_local_mouse_position())
+			var c := point_to_cell(mp)
 			if c.x >= 0 and c != drag_target:
 				drag_target = c
 				queue_redraw()
 		else:
-			var c2 := point_to_cell(get_local_mouse_position())
+			var c2 := point_to_cell(mp)
 			if c2 != hover_cell:
 				hover_cell = c2
 				if editor_mode == "place":
@@ -221,9 +224,9 @@ func _zoom_at(p: Vector2, factor: float) -> void:
 	queue_redraw()
 
 
-func _on_left_press() -> void:
+func _on_left_press(mp: Vector2) -> void:
 	if editor_mode == "select":
-		var c := point_to_cell(get_local_mouse_position())
+		var c := point_to_cell(mp)
 		if c.x < 0:
 			return
 		var idx: int = data.unit_index_at(c)
@@ -233,16 +236,17 @@ func _on_left_press() -> void:
 		queue_redraw()
 	else:
 		if editor_mode == "place":
-			# 单位放置只在按下瞬间落位，拖动不连刷（避免拖出一排单位）
+			# 单位放置只在按下瞬间落位，拖动不连刷（避免拖出一排单位）；
+			# 注意 _painting 恒 0，落位经 _emit_brush 的 place 分支发 paint_requested
 			_last_brush_cell = Vector2i(-1, -1)
-			_emit_brush(get_local_mouse_position())
+			_emit_brush(mp)
 		else:
 			_painting = 1
 			_last_brush_cell = Vector2i(-1, -1)
-			_emit_brush(get_local_mouse_position())
+			_emit_brush(mp)
 
 
-func _on_left_release() -> void:
+func _on_left_release(_mp: Vector2) -> void:
 	if editor_mode == "select":
 		if selected_unit >= 0 and drag_target.x >= 0:
 			unit_move_requested.emit(selected_unit, drag_target)
@@ -252,13 +256,15 @@ func _on_left_release() -> void:
 		_painting = 0
 
 
-## 连刷去重：只在格子变化时发信号（place 模式防止拖动刷出一排单位）
+## 连刷去重：只在格子变化时发信号（place 模式防止拖动刷出一排单位）。
+## place 模式按下时 _painting=0：左键落位同样经 paint_requested 转发（面板按模式路由），
+## 拖动连刷因 motion 只在 _painting!=0 时才进本函数，天然不会刷出一排
 func _emit_brush(p: Vector2) -> void:
 	var c := point_to_cell(p)
 	if c.x < 0 or c == _last_brush_cell:
 		return
 	_last_brush_cell = c
-	if _painting == 1:
+	if _painting == 1 or (_painting == 0 and editor_mode == "place"):
 		paint_requested.emit(c.x, c.y)
 	elif _painting == 2:
 		erase_requested.emit(c.x, c.y)

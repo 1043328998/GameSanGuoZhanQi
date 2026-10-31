@@ -7,6 +7,7 @@ extends SceneTree
 ## 退出码 0 = 全绿；1 = 有失败（输出里搜 FAIL）。
 
 const LevelData = preload("res://addons/level_editor/level_data.gd")
+const EditorPanel = preload("res://addons/level_editor/editor_panel.gd")
 const TMP := "res://levels/_tmp_level_data_test.json"
 
 var checks := 0
@@ -35,6 +36,8 @@ func _run() -> void:
 	_test_placement_valid()
 	_test_unit_commands()
 	_test_resize()
+	_test_class_catalog_sync()
+	await _test_canvas_input_path()  # 协程必须 await：否则 _run 不等它，quit() 先跑，用例停在首个 await 之后
 	# 清理临时文件
 	if FileAccess.file_exists(TMP):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
@@ -185,3 +188,77 @@ func _test_resize() -> void:
 	var trim2: Dictionary = d.resize(20, 20)
 	_check(trim2 == {"terrains": 0, "units": 0}, "放大无裁剪")
 	_check(d.get_grid_width() == 20 and d.get_grid_height() == 20, "尺寸生效")
+
+
+## 职业目录同步（2026-10-31 classes.json 新旧分层后）：新体系 id 集 / 旧档案识别 / Lv1 预览口径
+func _test_class_catalog_sync() -> void:
+	var ids := LevelData.load_new_system_class_ids()
+	_check(ids.size() == 16, "class_grades.json 新体系 16 个职业")
+	_check(ids.has("curser") and ids.has("light_infantry"), "新体系含咒刃/轻步兵")
+	_check(not ids.has("titan") and not ids.has("hero"), "泰坦/主角为旧档案（不在新体系集）")
+	var classes: Variant = LevelData.load_json("res://data/classes.json")
+	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 30, "classes.json 30 个（16 新 + 14 旧）")
+	var bad_shape := 0
+	var legacy_count := 0
+	for c: Variant in classes:
+		if typeof(c) != TYPE_DICTIONARY or not c.has("id") or not c.has("name") \
+				or typeof(c.get("base")) != TYPE_DICTIONARY:
+			bad_shape += 1
+		elif not ids.has(str(c["id"])):
+			legacy_count += 1
+	_check(bad_shape == 0, "职业条目齐备 id/name/base")
+	_check(legacy_count == 14, "旧档案恰 14 个（class_grades.json 之外全标注·旧）")
+	# Lv1 预览：新体系 tec 键与旧档案 technique 键同口径；蓝/技随新数值口径入列
+	var by_id := {}
+	for c: Variant in classes:
+		by_id[str(c["id"])] = c
+	_check(LevelData.class_stats_text(by_id["light_infantry"]) == "Lv1：血38 蓝8 攻19 防4 技14 移3 射1",
+		"新体系 Lv1 预览（tec 键）")
+	_check(LevelData.class_stats_text(by_id["titan"]) == "Lv1：血45 蓝0 攻11 防3 技4 移2 射1",
+		"旧档案 Lv1 预览（technique 键回退）")
+	_check(LevelData.class_stats_text({}) == "Lv1：", "空定义预览为空表")
+
+
+## 画布输入路径（台账 #28：3A-2 起 place 模式点击被 _painting 门控吞掉，放置从未生效——
+## 数据层测试直调 command 绕过 _gui_input，故 66 项全绿仍漏；此处走完整 UI 事件路径回归）
+func _test_canvas_input_path() -> void:
+	var p = EditorPanel.new()
+	root.add_child(p)
+	await process_frame
+	await process_frame  # _ready 建 UI + 选默认职业
+	p.canvas.zoom = 1.0
+	p.canvas.pan = Vector2(20, 20)  # 格 40px：cell(c) 中心 = 20 + (c+0.5)*40
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	# place 模式：左键点击落位（修复点：_painting=0 时经 place 分支发 paint_requested）
+	p.editor_mode = "place"
+	p.canvas.editor_mode = "place"
+	p.u_class = "light_cavalry"
+	ev.pressed = true
+	ev.position = Vector2(40, 40)  # cell(0,0)
+	p.canvas._gui_input(ev)
+	_check(p.data.get_units().size() == 1
+		and str(p.data.get_units()[0].get("class")) == "light_cavalry",
+		"place 模式点击经完整 UI 路径落位轻骑兵")
+	# 同格再点：与已放单位重叠，校验拒绝，不会叠出第二个
+	p.canvas._gui_input(ev)
+	_check(p.data.get_units().size() == 1, "place 同格重叠点击被拒绝（不连刷不叠放）")
+	# paint 模式：左键画地形（_painting=1 旧路径不回退）
+	p.editor_mode = "paint"
+	p.canvas.editor_mode = "paint"
+	ev.position = Vector2(240, 240)  # cell(5,5)
+	p.canvas._gui_input(ev)
+	_check(str(p.data.get_terrain(5, 5)["type"]) == "forest", "paint 模式点击画森林（旧路径不回退）")
+	ev.pressed = false
+	p.canvas._gui_input(ev)  # 松开复位 _painting
+	# select 模式：点选 footprint 反查（选中刚放的轻骑兵）
+	p.editor_mode = "select"
+	p.canvas.editor_mode = "select"
+	ev.pressed = true
+	ev.position = Vector2(40, 40)
+	p.canvas._gui_input(ev)
+	_check(p.canvas.selected_unit == 0, "select 模式点击选中已放单位")
+	ev.pressed = false
+	p.canvas._gui_input(ev)
+	p.queue_free()
+	await process_frame

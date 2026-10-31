@@ -1,7 +1,9 @@
 @tool
 extends VBoxContainer
-## 关卡编辑器 dock 面板（3A-1 地形 + 3A-2 单位/改尺寸）：
+## 关卡编辑器 dock 面板（3A-1 地形 + 3A-2 单位/改尺寸；2026-10-31 同步更新对齐职业数据重构）：
 ## 工具栏 / 模式切换 / 笔刷 / 画布 / 单位笔刷面板 / 属性检查器 / 尺寸行 / 状态栏。
+## 职业下拉标注新旧体系（class_grades.json 之外的旧档案带「·旧」，新关卡勿选）；
+## Lv1 属性预览对齐新数值口径（血/蓝/攻/防/技/移/射，tec 与 technique 通用）。
 ## 本体不含编辑器 API，可被插件或 headless 测试直接实例化。
 
 const LevelData = preload("res://addons/level_editor/level_data.gd")
@@ -30,6 +32,7 @@ var u_skills: Array = []
 var _classes: Array = []
 var _skills: Array = []
 var _profiles: Array = []
+var _grades_ids: Dictionary = {}  # 新体系职业 id 集（class_grades.json；空集 = 文件缺失，不标注旧档案）
 
 # 控件
 var _name_edit: LineEdit
@@ -90,6 +93,7 @@ func _load_catalogs() -> void:
 		for k: String in p:
 			if not str(k).begins_with("_"):
 				_profiles.append(str(k))
+	_grades_ids = LevelData.load_new_system_class_ids()
 
 
 ## class id -> 定义；无则 {}
@@ -100,28 +104,9 @@ func _class_def(cid: String) -> Dictionary:
 	return {}
 
 
-## Lv1 公式属性一览（base + growth×0）
+## Lv1 属性一览（直调 level_data 静态口径：血/蓝/攻/防/技/移/射，tec/technique 通用）
 func _class_stats_text(cid: String) -> String:
-	var c := _class_def(cid)
-	if c.is_empty():
-		return ""
-	var base: Dictionary = c.get("base", {})
-	var parts: Array[String] = []
-	for k: String in ["hp", "atk", "def", "move", "range", "skill"]:
-		if base.has(k):
-			parts.append("%s%s" % [_stat_cn(k), str(base[k])])
-	return "Lv1：" + " ".join(parts)
-
-
-func _stat_cn(k: String) -> String:
-	match k:
-		"hp": return "血"
-		"atk": return "攻"
-		"def": return "防"
-		"move": return "移"
-		"range": return "射"
-		"skill": return "技"
-	return k
+	return LevelData.class_stats_text(_class_def(cid))
 
 
 func _fill_skills_list(list: ItemList, selected: Array) -> void:
@@ -190,8 +175,14 @@ func _mk_team_opt() -> OptionButton:
 func _mk_class_opt() -> OptionButton:
 	var opt := OptionButton.new()
 	for c: Dictionary in _classes:
-		opt.add_item("%s（%s）" % [c.get("name", "?"), c.get("id", "?")])
-		opt.set_item_metadata(opt.item_count - 1, str(c.get("id", "")))
+		var cid := str(c.get("id", "?"))
+		var label := "%s（%s）" % [c.get("name", "?"), cid]
+		# 旧档案标注（classes.json 新旧分层后）：不在 class_grades.json 体系内的
+		# 为读档/老关卡兼容保留，新关卡勿选；grades 文件缺失（空集）时不标注
+		if not _grades_ids.is_empty() and not _grades_ids.has(cid):
+			label += "·旧"
+		opt.add_item(label)
+		opt.set_item_metadata(opt.item_count - 1, cid)
 	return opt
 
 

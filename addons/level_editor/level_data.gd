@@ -282,3 +282,35 @@ static func load_json(path: String) -> Variant:
 		return null
 	var f := FileAccess.open(path, FileAccess.READ)
 	return JSON.parse_string(f.get_as_text())
+
+
+# ---------------- 职业目录辅助（2026-10-31 同步更新：classes.json 新旧分层 + 新数值口径） ----------------
+## 新体系职业 id 集（data/class_grades.json 字母档定义，gen_classes.py 生成 classes.json 前排）；
+## classes.json 中不在本集内的为旧档案（读档/老关卡兼容保留，新关卡不应再选）。
+## 文件缺失/格式错返回空集——调用方据此降级为不标注（不能误判全部为旧档案）
+static func load_new_system_class_ids() -> Dictionary:
+	var out := {}
+	var g: Variant = load_json("res://data/class_grades.json")
+	if typeof(g) == TYPE_DICTIONARY and typeof(g.get("classes")) == TYPE_ARRAY:
+		for gc: Variant in g["classes"]:
+			if typeof(gc) == TYPE_DICTIONARY and gc.has("id"):
+				out[str(gc["id"])] = true
+	return out
+
+
+## Lv1 属性一览文本（base + growth×0 的通用口径：血/蓝/攻/防/技/移/射）。
+## 键口径：新体系 base 用 tec=技巧（class_grades 体系），旧档案写 technique，两者都认；
+## 旧 base 的 skill 键已随数据重构消失（技能走 default_skills），不再展示
+static func class_stats_text(cdef: Dictionary) -> String:
+	var base: Dictionary = cdef.get("base", {})
+	var parts: Array[String] = []
+	for spec: Array in [["hp", "血", ""], ["mp", "蓝", ""], ["atk", "攻", ""], ["def", "防", ""],
+			["tec", "技", "technique"], ["move", "移", ""], ["range", "射", ""]]:
+		var v: Variant = base.get(spec[0], null)
+		if v == null and not spec[2].is_empty():
+			v = base.get(spec[2], null)
+		if v != null:
+			var num := float(v)
+			# JSON 读入的数字一律 float（Godot 已知坑）：整数值去小数点显示
+			parts.append("%s%s" % [spec[1], str(int(num)) if num == floor(num) else str(num)])
+	return "Lv1：" + " ".join(parts)

@@ -152,12 +152,29 @@
     { id: "power_strike", name: "重击", type: "active", mp_cost: 1, desc: "近战单体atk+5-防御，照常结算反击，冷却仅1回合" },
     { id: "shadow_burst", name: "暗影爆发", type: "active", mp_cost: 4, desc: "射程2十字范围暗影伤害，只伤玩家（Stage 2.4 敌方萨满 AOE，与 data/skills.json 手工同步）" },
     { id: "toughness", name: "坚韧", type: "passive", mp_cost: 0, desc: "被动：防御+2，常驻生效" },
-    { id: "meditation", name: "冥想", type: "passive", mp_cost: 0, desc: "被动：每回合MP回复+2" }
+    { id: "meditation", name: "冥想", type: "passive", mp_cost: 0, desc: "被动：每回合MP回复+2" },
+    { id: "curse_blade", name: "咒刃", type: "active", mp_cost: 2, desc: "近战单体：战前施加破甲（目标防御 -2，覆盖本次交战）→ atk+2 伤害并照常反击 → 战后遗留虚弱（目标攻击 -3，持续 2 回合，重复施加刷新）" }
   ];
   // <<< CATALOG:skills
   // 职业目录：由 tools/sync_catalogs.py 从 data/classes.json 单向生成（锚点区内勿手改）
   // >>> CATALOG:classes (generated from data/classes.json — do not edit)
   var CLASS_CATALOG = [
+    { id: "light_infantry", name: "轻步兵" },
+    { id: "heavy_guard", name: "重盾兵" },
+    { id: "sword_warden", name: "剑卫" },
+    { id: "pugilist", name: "武术家" },
+    { id: "lancer", name: "枪兵" },
+    { id: "bow_soldier", name: "弓兵" },
+    { id: "long_bowman", name: "长弓兵" },
+    { id: "bow_rider", name: "弓骑兵" },
+    { id: "catapult", name: "投石机" },
+    { id: "counselor", name: "谋士" },
+    { id: "tactician", name: "策士" },
+    { id: "curser", name: "咒师" },
+    { id: "physician", name: "医师" },
+    { id: "light_cavalry", name: "轻骑兵" },
+    { id: "raider_cavalry", name: "掠袭骑兵" },
+    { id: "heavy_cavalry", name: "重骑兵" },
     { id: "sword", name: "剑士" },
     { id: "hero", name: "主角" },
     { id: "archer", name: "弓手" },
