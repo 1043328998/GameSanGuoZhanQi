@@ -28,6 +28,7 @@ var attackable: Dictionary = {}  # 可攻击目标 Vector2i -> Unit（技能目�
 
 # 技能系统（data/skills.json 驱动，Stage 2.1）
 var skill_defs: Dictionary = {}    # 技能 id -> 定义字典
+var buff_defs: Dictionary = {}     # buff 目录（data/buffs.json，阶段 B）：id -> 定义字典
 # 职业系统（data/classes.json，Stage 2.2）：id -> 职业定义（base/growth/default_skills）
 var class_defs: Dictionary = {}
 # AI 性格目录（data/ai_profiles.json，阶段 6）：性格 id -> 权重字典；按关卡 "ai_profile" 字段选
@@ -37,6 +38,7 @@ var targeting_mode := "attack"     # attack / skill_dmg / skill_heal / skill_aoe
 var targeting_range := 1           # 当前 TARGETING 指令的射程（无效目标反馈的范围判定用）
 var active_skill: Dictionary = {}  # 当前选定待释放的技能定义
 var aoe_landing: Dictionary = {}   # aoe 合法落点 Vector2i -> true
+var executor: SkillExecutor        # 技能效果执行器（阶段 A 接线）：效果注册表 + 结算编排，effects 表驱动
 # 当前 TARGETING 的射程橙区（damage/heal/aoe_unit/attack 模式）；悬停重绘高亮时补回，
 # 保证"橙=施法者边缘射程（纯展示）、红=可点合法目标"两层语义在悬停前后都不丢
 var _targeting_range_cells: Array[Vector2i] = []
@@ -108,6 +110,7 @@ func _ready() -> void:
 	# 数据目录加载（2026-10-29 迁入 CatalogDB）：技能/职业/AI 性格
 	catalog = CatalogDB.new()
 	skill_defs = catalog.load_skills()
+	buff_defs = catalog.load_buffs()
 	class_defs = catalog.load_classes()
 	ai_profiles = catalog.load_ai_profiles()
 	gm_panel.build()  # 职业/战役目录加载完后装配（职业下拉需要 class_defs）
@@ -196,6 +199,26 @@ func _build_world(data: Dictionary) -> void:
 	resolver.dead_cleanup.connect(_remove_dead)
 	resolver.attack_finished.connect(_finish_action)
 	add_child(resolver)
+	# 技能效果执行器（阶段 A 接线）：效果注册表（技能功能枚举）与结算编排，表驱动；
+	# dead_cleanup/hp_changed 与 resolver 同出口（_remove_dead / hud.refresh_panel_if_showing）
+	executor = SkillExecutor.new()
+	executor.board = board
+	executor.units = units
+	executor.targeting = targeting
+	executor.resolver = resolver
+	executor.vfx = vfx
+	executor.dead_cleanup.connect(_remove_dead)
+	executor.hp_changed.connect(hud.refresh_panel_if_showing)
+	executor.buff_defs = buff_defs
+	add_child(executor)
+	# 技能表 schema 校验：配错表（未知 func/target、缺参数）启动即 push_error，不静默带入运行时
+	for sk: Variant in skill_defs.values():
+		for err: Variant in executor.validate_skill(sk):
+			push_error("技能表校验: " + str(err))
+	# buff 表校验：duration/stack/modifiers 非法启动即报错
+	for bf: Variant in buff_defs.values():
+		for err: Variant in executor.validate_buff(bf):
+			push_error("buff 表校验: " + str(err))
 	# 敌人回合 AI（Step 2.5 从本文件迁出）：评分制决策族；units/game_over 经 main 引用动态读，
 	# 施法/普攻回 main._cast_skill/_do_attack；集火目标 focus_target 由 AI 模块自有
 	ai = AIController.new()
@@ -203,6 +226,7 @@ func _build_world(data: Dictionary) -> void:
 	ai.board = board
 	ai.targeting = targeting
 	ai.resolver = resolver
+	ai.executor = executor
 	ai.skill_defs = skill_defs
 	# AI 性格注入（阶段 6）：关卡 JSON 可选 "ai_profile" 字段选性格，缺省/未命中回退 standard；
 	# 读档时 battle 段自带此字段（saver 存档写入），保证 aggressive 关卡存读档后性格不变
@@ -215,6 +239,7 @@ func _build_world(data: Dictionary) -> void:
 	# 预估面板公式/命中集注入（Step 2.6 后半迁出）：build 在 _setup_ui 早于此，故引用后补
 	forecast.targeting = targeting
 	forecast.resolver = resolver
+	forecast.executor = executor
 	for udata: Variant in data.get("units", []):
 		_spawn_unit(udata, data.get("_from_save", false))
 
@@ -223,7 +248,7 @@ func _build_world(data: Dictionary) -> void:
 ## 出生校验/职业公式/读档直建/被动叠加本体在 system/unit_factory.gd（2026-10-29 迁出，行为不变）；
 ## main 只负责挂场景与入列。返回生成的 Unit；出生点非法返回 null（调用方决定跳过或提示）
 func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
-	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, from_save)
+	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, from_save)
 	if u == null:
 		return null
 	add_child(u)
@@ -575,7 +600,7 @@ func _on_skill_menu_back() -> void:
 	hud.show_command_menu()
 
 
-## 技能子菜单：点某个技能 -> 按 kind 进入对应目标选择
+## 技能子菜单：点某个技能 -> 按 target 字段进入对应目标选择（数据驱动分发）
 func _on_skill_picked(def: Dictionary) -> void:
 	if state != State.COMMAND or selected == null:
 		return
@@ -583,50 +608,52 @@ func _on_skill_picked(def: Dictionary) -> void:
 
 
 ## 进入技能目标选择（两段式）：先铺射程范围底色，合法目标格再叠目标色，全部进入 TARGETING
-## damage：范围底色 + 射程内敌人叠红；heal：范围底色 + 未满血友方（含自己）叠绿
-## aoe：维持现状——合法落点即范围（绿高亮），悬停落点十字红预览，不另铺范围底色（视觉更干净）
+## 按 def.target 数据驱动分发（旧 kind 硬编码分支已移除，阶段 A 接线）：
+## unit_enemy：范围底色 + 射程内敌人叠红；unit_ally：范围底色 + 未满血友方（含自己）叠绿
+## aoe（self/unit_enemy_cell/cell_ground）：维持现状——合法落点即范围（绿高亮），悬停落点十字红预览，不另铺范围底色
 func _start_skill_targeting(def: Dictionary) -> void:
 	if selected == null or not is_instance_valid(selected):
 		return
 	active_skill = def
 	targeting_mode = "attack"
-	var kind: String = def.get("kind", "")
+	var target_kind: String = str(def.get("target", ""))
 	var rng: int = int(def.get("range", 1))
 	targeting_range = rng
 	board.clear_highlights()
-	if kind == "damage":
-		targeting_mode = "skill_dmg"
-		attackable = targeting.skill_targets_in_range(selected, TEAM_ENEMY, rng)
-		_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected])
-		board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
-		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
-	elif kind == "heal":
-		targeting_mode = "skill_heal"
-		attackable = targeting.heal_targets_in_range(selected, rng)
-		board.highlight_cells(targeting.range_cells_for_targets(rng, [selected]), GridBoard.HL_RANGE_HEAL)
-		board.highlight_cells(attackable.keys(), GridBoard.HL_HEAL)
-	elif kind == "aoe":
-		var center_mode := str(def.get("center", "cell"))
-		if center_mode == "self":
-			# 自身中心：无需选格，进 TARGETING 即铺"footprint 各格十字并集"面积预览 + 命中预估；左键任意处确认
+	match target_kind:
+		"unit_enemy":
+			targeting_mode = "skill_dmg"
+			attackable = targeting.skill_targets_in_range(selected, TEAM_ENEMY, rng)
+			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected])
+			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
+			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
+		"unit_ally":
+			targeting_mode = "skill_heal"
+			attackable = targeting.heal_targets_in_range(selected, rng)
+			board.highlight_cells(targeting.range_cells_for_targets(rng, [selected]), GridBoard.HL_RANGE_HEAL)
+			board.highlight_cells(attackable.keys(), GridBoard.HL_HEAL)
+		"self":
+			# 自身中心：无需选格，进 TARGETING 即铺"footprint 各格面积并集"面积预览 + 命中预估；左键任意处确认
 			targeting_mode = "skill_aoe_self"
 			var own := board.world_to_grid(selected.position)
 			board.highlight_cells(targeting.aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
 			forecast.update_aoe_forecast(own, selected, active_skill)
 			forecast.show()
-		elif center_mode == "unit":
+		"unit_enemy_cell":
 			# 单位中心（逐格射程判定）：敌方单位每个 footprint 格单独判"施法者边缘距离→该格 ≤ 射程"，
-			# 只有射程内的格子可点（大单位可能只有边缘格可点）；十字中心 = 实际点击的那格，不再是目标锚点
+			# 只有射程内的格子可点（大单位可能只有边缘格可点）；面积中心 = 实际点击的那格，不再是目标锚点
 			targeting_mode = "skill_aoe_unit"
 			attackable = targeting.aoe_unit_targets_in_range(selected, rng)
 			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected])
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
-		else:
-			# 落点中心：维持现有流程——合法落点即范围（绿高亮），悬停落点十字红预览
+		"cell_ground", "cell_empty":
+			# 落点中心：合法落点即范围（绿高亮），悬停落点面积红预览；cell_empty 为阶段 C 召唤预留，同走合法落点集
 			targeting_mode = "skill_aoe"
 			aoe_landing = targeting.aoe_landing_cells(board.world_to_grid(selected.position), rng, selected.size)
 			board.highlight_cells(aoe_landing.keys(), GridBoard.HL_HEAL)
+		_:
+			push_error("未知技能 target: " + target_kind + "（技能 " + str(def.get("id", "?")) + "）")
 	# 任意 TARGETING 统一铺"射程外敌人占格"暗红棕弱高亮（含 self 模式；与可点集天然互斥，见 _weak_target_cells）
 	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing)
 	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
@@ -634,18 +661,18 @@ func _start_skill_targeting(def: Dictionary) -> void:
 	_set_state(State.TARGETING)
 
 
-## 技能结算：按 kind 分三种演出节奏，全程 busy=true 冻结输入（无重入，fire-and-forget 调用即可）
-## damage：与 _do_attack 同节奏（正手 → 0.5s → 反击判定 → 0.4s），反击规则完全不变——
-##   远程技能打近战敌人时敌人够不着 = 无反击，这正是射程策略的价值
-## heal：绿字飘字 + 0.5s；aoe：十字内每个敌人依次掉血飘字（0.25s 间隔）再停 0.3s，两者均不触发反击
+## 技能结算（阶段 A 接线后 = 薄编排）：资源与状态边界在此，效果执行全部委托 executor：
+## AOE 射程防御校验 → 扣 MP → busy 冻结 → 面向目标 → executor.execute() 按 effects 顺序逐条结算
+## → 计冷却 → _finish_action 收尾。演出节奏与反击规则由 executor 效果函数保持（与接线前逐条一致）：
+## damage 与普攻同节奏（正手 → 0.5s → 反击判定 → 0.4s），远程打近战敌人够不着 = 无反击；
+## heal 绿字 + 0.5s；aoe 逐个敌人 0.25s 间隔再停 0.3s——两者均不触发反击，满血目标照扣 MP/冷却（点选即承诺）
 func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
-	var kind: String = def.get("kind", "")
 	var sid: String = str(def.get("id", ""))
 	# aoe 射程防御校验：self 中心恒成立；cell 落点与 unit 点击格按"格到施法者 footprint 最近边缘距离"
 	# 校验（与逐格可点判定同口径）；AI 的 unit 模式传目标单位，按 footprint 边缘距离（Rules.unit_distance，
 	# 与 AI 走位判定同口径）。若因敌方寻路失败等边界落在射程外，直接放弃施法——不扣 MP、不进冷却、不卡 busy
-	if kind == "aoe":
-		if str(def.get("center", "cell")) == "unit" and target is Unit:
+	if targeting.is_area_skill(def):
+		if targeting.center_mode_of(def) == "unit" and target is Unit:
 			var tu: Unit = target
 			if Rules.unit_distance(caster, tu) > int(def.get("range", 1)):
 				return
@@ -658,48 +685,13 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	if not caster.spend_mp(cost):
 		return
 	busy = true
-	# 施法时面向目标：单体 = 目标单位格；aoe = 中心格（self 中心与自身同格，face_toward 零差值不转向）
-	if kind == "aoe":
+	# 施法时面向目标：aoe = 中心格（self 中心与自身同格，face_toward 零差值不转向）；其余 = 目标单位格
+	if targeting.is_area_skill(def):
 		caster.face_toward(targeting.aoe_center_cell(caster, def, target))
 	else:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
-	if kind == "damage":
-		var dmg_target: Unit = target
-		var dmg := resolver.calc_skill_damage(caster, dmg_target, def)
-		# 正手独立掷命中/暴击；未命中无伤害且不触发反击（行动与 MP/冷却照常完毕）
-		var hit := resolver.strike(caster, dmg_target, dmg, false)
-		await get_tree().create_timer(0.5).timeout
-		# 反击判定与普攻共用 _calc_counter，规则不变
-		if hit and is_instance_valid(dmg_target) and is_instance_valid(caster):
-			var cdmg := resolver.calc_counter(dmg_target, caster)
-			if cdmg >= 0:
-				resolver.strike(dmg_target, caster, cdmg, true)
-				await get_tree().create_timer(0.4).timeout
-		_remove_dead([dmg_target, caster])
-	elif kind == "heal":
-		var heal_target: Unit = target
-		var power: int = int(def.get("power", 0))
-		var before_hp: int = heal_target.hp
-		heal_target.heal(power)
-		# 飘字显示实际恢复量（满血目标为 +0，与预估面板一致）
-		vfx.spawn_heal_text(heal_target.position, heal_target.hp - before_hp)
-		hud.refresh_panel_if_showing(heal_target)
-		await get_tree().create_timer(0.5).timeout
-		# 注意：满血目标恢复 0，MP 与冷却照扣——这是允许的行为（点选即承诺施法）
-	elif kind == "aoe":
-		# 中心格按技能 center 字段解析（射程校验/面向用）；命中面积统一走 _aoe_area_cells 并集口径
-		var center := targeting.aoe_center_cell(caster, def, target)
-		# 命中方 = 施法者的敌方（玩家施法打敌人，敌人施法打玩家）；aoe 不伤友军
-		var foe_team := TEAM_ENEMY if caster.team == TEAM_PLAYER else TEAM_PLAYER
-		var victims := targeting.aoe_victims(caster, def, center, foe_team)
-		# 每个敌人独立掷命中/暴击，未命中的个体不掉血
-		for u: Unit in victims:
-			var dmg := resolver.calc_skill_damage(caster, u, def)
-			resolver.strike(caster, u, dmg, false)
-			await get_tree().create_timer(0.25).timeout
-		await get_tree().create_timer(0.3).timeout
-		# 阵亡统一移除（aoe 不触发反击）
-		_remove_dead(targeting.aoe_victims(caster, def, center, foe_team))
+	# 效果结算：effects 列表顺序即时点（首条 = 释放前，末条 = 释放后）；致死清理与面板刷新走 executor 信号
+	await executor.execute(caster, def, target)
 	# 冷却从释放当回合开始计
 	if is_instance_valid(caster):
 		caster.cooldowns[sid] = int(def.get("cooldown", 1))
@@ -846,11 +838,12 @@ func _run_enemy_turn() -> void:
 	hud.end_turn_button.disabled = true
 	hud.save_button.disabled = true   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
 	hud.load_button.disabled = true   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
-	# 敌方回合开始：冷却推进 1 回合（最低 0）+ 按玩家同款公式回蓝（含被动加成）——与玩家回合完全对称
+	# 敌方回合开始：冷却推进 1 回合（最低 0）+ buff 衰减（与冷却同边界）+ 按玩家同款公式回蓝（含被动加成）——与玩家回合完全对称
 	for e in units:
 		if is_instance_valid(e) and e.team == TEAM_ENEMY:
 			for sid: Variant in e.cooldowns:
 				e.cooldowns[sid] = maxi(0, int(e.cooldowns[sid]) - 1)
+			e.tick_buffs()
 			if e.max_mp > 0:
 				e.restore_mp(ai.mp_regen_amount(e))
 	await ai.run_enemy_turn()
@@ -867,9 +860,10 @@ func _run_enemy_turn() -> void:
 		if is_instance_valid(u) and u.team == TEAM_PLAYER:
 			u.moved = false
 			u.refresh_tint()
-			# 玩家回合开始：所有技能冷却推进 1 回合（最低为 0）
+			# 玩家回合开始：所有技能冷却推进 1 回合（最低为 0）+ buff 衰减（与冷却同一边界定义）
 			for sid: Variant in u.cooldowns:
 				u.cooldowns[sid] = maxi(0, int(u.cooldowns[sid]) - 1)
+			u.tick_buffs()
 			# 法力回复：回合切换处统一回蓝（非单位行动时），封顶 max_mp；max_mp=0 的单位无蓝条跳过
 			if u.max_mp > 0:
 				u.restore_mp(ai.mp_regen_amount(u))

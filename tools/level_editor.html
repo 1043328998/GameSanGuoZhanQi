@@ -94,8 +94,7 @@
       <div class="prop-row"><label>攻击力</label><input id="p-atk" type="number" min="0"></div>
       <div class="prop-row"><label>防御力</label><input id="p-def" type="number" min="0"></div>
       <div class="prop-row"><label>攻击距离</label><input id="p-range" type="number" min="1"></div>
-      <div class="prop-row"><label>技</label><input id="p-skill" type="number" min="0"></div>
-      <div class="prop-row"><label>速</label><input id="p-speed" type="number" min="0"></div>
+      <div class="prop-row"><label>技巧</label><input id="p-technique" type="number" min="0"></div>
       <div class="prop-row"><label>职业</label><select id="p-class"></select></div>
       <div class="prop-row" id="p-level-row" style="display:none"><label>等级</label><input id="p-level" type="number" min="1" value="1"></div>
       <div class="prop-row"><label>体型</label>
@@ -148,12 +147,11 @@
   var SKILL_CATALOG = [
     { id: "fireball", name: "火球术", type: "active", mp_cost: 3, desc: "射程2单体法术，atk+7-防御，森林减伤，敌人够不着则无反击" },
     { id: "heal", name: "治疗术", type: "active", mp_cost: 2, desc: "射程2治疗友方5点HP，不超过上限，不触发反击" },
-    { id: "whirlwind", name: "旋风斩", type: "active", mp_cost: 4, center: "self", desc: "以自身为中心十字5格敌人各受atk+4-防御伤害，不反击不伤友军" },
-    { id: "thunder_strike", name: "雷击", type: "active", mp_cost: 4, center: "unit", desc: "轰击2格内一名敌人及其十字邻格（Stage 2.5 新增，法师第二技能，与 data/skills.json 手工同步）" },
+    { id: "whirlwind", name: "旋风斩", type: "active", mp_cost: 4, desc: "以自身为中心十字5格敌人各受atk+4-防御伤害，不反击不伤友军" },
+    { id: "thunder_strike", name: "雷击", type: "active", mp_cost: 4, desc: "轰击2格内一名敌人及其十字邻格（Stage 2.5 新增，法师第二技能，与 data/skills.json 手工同步）" },
     { id: "power_strike", name: "重击", type: "active", mp_cost: 1, desc: "近战单体atk+5-防御，照常结算反击，冷却仅1回合" },
-    { id: "shadow_burst", name: "暗影爆发", type: "active", mp_cost: 4, center: "cell", desc: "射程2十字范围暗影伤害，只伤玩家（Stage 2.4 敌方萨满 AOE，与 data/skills.json 手工同步）" },
+    { id: "shadow_burst", name: "暗影爆发", type: "active", mp_cost: 4, desc: "射程2十字范围暗影伤害，只伤玩家（Stage 2.4 敌方萨满 AOE，与 data/skills.json 手工同步）" },
     { id: "toughness", name: "坚韧", type: "passive", mp_cost: 0, desc: "被动：防御+2，常驻生效" },
-    { id: "swift", name: "疾风", type: "passive", mp_cost: 0, desc: "被动：速度+2，常驻生效（更难被命中）" },
     { id: "meditation", name: "冥想", type: "passive", mp_cost: 0, desc: "被动：每回合MP回复+2" }
   ];
   // <<< CATALOG:skills
@@ -318,7 +316,7 @@
       x: x, y: y,
       size: size,               // 体型 1/2/3（Stage 2.6，导出为 "size" 字段）
       hp: d.hp, move: d.move, atk: d.atk, def: d.def, range: d.range,
-      skill: 5, speed: 5,       // 技/速，与 Godot unit.gd 默认值一致
+      technique: 5,   // 技巧，与 Godot unit.gd 默认值一致
       skills: [],               // 已装备技能 id 列表，默认空（对应 data/skills.json）
       mp: null,                 // 法力上限，null = 不配（无蓝条）
       klass: "",                // 职业 id，空 = 无职业（手动数值）
@@ -385,8 +383,7 @@
     atk: document.getElementById("p-atk"),
     def: document.getElementById("p-def"),
     range: document.getElementById("p-range"),
-    skill: document.getElementById("p-skill"),
-    speed: document.getElementById("p-speed"),
+    technique: document.getElementById("p-technique"),
     klass: document.getElementById("p-class"),
     level: document.getElementById("p-level"),
     size: document.getElementById("p-size")
@@ -461,8 +458,7 @@
       fields.atk.value = u.atk;
       fields.def.value = u.def;
       fields.range.value = u.range;
-      fields.skill.value = u.skill;
-      fields.speed.value = u.speed;
+      fields.technique.value = u.technique;
       fields.klass.value = u.klass || "";
       fields.level.value = u.level || 1;
       fields.size.value = String(u.size || 1);   // 体型回显（Stage 2.6）
@@ -487,8 +483,7 @@
   bindProp("atk", "atk", true);
   bindProp("def", "def", true);
   bindProp("range", "range", true);
-  bindProp("skill", "skill", true);
-  bindProp("speed", "speed", true);
+  bindProp("technique", "technique", true);
   // 职业下拉：切换时显示/隐藏等级行并写回 u.klass
   fields.klass.addEventListener("change", function () {
     var u = getSelectedUnit();
@@ -589,7 +584,7 @@
           team: u.team, name: u.name, x: u.x, y: u.y,
           size: u.size || 1,   // 体型（Stage 2.6，缺省 1）
           hp: u.hp, move: u.move, atk: u.atk, def: u.def, range: u.range,
-          skill: u.skill | 0, speed: u.speed | 0,   // 技/速
+          technique: u.technique | 0,   // 技巧
           skills: (u.skills || []).slice()   // 已装备技能 id 列表
         };
         if (u.mp !== null && u.mp !== undefined) out.mp = u.mp;  // 仅配置了 MP 才导出
@@ -656,8 +651,7 @@
             x: u.x, y: u.y,
             size: usz,
             hp: u.hp | 0, move: u.move | 0, atk: u.atk | 0, def: u.def | 0, range: u.range | 0,
-            skill: (typeof u.skill === "number" ? u.skill : 5) | 0,
-            speed: (typeof u.speed === "number" ? u.speed : 5) | 0,
+            technique: (typeof u.technique === "number" ? u.technique : (typeof u.skill === "number" ? u.skill : 5)) | 0,  // 旧键 "skill" 兼容
             // 职业：仅保留 CLASS_CATALOG 内的合法 id，否则视为无职业（手动数值）
             klass: CLASS_CATALOG.some(function (c) { return c.id === u["class"]; }) ? u["class"] : "",
             level: (typeof u.level === "number" && u.level >= 1) ? (u.level | 0) : 1,

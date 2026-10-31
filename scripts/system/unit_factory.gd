@@ -6,7 +6,8 @@ extends RefCounted
 ## （关卡构建与 GM 临时加角色共用本函数，出生点非法返回 null，调用方决定跳过或提示）。
 
 ## 生成单个单位；出生点非法返回 null（内部 push_warning 并附原始 udata）
-static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, from_save: bool) -> Unit:
+## buff_defs：读档分支重建单位身上的 buff 实例用（阶段 B）；正常开局传空字典即可
+static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, buff_defs: Dictionary, from_save: bool) -> Unit:
 	var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 	# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
 	var usz := clampi(int(udata.get("size", 1)), 1, 3)
@@ -30,8 +31,7 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.def = int(udata.get("def", u.def))
 		u.move = int(udata.get("move", u.move))
 		u.range = int(udata.get("range", u.range))
-		u.skill = int(udata.get("skill", u.skill))
-		u.speed = int(udata.get("speed", u.speed))
+		u.technique = int(udata.get("technique", u.technique))
 		u.level = int(udata.get("level", 1))
 		u.cls_name = str(udata.get("class", ""))
 		u.sprite_id = str(udata["sprite_id"])  # 贴图基名一并存档还原（读档后朝向贴图不丢；v1 旧档缺省在迁移钩子补 ""，见 save_system.gd）
@@ -44,6 +44,14 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			u.skills.append(str(sid))
 		for sid: Variant in udata.get("cooldowns", {}):
 			u.cooldowns[str(sid)] = int(udata["cooldowns"][sid])
+		# buff 还原（阶段 B）：按存档 id 经 buff_defs 重建实例，remaining 取存档值；
+		# 未知 buff id（目录已删）跳过——与技能缺失同策略，不阻断读档
+		for bd: Variant in udata.get("buffs", []):
+			if typeof(bd) != TYPE_DICTIONARY or not buff_defs.has(str(bd.get("buff", ""))):
+				continue
+			var b := BattleBuff.create(buff_defs[str(bd.get("buff", ""))], str(bd.get("source", "")))
+			b.remaining = int(bd.get("remaining", b.remaining))
+			u.buffs.append(b)
 		u.refresh_tint()  # 应用 moved 染色（setup 不处理行动标记）
 	elif udata.has("class"):
 		var cid := str(udata["class"])

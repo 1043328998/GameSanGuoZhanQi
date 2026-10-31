@@ -28,8 +28,7 @@ var atk := 5             # 攻击力
 var def := 0             # 防御力
 var range := 1           # 攻击距离（到目标 footprint 最近边缘的曼哈顿间隙，单位：格）
 var moved := false       # 本回合是否已移动过
-var skill := 5           # 技（影响命中率与暴击率）
-var speed := 5           # 速（影响被命中率）
+var technique := 5       # 技巧（影响暴击率——与目标技巧的差值决定暴击率；高技巧 = 高暴击低被暴击）
 var cls_name := ""       # 职业名（class 制单位在属性面板显示，空 = 无职业/手动数值）
 var level := 1           # 等级（class 制成长公式用）
 # 体型（Stage 2.6 多体型系统）：1=1×1、2=2×2、3=3×3，锚点 = 占用矩形的左上角格。
@@ -40,6 +39,7 @@ var cooldowns: Dictionary = {}  # 技能 id -> 剩余冷却回合数（0 表示�
 var mp := 0              # 当前法力值
 var max_mp := 0          # 法力上限（0 = 无蓝条，不创建 MP 显示）
 var mp_regen_bonus := 0  # 被动 mp_regen 累加值（main.gd 回蓝公式用）
+var buffs: Array = []    # 进行中的 BattleBuff 实例（阶段 B）：属性修正经 eff_* 读取，不改基础值
 
 var cell_size := 64
 
@@ -71,8 +71,7 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 	atk = int(data.get("atk", 5))
 	def = int(data.get("def", 0))
 	range = int(data.get("range", 1))
-	skill = int(data.get("skill", 5))
-	speed = int(data.get("speed", 5))
+	technique = int(data.get("technique", data.get("skill", 5)))  # 旧键名 "skill"（重命名前的手写关卡 JSON）兼容
 	# 技能与冷却：冷却统一初始化为 0（可使用）
 	skills = []
 	for skill_id: Variant in data.get("skills", []):
@@ -385,7 +384,7 @@ func restore_mp(amount: int) -> void:
 
 
 ## 被动技能生效（Stage 2.2 被动体系）：
-## stat_boost -> 直接加到对应属性（atk/def/skill/speed）；mp_regen -> 累加到 mp_regen_bonus
+## stat_boost -> 直接加到对应属性（atk/def/technique）；mp_regen -> 累加到 mp_regen_bonus
 ## 调用时机：main.gd _build_world 中"职业公式/显式数值 → setup()"之后统一调用，
 ## 即顺序为 先基础值（职业/显式覆盖） → 后被动加成，被动永远叠加在最终基础值之上
 func _apply_passives(defs: Dictionary) -> void:
@@ -404,11 +403,88 @@ func _apply_passives(defs: Dictionary) -> void:
 					match str(eff.get("stat", "")):
 						"atk": atk += int(eff.get("value", 0))
 						"def": def += int(eff.get("value", 0))
-						"skill": skill += int(eff.get("value", 0))
-						"speed": speed += int(eff.get("value", 0))
+						"technique": technique += int(eff.get("value", 0))
+						# "speed" 已随闪避属性移除（命中恒 100%，combat_resolver.hit_rate 注释）；speed 系被动需另做效果
 				"mp_regen":
 					mp_regen_bonus += int(eff.get("value", 0))
 				# 预留：未来新效果 kind 在这里扩展
+
+
+## ---- 阶段 B：buff 体系（属性修正层） ----
+## 红线：战斗公式 / AI 评估 / 面板展示一律经 eff_* 读属性，禁止裸读基础值
+## （buff 从不改写基础值，到期无需回减——eff_* 按需计算，天然免疫撤销算错账）
+
+## 施加 buff（def = buffs.json 条目，source = 施加者单位名）：按 stack 规则处理
+## replace = 同 id 覆盖（旧实例移除）；refresh = 保留首次实例、剩余回合重置；stack = 并存（达 max_stack 上限忽略）
+func add_buff(def: Dictionary, source: String) -> void:
+	var bid := str(def.get("id", ""))
+	match str(def.get("stack", "replace")):
+		"refresh":
+			for b: BattleBuff in buffs:
+				if b.id == bid:
+					b.remaining = int(def.get("duration", 1))  # 重置剩余回合；来源保持首次施加者
+					return
+			buffs.append(BattleBuff.create(def, source))
+		"stack":
+			var same := 0
+			for b: BattleBuff in buffs:
+				if b.id == bid:
+					same += 1
+			if same >= int(def.get("max_stack", 3)):
+				return  # 达叠加上限：忽略本次施加
+			buffs.append(BattleBuff.create(def, source))
+		_:  # replace
+			remove_buff(bid)
+			buffs.append(BattleBuff.create(def, source))
+
+
+## 移除指定 id 的全部 buff；返回是否移除了实例
+func remove_buff(bid: String) -> bool:
+	var n := buffs.size()
+	for i: int in range(buffs.size() - 1, -1, -1):
+		if buffs[i].id == bid:
+			buffs.remove_at(i)
+	return buffs.size() != n
+
+
+## 回合边界统一衰减（main 回合循环调用，与冷却 -1 同一处、同一边界定义）：
+## 剩余回合 -1，归零移除；返回是否有 buff 到期（调用方按需刷新展示）
+func tick_buffs() -> bool:
+	var expired := false
+	for i: int in range(buffs.size() - 1, -1, -1):
+		var b: BattleBuff = buffs[i]
+		b.remaining -= 1
+		if b.remaining <= 0:
+			buffs.remove_at(i)
+			expired = true
+	return expired
+
+
+## 属性修正统一出口：基础值 + buff 的 add 修正（先加） × mul 修正（后乘）
+func eff_atk() -> int:
+	return _eff_stat(atk, "atk")
+
+
+func eff_def() -> int:
+	return _eff_stat(def, "def")
+
+
+func eff_technique() -> int:
+	return _eff_stat(technique, "technique")
+
+
+func _eff_stat(base: int, stat: String) -> int:
+	var add := 0
+	var mul := 1.0
+	for b: BattleBuff in buffs:
+		for m: Variant in b.def.get("modifiers", []):
+			if typeof(m) != TYPE_DICTIONARY or str(m.get("stat", "")) != stat:
+				continue
+			if str(m.get("op", "add")) == "mul":
+				mul *= float(m.get("value", 1.0))
+			else:
+				add += int(m.get("value", 0))
+	return int(round((base + add) * mul))
 
 
 ## 刷新脚下 MP 蓝条填充段宽度（按内宽 = 条宽-2 的比例，填充不盖边框）

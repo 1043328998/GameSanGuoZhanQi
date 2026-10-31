@@ -7,7 +7,56 @@ extends Node
 ## 禁止另算口径（问题台账 #18–#21 的教训）。
 
 var board: GridBoard
-var units: Array[Unit]   # 由 main 注入（同一引用动态读，不经快照）
+var units: Array
+
+## 面积形状注册表（范围枚举表）：area id -> Callable(center: Vector2i) -> Array[Vector2i]，_init 装配。
+## 新形状（圆形/直线/扇形…）= 新增一个面积函数 + 在此注册一行，JSON 表即可用——全项目面积口径唯一出口
+var _area_registry: Dictionary = {}
+
+
+func _init() -> void:
+	_area_registry = {
+		"cross": Callable(self, "aoe_cross_cells"),  # 落点 + 四邻（界内）
+	}
+
+
+## 技能 AOE 中心模式统一出口：优先读新 schema 的 target 字段（center 语义已并入 target），
+## 兼容期回退旧 center 字段（test_rules 等旧调用与本步骤之前的行为依赖此回退，勿删）
+const TARGET_TO_CENTER := {
+	"self": "self",
+	"unit_enemy_cell": "unit",
+	"cell_ground": "cell",
+	"cell_empty": "cell",
+}
+
+
+## 中心模式统一出口（见 TARGET_TO_CENTER）
+func center_mode_of(def: Dictionary) -> String:
+	if def.has("target"):
+		return TARGET_TO_CENTER.get(str(def.get("target", "")), "cell")
+	return str(def.get("center", "cell"))
+
+
+## 是否为面积技：effects 含 aoe_damage，或兼容期旧 kind="aoe"
+func is_area_skill(def: Dictionary) -> bool:
+	if str(def.get("kind", "")) == "aoe":
+		return true
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "aoe_damage":
+			return true
+	return false
+
+
+## 面积格统一出口：按 def.effects 首个 aoe_damage 的 area 参数查注册表（缺省 cross）。
+## 预览/结算/预估/AI 统一走此函数与 aoe_area_cells，禁止另算面积口径
+func area_cells_of(def: Dictionary, center: Vector2i) -> Array[Vector2i]:
+	var area_id := "cross"
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "aoe_damage" and eff.has("area"):
+			area_id = str(eff.get("area"))
+			break
+	var fn: Callable = _area_registry.get(area_id, Callable(self, "aoe_cross_cells"))
+	return fn.call(center)
 
 
 ## 计算单位从"当前位置 + 可达格"出发能攻击到的敌人：Vector2i -> Unit
@@ -134,18 +183,19 @@ func aoe_cross_cells(center: Vector2i) -> Array[Vector2i]:
 
 
 ## aoe 面积格集合（三种 center 模式统一出口；预览/结算/预估面板/AI 必须同走此函数，禁止另算口径）：
-## self = caster footprint 每格各画十字取并集——等价于"footprint 外围曼哈顿距离 ≤1 的所有格"
+## self = caster footprint 每格各画面积形状取并集——等价于"footprint 外围曼哈顿距离 ≤1 的所有格"
 ##      （大单位右侧/下方的贴身敌人也能覆盖，锚点单十字够不到的问题由此消灭）
-## unit = click_cell 单格十字（逐格判定：点击格即中心，语义不变）
-## cell = 落点格单格十字（语义不变）。返回 Dictionary（Vector2i -> true）当集合用
+## unit = click_cell 单格面积形状（逐格判定：点击格即中心，语义不变）
+## cell = 落点格单格面积形状（语义不变）。面积形状由 area_cells_of 注册表查表（范围枚举表）。
+## 返回 Dictionary（Vector2i -> true）当集合用
 func aoe_area_cells(caster: Unit, def: Dictionary, click_cell: Vector2i) -> Dictionary:
 	var result := {}
-	if str(def.get("center", "cell")) == "self":
+	if center_mode_of(def) == "self":
 		for f: Vector2i in caster.footprint_cells():
-			for c: Vector2i in aoe_cross_cells(f):
+			for c: Vector2i in area_cells_of(def, f):
 				result[c] = true
 	else:
-		for c: Vector2i in aoe_cross_cells(click_cell):
+		for c: Vector2i in area_cells_of(def, click_cell):
 			result[c] = true
 	return result
 
@@ -170,7 +220,7 @@ func aoe_victims(caster: Unit, def: Dictionary, click_cell: Vector2i, team: Stri
 ## unit = 玩家点选时传点击格（Vector2i，点击格即十字中心——逐格判定规则）；
 ##        AI 决策仍传目标单位（Unit），取锚点格（AI 走位与命中评估都按锚点，保持原口径）
 func aoe_center_cell(caster: Unit, def: Dictionary, target: Variant) -> Vector2i:
-	match str(def.get("center", "cell")):
+	match center_mode_of(def):
 		"self":
 			return board.world_to_grid(caster.position)
 		"unit":
@@ -194,13 +244,13 @@ func aoe_center_cell(caster: Unit, def: Dictionary, target: Variant) -> Vector2i
 func weak_target_cells(caster: Unit, skill_def: Dictionary, attackable_set: Dictionary, landing_set: Dictionary) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	var area := {}
-	if not skill_def.is_empty() and str(skill_def.get("kind", "")) == "aoe":
-		var center_mode := str(skill_def.get("center", "cell"))
+	if not skill_def.is_empty() and is_area_skill(skill_def):
+		var center_mode := center_mode_of(skill_def)
 		if center_mode == "self":
 			area = aoe_area_cells(caster, skill_def, board.world_to_grid(caster.position))
 		elif center_mode == "cell":
 			for lc: Vector2i in landing_set:
-				for c: Vector2i in aoe_cross_cells(lc):
+				for c: Vector2i in area_cells_of(skill_def, lc):
 					area[c] = true
 	for u: Unit in units:
 		if not is_instance_valid(u) or u.team == caster.team:

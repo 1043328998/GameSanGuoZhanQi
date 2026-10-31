@@ -1,0 +1,215 @@
+class_name SkillExecutor
+extends Node
+## 技能效果执行器（架构重构 阶段 A 新建）：
+## 主动技 = effects 有序效果列表，本文件是效果函数（技能功能枚举）注册表与唯一实现处。
+## **列表顺序即时点语义**：首条 = 释放前执行，主效果之后 = 释放后执行（如先蓄力 buff 再伤害）。
+## 统一上下文 SkillContext，所有效果函数唯一签名 fx(ctx, params)；伤害/命中/暴击公式与面积口径
+## 全部复用 combat_resolver / targeting——预览、结算、AI 必须同走此文件，禁止另算口径。
+##
+## 阶段 A 已接线（2026-10-29）：main._cast_skill 收敛为薄编排后调用 execute()；
+## 面积/中心口径统一走 targeting.gd（范围枚举表 + center_mode_of 换算），本文件不再自算；
+## skills.json 旧字段（kind/power/center）已删除；test_rules 等旧调用经 targeting 兼容回退不受影响。
+## 阶段 B 已落地（2026-10-29）：apply_buff 经注入的 buff_defs 施加，属性修正层在 unit.eff_*。
+
+signal dead_cleanup(list: Array)  # 效果致死请求统一清理（main 接到 _remove_dead）
+signal hp_changed(u: Unit)        # 治疗等非伤害 HP 变化后刷新面板（main 转 hud）
+
+# 合法 target 取值（目标选择需求，数据驱动替换 6 种硬编码 targeting_mode 分支）
+const VALID_TARGETS := ["unit_enemy", "unit_ally", "cell_ground", "unit_enemy_cell", "self", "cell_empty"]
+
+var board: GridBoard            # 注入，当前未用；位移/召唤类效果（阶段 C）需要
+var units: Array                # 注入，只读
+var targeting: Targeting          # 注入：面积集/命中集唯一口径
+var resolver: CombatResolver    # 注入：伤害/命中/暴击公式唯一口径
+var vfx: BattleVFX              # 注入：治疗飘字等演出
+var buff_defs: Dictionary = {}  # buff id -> 定义（阶段 B，main 加载后注入；apply_buff 效果用）
+
+var _registry: Dictionary = {}  # func id -> Callable，_init 装配
+
+
+## 效果执行统一上下文：所有效果函数只经 ctx 取上下文，禁止散装参数
+class SkillContext:
+	extends RefCounted
+	var caster: Unit            # 施法者
+	var main_target: Variant    # 主目标：Unit（单体/治疗/unit 中心 AOE）或 Vector2i（落点格）
+	var foe_team: String        # 施法者的敌方队伍（aoe 不伤友军的判定基准）
+	var skill_def: Dictionary   # 技能定义（target 换算等用）
+
+
+func _init() -> void:
+	_registry = {
+		"damage": Callable(self, "_fx_damage"),
+		"aoe_damage": Callable(self, "_fx_aoe_damage"),
+		"heal": Callable(self, "_fx_heal"),
+		"apply_buff": Callable(self, "_fx_apply_buff"),
+	}
+
+
+## 表校验：返回错误信息列表（空 = 通过）。加载时与 test_skills_schema 测试脚本共用。
+## 被动技（type=passive）走 unit._apply_passives，不在注册表范围，直接放行。
+func validate_skill(def: Dictionary) -> Array:
+	var errs: Array = []
+	if str(def.get("type", "active")) != "active":
+		return errs
+	var sid := str(def.get("id", "?"))
+	if not VALID_TARGETS.has(str(def.get("target", ""))):
+		errs.append("%s: 未知 target '%s'" % [sid, def.get("target", "")])
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) != TYPE_DICTIONARY:
+			errs.append("%s: effects 含非字典项" % sid)
+			continue
+		var fid := str(eff.get("func", ""))
+		if not _registry.has(fid):
+			errs.append("%s: 未注册效果 func '%s'" % [sid, fid])
+			continue
+		match fid:
+			"damage", "aoe_damage", "heal":
+				if not eff.has("power"):
+					errs.append("%s: %s 缺参数 power" % [sid, fid])
+			"apply_buff":
+				if not eff.has("buff") or not eff.has("to"):
+					errs.append("%s: apply_buff 缺参数 buff/to" % sid)
+	return errs
+
+
+## buff 表校验：返回错误信息列表（空 = 通过）。加载时与 test_buffs 测试脚本共用
+func validate_buff(def: Dictionary) -> Array:
+	var errs: Array = []
+	var bid := str(def.get("id", "?"))
+	if int(def.get("duration", 0)) < 1:
+		errs.append("%s: duration 须 ≥ 1" % bid)
+	if not ["replace", "refresh", "stack"].has(str(def.get("stack", "replace"))):
+		errs.append("%s: 未知 stack '%s'" % [bid, def.get("stack", "")])
+	for m: Variant in def.get("modifiers", []):
+		if typeof(m) != TYPE_DICTIONARY:
+			errs.append("%s: modifiers 含非字典项" % bid)
+			continue
+		if not ["atk", "def", "technique"].has(str(m.get("stat", ""))):
+			errs.append("%s: 未知 modifier stat '%s'" % [bid, m.get("stat", "")])
+		if not ["add", "mul"].has(str(m.get("op", "add"))):
+			errs.append("%s: 未知 modifier op '%s'" % [bid, m.get("op", "")])
+	return errs
+
+
+## 技能结算入口（async，fire-and-forget 由 main 包装 busy 冻结）：
+## 按 effects 列表顺序逐条执行效果——顺序即释放前/后时点语义；未知 func push_error 并跳过，不中断结算链
+func execute(caster: Unit, def: Dictionary, target: Variant) -> void:
+	var ctx := SkillContext.new()
+	ctx.caster = caster
+	ctx.main_target = target
+	ctx.foe_team = "enemy" if caster.team == "player" else "player"
+	ctx.skill_def = def
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) != TYPE_DICTIONARY:
+			continue
+		var fn: Callable = _registry.get(str(eff.get("func", "")), Callable())
+		if not fn.is_valid():
+			push_error("未知技能效果 func: " + str(eff.get("func", "")))
+			continue
+		await fn.call(ctx, eff)
+
+
+## 纯评估（公式层，与结算同一组函数）：AI 击杀评估与预估面板共用，禁止另算口径。
+## 对所有伤害类效果的 power 求和（与旧 calc_skill_damage 单效果语义等价：列表只有一个伤害效果时结果不变）
+func preview_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
+	var total := 0
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) != TYPE_DICTIONARY:
+			continue
+		if ["damage", "aoe_damage"].has(str(eff.get("func", ""))):
+			total += resolver.calc_skill_damage(caster, target, eff)
+	return total
+
+
+## 首个伤害类效果参数（含 power），无则空字典——AI 评估与预估面板公式层共用（禁止另取 power 字段）
+func damage_params_of(def: Dictionary) -> Dictionary:
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) == TYPE_DICTIONARY and ["damage", "aoe_damage"].has(str(eff.get("func", ""))):
+			return eff
+	return {}
+
+
+## 首个治疗效果的恢复量，无则 0——预估面板治疗分支用
+func heal_power_of(def: Dictionary) -> int:
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "heal":
+			return int(eff.get("power", 0))
+	return 0
+
+
+## 技能是否含指定效果（func id）
+func has_effect(def: Dictionary, fid: String) -> bool:
+	for eff: Variant in def.get("effects", []):
+		if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == fid:
+			return true
+	return false
+
+
+## ---- 效果函数（技能功能枚举实现体；每个函数的参数即表 2 的"参数配置"） ----
+
+## damage：单体伤害（现 kind=damage 平移，行为逐条等价）——
+## 命中/暴击独立掷骰 → 伤害 → 停 0.5s → 反击链（counter=false 跳过；目标够不着 = 无反击）→ 停 0.4s
+func _fx_damage(ctx: SkillContext, params: Dictionary) -> void:
+	var t: Unit = ctx.main_target
+	var dmg := resolver.calc_skill_damage(ctx.caster, t, params)
+	var hit := resolver.strike(ctx.caster, t, dmg, false)
+	await get_tree().create_timer(0.5).timeout
+	if bool(params.get("counter", true)) and hit and is_instance_valid(t) and is_instance_valid(ctx.caster):
+		var cdmg := resolver.calc_counter(t, ctx.caster)
+		if cdmg >= 0:
+			resolver.strike(t, ctx.caster, cdmg, true)
+			await get_tree().create_timer(0.4).timeout
+	dead_cleanup.emit([t, ctx.caster])
+
+
+## aoe_damage：范围伤害（现 kind=aoe 平移，行为逐条等价）——
+## 中心格/面积集/命中集走 targeting 统一口径（center_mode_of 换算 + 范围枚举表，footprint 相交即命中、按单位去重）；
+## 逐个敌人独立掷命中/暴击（0.25s 间隔）再停 0.3s；不反击、不伤友军
+func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
+	var center := targeting.aoe_center_cell(ctx.caster, ctx.skill_def, ctx.main_target)
+	var victims := targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team)
+	for u: Unit in victims:
+		var dmg := resolver.calc_skill_damage(ctx.caster, u, params)
+		resolver.strike(ctx.caster, u, dmg, false)
+		await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(0.3).timeout
+	# 阵亡统一移除（aoe 不触发反击；结算后二次取命中集，与旧 _cast_skill 口径一致）
+	dead_cleanup.emit(targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team))
+
+
+## heal：治疗（现 kind=heal 平移，行为逐条等价）——
+## 恢复 power（不超过上限），绿字飘**实际恢复量**（满血目标 +0），0.5s，不触发反击；
+## 满血目标照扣 MP/冷却（点选即承诺）由 main 薄编排负责，不在本函数
+func _fx_heal(ctx: SkillContext, params: Dictionary) -> void:
+	var t: Unit = ctx.main_target
+	var before_hp: int = t.hp
+	t.heal(int(params.get("power", 0)))
+	vfx.spawn_heal_text(t.position, t.hp - before_hp)
+	hp_changed.emit(t)
+	await get_tree().create_timer(0.5).timeout
+
+
+## apply_buff：施加 buff（阶段 B 落地）——对 ctx 指定对象施加，生效即时（eff_* 下次读取即变）：
+## buff = buffs.json 条目 id（缺失 push_error 跳过，不中断结算链）；
+## to = self（施法者）/ target（主目标，须为单位）/ aoe_victims（按本次 AOE 中心解析命中集，全部施加）
+func _fx_apply_buff(ctx: SkillContext, params: Dictionary) -> void:
+	var bid := str(params.get("buff", ""))
+	if not buff_defs.has(bid):
+		push_error("未知 buff: " + bid + "（技能 " + str(ctx.skill_def.get("id", "?")) + "）")
+		return
+	var bdef: Dictionary = buff_defs[bid]
+	var targets: Array = []
+	match str(params.get("to", "target")):
+		"self":
+			targets = [ctx.caster]
+		"target":
+			if ctx.main_target is Unit:
+				targets = [ctx.main_target]
+		"aoe_victims":
+			var center := targeting.aoe_center_cell(ctx.caster, ctx.skill_def, ctx.main_target)
+			targets = targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team)
+		_:
+			push_error("apply_buff 未知 to: " + str(params.get("to", "?")))
+	for u: Unit in targets:
+		if is_instance_valid(u):
+			u.add_buff(bdef, ctx.caster.unit_name)

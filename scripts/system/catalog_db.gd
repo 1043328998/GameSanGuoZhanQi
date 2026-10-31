@@ -6,12 +6,13 @@ extends RefCounted
 ## 技能 push_error、职业/AI 性格缺文件仅 push_warning、战役回退保底列表、关卡失败返回 error 文本。
 
 const SKILLS_PATH := "res://data/skills.json"
+const BUFFS_PATH := "res://data/buffs.json"  # buff 目录（阶段 B）
 const CLASSES_PATH := "res://data/classes.json"
 const AI_PROFILES_PATH := "res://data/ai_profiles.json"  # AI 性格目录（阶段 6）
 const CAMPAIGN_PATH := "res://data/campaign.json"
 
 
-## 读取技能 JSON（数组格式，每项含 id/name/kind/target_team/range/power/cooldown）
+## 读取技能 JSON（数组格式；主动技含 id/name/target/range/cooldown/mp_cost/effects，被动技含 effects）
 ## 解析为 id -> 定义 字典；失败返回空字典（push_error）
 func load_skills() -> Dictionary:
 	var result := {}
@@ -22,6 +23,24 @@ func load_skills() -> Dictionary:
 	var data = JSON.parse_string(f.get_as_text())
 	if data == null or typeof(data) != TYPE_ARRAY:
 		push_error("技能 JSON 解析失败: " + SKILLS_PATH)
+		return result
+	for item: Variant in data:
+		if typeof(item) == TYPE_DICTIONARY and item.has("id"):
+			result[item["id"]] = item
+	return result
+
+
+## 读取 buff JSON（数组格式，每项含 id/name/duration/stack/modifiers）
+## 解析为 id -> 定义 字典；失败返回空字典（push_error，与 load_skills 同策略）
+func load_buffs() -> Dictionary:
+	var result := {}
+	if not FileAccess.file_exists(BUFFS_PATH):
+		push_error("buff 文件不存在: " + BUFFS_PATH)
+		return result
+	var f := FileAccess.open(BUFFS_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_ARRAY:
+		push_error("buff JSON 解析失败: " + BUFFS_PATH)
 		return result
 	for item: Variant in data:
 		if typeof(item) == TYPE_DICTIONARY and item.has("id"):

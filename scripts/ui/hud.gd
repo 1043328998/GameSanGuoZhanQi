@@ -28,8 +28,8 @@ var info_hp_fill: ColorRect       # HP 迷你条填充（绿）
 var info_hp_text: Label           # HP 数字（贴条右端）
 var info_mp_fill: ColorRect       # MP 迷你条填充（蓝）
 var info_mp_text: Label           # MP 数字 + 回蓝提示
-var info_stats1: Label            # 属性第一行：攻 / 防 / 技
-var info_stats2: Label            # 属性第二行：速 / 移动 / 射程
+var info_stats1: Label            # 属性第一行：攻 / 防 / 技巧
+var info_stats2: Label            # 属性第二行：移动 / 射程
 var info_active_vbox: VBoxContainer  # 主动技能行容器（每主动一行，行 tooltip = desc）
 var info_passive_label: Label     # 被动行前缀（"被动" / "被动　无"）
 var info_chip_box: HBoxContainer  # 被动芯片盒（每被动一个独立 tooltip 芯片）
@@ -330,8 +330,8 @@ func update_info_panel(u: Unit) -> void:
 		info_mp_fill.size.x = 0.0
 		info_mp_text.text = "—"
 	# 属性两行三列（14px 紧凑排）
-	info_stats1.text = "攻 %d　防 %d　技 %d" % [u.atk, u.def, u.skill]
-	info_stats2.text = "速 %d　移动 %d　射程 %d" % [u.speed, u.move, u.range]
+	info_stats1.text = "攻 %d　防 %d　技巧 %d" % [u.eff_atk(), u.eff_def(), u.eff_technique()]  # eff_*：buff 修正后值
+	info_stats2.text = "移动 %d　射程 %d" % [u.move, u.range]
 	# 主动技能：清空容器后每主动一行（首行带"主动"前缀，后续缩进对齐），行 tooltip = desc
 	for child: Node in info_active_vbox.get_children():
 		child.queue_free()
@@ -395,11 +395,11 @@ func update_info_panel(u: Unit) -> void:
 
 
 ## 被动效果摘要：从 effects 数组自动生成内联文本（属性面板"被动"行用）
-## stat_boost -> 攻/防/技/速+N（stat 中文映射）；mp_regen -> 回蓝+N
+## stat_boost -> 攻/防/技巧+N（stat 中文映射）；mp_regen -> 回蓝+N
 ## 多个 effect 顿号相连；未知 kind 显示 "?"（防御性处理，不崩溃不空白）
 ##（2026-10-29 从 main.gd 迁入：仅 HUD 被动芯片 tooltip 使用）
 func _skill_effect_summary(sdef: Dictionary) -> String:
-	var stat_cn := {"atk": "攻", "def": "防", "skill": "技", "speed": "速"}
+	var stat_cn := {"atk": "攻", "def": "防", "technique": "技巧"}
 	var parts: Array[String] = []
 	for eff: Variant in sdef.get("effects", []):
 		if typeof(eff) != TYPE_DICTIONARY:

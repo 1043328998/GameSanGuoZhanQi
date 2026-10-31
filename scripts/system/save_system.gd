@@ -11,8 +11,12 @@ extends Node
 ## user:// 在 Windows 下解析到 %APPDATA%\Godot\app_userdata\<项目名>\savegame.json（项目名以 project.godot 的 config/name 为准）。
 
 const SAVE_PATH := "user://savegame.json"
-const SAVE_VERSION := 2  # 存档结构版本号（阶段 5b）：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
-# 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）
+const SAVE_VERSION := 5  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
+# 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；
+#         v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）；
+#         v3 = 属性重命名：单位 "skill"（技）→ "technique"（技巧），逐单位改键（2026-10-29）；
+#         v4 = 移除"速"属性：逐单位删除 "speed" 键（2026-10-29）；
+#         v5 = buff 系统（阶段 B）：单位新增 "buffs" 数组 [{buff, remaining, source}]，旧档置空
 
 var main: Main
 
@@ -44,12 +48,12 @@ func save_game() -> void:
 			"def": u.def,
 			"move": u.move,
 			"range": u.range,
-			"skill": u.skill,
-			"speed": u.speed,
+			"technique": u.technique,
 			"skills": u.skills.duplicate(),
 			"cooldowns": u.cooldowns.duplicate(),
 			"moved": u.moved,
 			"mp_regen_bonus": u.mp_regen_bonus,
+			"buffs": _serialize_buffs(u),
 		})
 	var cur := "player"
 	if main.game_manager != null:
@@ -122,6 +126,18 @@ func load_battle_from_save() -> Dictionary:
 	match int(data.get("version", 0)):
 		1:
 			_migrate_v1_to_v2(data)
+			_migrate_v2_to_v3(data)
+			_migrate_v3_to_v4(data)
+			_migrate_v4_to_v5(data)
+		2:
+			_migrate_v2_to_v3(data)
+			_migrate_v3_to_v4(data)
+			_migrate_v4_to_v5(data)
+		3:
+			_migrate_v3_to_v4(data)
+			_migrate_v4_to_v5(data)
+		4:
+			_migrate_v4_to_v5(data)
 		SAVE_VERSION:
 			pass
 		_:
@@ -145,6 +161,47 @@ func _migrate_v1_to_v2(save: Dictionary) -> void:
 		ud["size"] = clampi(int(ud.get("size", 1)), 1, 3)
 		ud["sprite_id"] = str(ud.get("sprite_id", ""))
 	save["version"] = 2
+
+
+## v2 → v3 迁移（2026-10-29）：属性重命名 技(skill) → 技巧(technique)，逐单位改键；无该字段的单位跳过
+func _migrate_v2_to_v3(save: Dictionary) -> void:
+	var battle: Dictionary = save.get("battle", {})
+	for u: Variant in battle.get("units", []):
+		if typeof(u) != TYPE_DICTIONARY:
+			continue
+		var ud: Dictionary = u
+		if not ud.has("technique") and ud.has("skill"):
+			ud["technique"] = ud["skill"]
+			ud.erase("skill")
+	save["version"] = 3
+
+
+## v3 → v4 迁移（2026-10-29）：移除"速"属性（无命中博弈后失效），逐单位删除 "speed" 键
+func _migrate_v3_to_v4(save: Dictionary) -> void:
+	var battle: Dictionary = save.get("battle", {})
+	for u: Variant in battle.get("units", []):
+		if typeof(u) != TYPE_DICTIONARY:
+			continue
+		(u as Dictionary).erase("speed")
+	save["version"] = 4
+
+
+## v4 → v5 迁移（2026-10-29，阶段 B）：单位新增 "buffs" 数组（旧档无 buff 概念，置空）
+func _migrate_v4_to_v5(save: Dictionary) -> void:
+	var battle: Dictionary = save.get("battle", {})
+	for u: Variant in battle.get("units", []):
+		if typeof(u) != TYPE_DICTIONARY:
+			continue
+		(u as Dictionary)["buffs"] = []
+	save["version"] = 5
+
+
+## 单位 buff 序列化：只存 id/remaining/source，修正数值读档后经 buff_defs 现查
+func _serialize_buffs(u: Unit) -> Array:
+	var out: Array = []
+	for b: BattleBuff in u.buffs:
+		out.append({"buff": b.id, "remaining": b.remaining, "source": b.source})
+	return out
 
 
 ## 读取 progress 段；无档 / 无 progress 段 / 解析失败一律返回空通关列表（开局与保存共用）

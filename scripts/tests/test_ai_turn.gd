@@ -39,11 +39,7 @@ func _run() -> void:
 			mage_hp_before = u.hp
 	_check(titan_start == Vector2i(8, 0), "前置：泰坦出生在 (8,0)（关卡未改动）")
 	_check(mage_hp_before > 0, "前置：法师在场且满血")
-	# 确定性固化：敌方技属性拉满 → 命中率公式钳到 100%（结算含随机掷命中，95% 基础命中
-	# 会让"法师掉血"断言偶发假失败；与本测试目的——AI 会移动会攻击——无关的随机性全部排除）
-	for u: Unit in m.units:
-		if is_instance_valid(u) and u.team == "enemy":
-			u.skill = 99
+	# 无命中博弈：攻击必中掉血，"法师掉血"断言天然确定（暴击只增伤，不影响掉血成立）
 	await m._run_enemy_turn()
 	var titan_moved := false
 	var mage_hp_after := -1

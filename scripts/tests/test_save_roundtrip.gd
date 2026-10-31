@@ -4,7 +4,12 @@ extends SceneTree
 ##    → 新实例的单位/回合状态必须与保存时逐字段一致。
 ##    （2026-10-29 实锤 bug：restore_battle_state 引用 main.end_turn_button（已迁 HUD）导致读档抛错，
 ##    恰落在唯一没有自动化测试的核心流程——本文件补上后同类漏改会被立即捕获）
+##    状态制造含 buff（阶段 B）：双方各挂一个 buff，读档必须经 buff_defs 原样重建（id/remaining/source），
+##    快照比对含 buff 签名——buffs 字段丢失/重建错位会被立即捕获
 ## ② v1 旧档迁移：缺 size/sprite_id 的旧格式档经 _migrate_v1_to_v2 补默认值后可读
+## ③ v2 旧档迁移：单位 "skill"（技）键经 _migrate_v2_to_v3 重命名为 "technique"（技巧）
+## ④ v3 旧档迁移：单位 "speed"（速）键经 _migrate_v3_to_v4 移除
+## ⑤ v4 旧档迁移：单位无 "buffs" 字段的旧档经 _migrate_v4_to_v5 补空数组（阶段 B）
 ##
 ## 注意：本测试会真实读写 user://savegame.json。前置先把玩家真实存档读进内存、结束时原样写回，
 ## 避免开发者本地存档被测试覆盖。
@@ -62,11 +67,25 @@ func _run() -> void:
 		return
 	_check(true, "前置：主场景世界构建成功")
 
-	# 制造"有信息量"的状态：掉血 / 置行动标记 / 推进两回合——存档必须原样带过去
+	# 制造"有信息量"的状态：掉血 / 置行动标记 / buff 覆盖 / 推进两回合——存档必须原样带过去
 	for u: Unit in m.units:
 		if is_instance_valid(u):
 			u.hp = maxi(1, u.hp - 3)
 			u.moved = true
+	# buff 覆盖（阶段 B）：双方各挂一个 buff（每队首个单位）——读档必须经 buff_defs 按 id/remaining/source 原样重建
+	var buffed_player := false
+	var buffed_enemy := false
+	for u: Unit in m.units:
+		if not is_instance_valid(u):
+			continue
+		if not buffed_player and u.team == "player" and m.buff_defs.has("rage"):
+			u.add_buff(m.buff_defs["rage"], "测试员")
+			buffed_player = true
+		elif not buffed_enemy and u.team == "enemy" and m.buff_defs.has("weaken"):
+			u.add_buff(m.buff_defs["weaken"], "测试员")
+			buffed_enemy = true
+		if buffed_player and buffed_enemy:
+			break
 	m.game_manager.advance_turn()
 	m.game_manager.advance_turn()
 	var expected := _snapshot_state(m)
@@ -97,6 +116,17 @@ func _run() -> void:
 		print("    实际: %s" % str(actual))
 	_check(m.game_manager.turn_no == 3, "roundtrip：回合计数随存档还原（=3）")
 	_check(m.busy == false, "roundtrip：busy 复位")
+	# buff 重建显式断言（快照比对之外的定点检查，失败时定位更快）
+	var found_rage := false
+	for u: Unit in m.units:
+		if not is_instance_valid(u):
+			continue
+		for b: BattleBuff in u.buffs:
+			if b.id == "rage":
+				found_rage = true
+				_check(b.remaining == 3 and b.source == "测试员",
+					"roundtrip：rage buff 经读档重建（remaining=3 / source=测试员）")
+	_check(found_rage, "roundtrip：读档后存在 rage buff 实例")
 
 	# ② v1 旧档迁移：craft 一个缺 size/sprite_id 的 v1 档，验证迁移钩子补默认值
 	var v1 := {"version": 1, "battle": {"level_path": "res://levels/level_01.json", "units": [
@@ -110,6 +140,44 @@ func _run() -> void:
 		var u0: Dictionary = migrated["units"][0]
 		_check(int(u0.get("size", -1)) == 1, "迁移：size 缺省补 1")
 		_check(str(u0.get("sprite_id", "X")) == "", "迁移：sprite_id 缺省补空串")
+
+	# ③ v2 旧档迁移：单位 "skill"（技）键重命名为 "technique"（技巧）（链式：v1 档也会经 v2→v3 走到这里）
+	var v2 := {"version": 2, "battle": {"level_path": "res://levels/level_01.json", "units": [
+		{"team": "player", "name": "旧单位", "x": 1, "y": 1, "hp": 10, "skill": 8}]}}
+	f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(v2))
+	f.close()
+	var migrated2: Dictionary = m.saver.load_battle_from_save()
+	_check(not migrated2.is_empty(), "迁移：v2 旧档可读")
+	if not migrated2.is_empty() and not migrated2["units"].is_empty():
+		var u1: Dictionary = migrated2["units"][0]
+		_check(int(u1.get("technique", -1)) == 8, "迁移：skill → technique 改键")
+		_check(not u1.has("skill"), "迁移：旧键 skill 已移除")
+
+	# ④ v3 旧档迁移：单位 "speed"（速）键被移除（链式：v1/v2 档也会经 v3→v4 走到这里）
+	var v3 := {"version": 3, "battle": {"level_path": "res://levels/level_01.json", "units": [
+		{"team": "player", "name": "旧单位", "x": 1, "y": 1, "hp": 10, "speed": 9}]}}
+	f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(v3))
+	f.close()
+	var migrated3: Dictionary = m.saver.load_battle_from_save()
+	_check(not migrated3.is_empty(), "迁移：v3 旧档可读")
+	if not migrated3.is_empty() and not migrated3["units"].is_empty():
+		var u2: Dictionary = migrated3["units"][0]
+		_check(not u2.has("speed"), "迁移：旧键 speed 已移除")
+
+	# ⑤ v4 旧档迁移：单位无 "buffs" 字段的旧档经 _migrate_v4_to_v5 补空数组（阶段 B）
+	var v4 := {"version": 4, "battle": {"level_path": "res://levels/level_01.json", "units": [
+		{"team": "player", "name": "旧单位", "x": 1, "y": 1, "hp": 10}]}}
+	f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(v4))
+	f.close()
+	var migrated4: Dictionary = m.saver.load_battle_from_save()
+	_check(not migrated4.is_empty(), "迁移：v4 旧档可读")
+	if not migrated4.is_empty() and not migrated4["units"].is_empty():
+		var u3: Dictionary = migrated4["units"][0]
+		_check(u3.get("buffs", null) is Array and (u3["buffs"] as Array).is_empty(),
+			"迁移：v4 旧档单位补空 buffs 数组")
 
 	_finish()
 
@@ -125,12 +193,22 @@ func _snapshot_state(target: Object) -> Array:
 			"team": u.team, "name": u.unit_name, "x": c.x, "y": c.y,
 			"hp": u.hp, "max_hp": u.max_hp, "mp": u.mp, "max_mp": u.max_mp,
 			"atk": u.atk, "def": u.def, "move": u.move, "range": u.range,
-			"skill": u.skill, "speed": u.speed, "level": u.level,
+			"technique": u.technique, "level": u.level,
 			"skills": u.skills.duplicate(), "cooldowns": u.cooldowns.duplicate(),
 			"moved": u.moved, "mp_regen_bonus": u.mp_regen_bonus,
+			"buffs": _buffs_sig(u),
 		})
 	return [units_state, target.game_manager.turn_no, target.game_manager.current,
 		target.game_manager.winner, target.game_manager.game_over]
+
+
+## buff 签名序列化（roundtrip 比对用）：id/remaining/source 三元组字典序排序，顺序无关、人读友好
+func _buffs_sig(u: Unit) -> Array:
+	var sig: Array = []
+	for b: BattleBuff in u.buffs:
+		sig.append("%s:%d:%s" % [b.id, b.remaining, b.source])
+	sig.sort()
+	return sig
 
 
 func _finish() -> void:

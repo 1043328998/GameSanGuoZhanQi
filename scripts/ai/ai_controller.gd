@@ -13,6 +13,7 @@ var main: Main            # 组合根：读 units/game_over，回调 _cast_skill
 var board: GridBoard
 var targeting: Targeting
 var resolver: CombatResolver
+var executor: SkillExecutor   # 阶段 A 接线：技能伤害评估统一走 preview_damage（表驱动，与结算同函数）
 var skill_defs: Dictionary = {}  # 技能 id -> 定义字典（main 加载后注入的共享引用）
 # AI 性格（阶段 6 外置）：main 按关卡 JSON "ai_profile" 字段（缺省 standard）从 data/ai_profiles.json
 # 选出后注入。所有评分常量改经 w() 读取；profile 缺键/整个缺失时 fallback = 阶段 2 反标定值，行为零变化
@@ -62,7 +63,7 @@ func pick_focus_target() -> Unit:
 	for u: Unit in main.units:
 		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
 			continue
-		var dur := u.hp + u.def * 2
+		var dur := u.hp + u.eff_def() * 2
 		if dur < best_dur:
 			best_dur = dur
 			best = u
@@ -77,11 +78,11 @@ func enemy_expected_damage(enemy: Unit, target: Unit) -> int:
 		if not skill_defs.has(sid):
 			continue
 		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) != "active" or str(sdef.get("kind", "")) != "damage":
-			continue  # 敌方决策只考虑伤害技（heal/aoe 不纳入，见报告遗留限制）
+		if str(sdef.get("type", "active")) != "active" or str(sdef.get("target", "")) != "unit_enemy":
+			continue  # 敌方决策只考虑单体伤害技（治疗/aoe 不纳入，见报告遗留限制）
 		if int(enemy.cooldowns.get(sid, 0)) > 0 or enemy.mp < int(sdef.get("mp_cost", 0)):
 			continue
-		best = maxi(best, resolver.calc_skill_damage(enemy, target, sdef))
+		best = maxi(best, executor.preview_damage(enemy, target, sdef))
 	return best
 
 
@@ -160,7 +161,7 @@ func enemy_act(enemy: Unit) -> void:
 		if not skill_defs.has(sid):
 			continue
 		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) == "active" and str(sdef.get("kind", "")) == "damage" \
+		if str(sdef.get("type", "active")) == "active" and str(sdef.get("target", "")) == "unit_enemy" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(sdef.get("mp_cost", 0)):
 			eff_range = maxi(eff_range, int(sdef.get("range", 1)))
 	var dist_map := board.bfs_landing_map(enemy_cell, enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
@@ -254,7 +255,7 @@ func enemy_try_heal(enemy: Unit) -> bool:
 		if not skill_defs.has(sid):
 			continue
 		var cand: Dictionary = skill_defs[sid]
-		if str(cand.get("type", "active")) == "active" and str(cand.get("kind", "")) == "heal" \
+		if str(cand.get("type", "active")) == "active" and str(cand.get("target", "")) == "unit_ally" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
 			sdef = cand
 			break
@@ -296,7 +297,7 @@ func enemy_try_heal(enemy: Unit) -> bool:
 	return true
 
 
-## 敌方 AOE 判定（行动③）：按技能 center 字段分派评估对象——
+## 敌方 AOE 判定（行动③）：按技能 target 字段换算的中心模式分派评估对象（targeting.center_mode_of 统一口径）——
 ## cell：遍历全图合法落点（复用玩家侧合法性：可行走、无单位、十字内至少一名玩家）
 ## self：以每个可达格为"移动后的自身格"评估十字命中（走位即调整站位）
 ## unit：遍历玩家单位，以各单位格为中心评估十字命中
@@ -308,23 +309,23 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		if not skill_defs.has(sid):
 			continue
 		var cand: Dictionary = skill_defs[sid]
-		if str(cand.get("type", "active")) == "active" and str(cand.get("kind", "")) == "aoe" \
+		if str(cand.get("type", "active")) == "active" and targeting.is_area_skill(cand) \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
 			sdef = cand
 			break
 	if sdef.is_empty():
 		return false
 	var rng: int = int(sdef.get("range", 1))
-	var center_mode := str(sdef.get("center", "cell"))
+	var center_mode := targeting.center_mode_of(sdef)
 	# 阈值基准：对评分胜出目标（fallback_target）的 max(普攻期望, 最佳单体技伤害)（当前站位估算）
 	var single_best := resolver.calc_damage(enemy, fallback_target)
 	for sid: Variant in enemy.skills:
 		if not skill_defs.has(sid):
 			continue
 		var cand: Dictionary = skill_defs[sid]
-		if str(cand.get("type", "active")) == "active" and str(cand.get("kind", "")) == "damage" \
+		if str(cand.get("type", "active")) == "active" and str(cand.get("target", "")) == "unit_enemy" \
 				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
-			single_best = maxi(single_best, resolver.calc_skill_damage(enemy, fallback_target, cand))
+			single_best = maxi(single_best, executor.preview_damage(enemy, fallback_target, cand))
 	var dist_map := board.bfs_landing_map(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_center := Vector2i(-1, -1)
 	var best_stage := Vector2i(-1, -1)
@@ -417,7 +418,7 @@ func enemy_aoe_score(enemy: Unit, victims: Array, sdef: Dictionary) -> Dictionar
 	var total := 0
 	var kills := 0
 	for v: Unit in victims:
-		var vdmg := resolver.calc_skill_damage(enemy, v, sdef)
+		var vdmg := executor.preview_damage(enemy, v, sdef)
 		total += vdmg
 		if vdmg >= v.hp:
 			kills += 1
@@ -464,13 +465,13 @@ func enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
 		if not skill_defs.has(sid):
 			continue
 		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) != "active" or str(sdef.get("kind", "")) != "damage":
+		if str(sdef.get("type", "active")) != "active" or str(sdef.get("target", "")) != "unit_enemy":
 			continue
 		if int(enemy.cooldowns.get(sid, 0)) > 0 or enemy.mp < int(sdef.get("mp_cost", 0)):
 			continue
 		if dist_now > int(sdef.get("range", 1)):
 			continue
-		var sdmg := resolver.calc_skill_damage(enemy, target, sdef)
+		var sdmg := executor.preview_damage(enemy, target, sdef)
 		if sdmg > best_skill_dmg:
 			best_skill_dmg = sdmg
 			best_skill = sdef

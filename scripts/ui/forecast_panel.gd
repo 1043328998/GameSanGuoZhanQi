@@ -8,14 +8,14 @@ extends Node
 var main: Main
 var targeting: Targeting
 var resolver: CombatResolver
+var executor: SkillExecutor   # 阶段 A 接线：伤害/治疗效果参数统一经 damage_params_of/heal_power_of 取（表驱动）
 
 var panel: PanelContainer
 var atk_card: Dictionary = {}    # 左卡部件（panel/style/name/stats/hp_text/bar/remain/dmg_seg/dmg_label/badge）
 var def_card: Dictionary = {}    # 右卡部件
 var vs: Label                     # 中栏：VS 标志（仅表达双方交战，不承担伤害数字）
 var info: Label                   # 中栏第二行：技能名 / aoe 命中预览等补充文字
-var hit: Label                    # 中栏第三行：命中率 %（灰白，heal 隐藏）
-var crit: Label                   # 中栏第四行：暴击率 %（橙色，heal 隐藏）
+var crit: Label                   # 中栏第三行：暴击率 %（橙色，heal 隐藏；命中率概念已隐藏不显示——默认必中）
 
 
 ## 面板装配（原 main._setup_ui 的预估面板段）：双卡 + 中栏，挂到传入的 ui_layer
@@ -61,14 +61,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.visible = false
 	fc_mid.add_child(info)
-	# 命中率（灰白 14px）/ 暴击率（橙 14px）：伤害类预估显示，治疗隐藏
-	hit = Label.new()
-	hit.add_theme_font_size_override("font_size", 14)
-	hit.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
-	hit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hit.visible = false
-	fc_mid.add_child(hit)
+	# 暴击率（橙 14px）：伤害类预估显示，治疗隐藏；命中率概念对玩家隐藏（默认 100% 必中，不显示）
 	crit = Label.new()
 	crit.add_theme_font_size_override("font_size", 14)
 	crit.add_theme_color_override("font_color", Color(1.0, 0.62, 0.15))
@@ -103,19 +96,20 @@ func show_cards() -> void:
 ## 命中集合与结算完全同函数（targeting.aoe_victims），预览即结算
 func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary) -> void:
 	var hits := targeting.aoe_victims(caster, skill, cell, main.TEAM_ENEMY)  # 玩家施法，命中敌方
+	var dp := executor.damage_params_of(skill)  # 伤害参数（含 power）从 effects 表取，与结算同口径
 	var max_dmg := 0
 	for u: Unit in hits:
-		max_dmg = maxi(max_dmg, resolver.calc_skill_damage(caster, u, skill))
+		max_dmg = maxi(max_dmg, resolver.calc_skill_damage(caster, u, dp))
 	atk_card["panel"].visible = false
 	def_card["panel"].visible = false
 	vs.text = _skill_title(skill)
 	info.text = "命中 %d 名敌人\n各受到约 %d 点" % [hits.size(), max_dmg]
 	info.visible = true
-	# 命中/暴击率以十字范围内第一个敌人为准（不同敌人速/技不同，取代表值）
+	# 暴击率以十字范围内第一个敌人为准（不同敌人技巧不同，取代表值）；命中率概念已隐藏
 	if hits.is_empty():
-		_hide_hit_crit()
+		_hide_crit()
 	else:
-		_show_hit_crit(caster, hits[0])
+		_show_crit(caster, hits[0])
 
 
 ## 战斗预估：更新三栏内容。左卡=攻击方 attacker，右卡=受击方 target
@@ -124,19 +118,19 @@ func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary) -> voi
 func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}) -> void:
 	if not is_instance_valid(attacker) or not is_instance_valid(target):
 		return
-	var skill_kind: String = skill.get("kind", "")
-	if skill_kind == "heal":
+	if not skill.is_empty() and executor.has_effect(skill, "heal"):
 		vs.text = _skill_title(skill)
-		_hide_hit_crit()  # 治疗必中，不显示命中/暴击
+		_hide_crit()  # 治疗不显示暴击
 		_update_card(atk_card, attacker, 0, "none")
-		var amount: int = mini(int(skill.get("power", 0)), target.max_hp - target.hp)
+		var amount: int = mini(executor.heal_power_of(skill), target.max_hp - target.hp)
 		_update_card(def_card, target, amount, "heal")
 		return
 	# 伤害显示期望值（不乘暴击）——暴击在结算飘字阶段才揭晓，火纹传统
 	# 正手：左 -> 右，右卡标注受到的伤害
-	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() else resolver.calc_skill_damage(attacker, target, skill)
+	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() \
+		else resolver.calc_skill_damage(attacker, target, executor.damage_params_of(skill))
 	vs.text = "VS" if skill.is_empty() else _skill_title(skill)
-	_show_hit_crit(attacker, target)
+	_show_crit(attacker, target)
 	_update_card(def_card, target, dmg, "damage")
 	# 反击：右 -> 左，左卡标注受到的反击；无反击时伤害为 0，标签显示灰色"无反击"
 	var cdmg := resolver.calc_counter(target, attacker)
@@ -146,16 +140,13 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 		_update_card(atk_card, attacker, 0, "none")
 
 
-## 预估面板中栏：显示命中率（灰白）与暴击率（橙色）两行
-func _show_hit_crit(attacker: Unit, target: Unit) -> void:
-	hit.text = "命中 %d%%" % resolver.hit_rate(attacker, target)
-	hit.visible = true
+## 预估面板中栏：显示暴击率（橙色）；命中率概念对玩家隐藏（默认 100% 必中，不显示）
+func _show_crit(attacker: Unit, target: Unit) -> void:
 	crit.text = "暴击 %d%%" % resolver.crit_rate(attacker, target)
 	crit.visible = true
 
 
-func _hide_hit_crit() -> void:
-	hit.visible = false
+func _hide_crit() -> void:
 	crit.visible = false
 
 
@@ -177,7 +168,7 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	card["name"].text = u.unit_name
 	var team_color := Color(0.45, 0.65, 1.0) if u.team == main.TEAM_PLAYER else Color(1.0, 0.45, 0.4)
 	card["name"].add_theme_color_override("font_color", team_color)
-	card["stats"].text = "攻 %d　防 %d" % [u.atk, u.def]
+	card["stats"].text = "攻 %d　防 %d" % [u.eff_atk(), u.eff_def()]  # eff_*：buff 修正后值（与结算同口径）
 	# HP 文字：击杀时红色大字
 	card["hp_text"].text = "HP %d → %d" % [u.hp, remain_hp]
 	if lethal:

@@ -14,9 +14,9 @@ var board: GridBoard
 var vfx: BattleVFX
 
 # 命中/暴击公式常量（原 main.gd 常量区，随函数迁入；调平衡只改这里）
-const HIT_BASE := 95
-const HIT_PER_DIFF := 3
-const HIT_MIN := 30
+# 命中概念对玩家隐藏：无命中博弈，HIT_BASE = 100% 必中。
+# 未来闪避效果（技能/地形）统一在 hit_rate() 里对 HIT_BASE 做扣减，勿在 strike 散写判定
+const HIT_BASE := 100
 const CRIT_BASE := 5
 const CRIT_PER_DIFF := 2
 const CRIT_MAX := 50
@@ -27,14 +27,14 @@ const CRIT_MUL := 1.6
 ## 森林加成仅对 1×1 单位生效（Stage 2.6 大单位免疫地貌正向加成；未来惩罚类效果全员生效）
 func calc_damage(attacker: Unit, target: Unit) -> int:
 	var forest_bonus := 2 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(1, attacker.atk - target.def - forest_bonus)
+	return maxi(1, attacker.eff_atk() - target.eff_def() - forest_bonus)
 
 
 ## 技能伤害公式：max(1, 施法者atk + skill.power - 目标def - 森林加成2)
 ## 普攻与技能共用森林加成与保底 1 点，技能额外叠 power 作为爆发来源
 func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 	var forest_bonus := 2 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(1, caster.atk + int(def.get("power", 0)) - target.def - forest_bonus)
+	return maxi(1, caster.eff_atk() + int(def.get("power", 0)) - target.eff_def() - forest_bonus)
 
 
 ## 反击判定 + 反击伤害（预估面板与结算共用，保证两处逻辑一致）：
@@ -48,14 +48,15 @@ func calc_counter(defender: Unit, striker: Unit) -> int:
 	return calc_damage(defender, striker)
 
 
-## 命中率(%) = clamp(HIT_BASE + (攻方技 - 守方速) × HIT_PER_DIFF, HIT_MIN, 100)
-func hit_rate(attacker: Unit, target: Unit) -> int:
-	return clampi(HIT_BASE + (attacker.skill - target.speed) * HIT_PER_DIFF, HIT_MIN, 100)
+## 命中率(%)：无命中博弈，恒为 HIT_BASE = 100%（必中，无随机）。
+## 闪避效果预留口：未来技能/地形要做出闪避时，在此对 HIT_BASE 做扣减——勿改 strike 的判定结构
+func hit_rate(_attacker: Unit, _target: Unit) -> int:
+	return HIT_BASE
 
 
-## 暴击率(%) = clamp(CRIT_BASE + (攻方技 - 守方技) × CRIT_PER_DIFF, 0, CRIT_MAX)
+## 暴击率(%) = clamp(CRIT_BASE + (攻方技巧 - 守方技巧) × CRIT_PER_DIFF, 0, CRIT_MAX)
 func crit_rate(attacker: Unit, target: Unit) -> int:
-	return clampi(CRIT_BASE + (attacker.skill - target.skill) * CRIT_PER_DIFF, 0, CRIT_MAX)
+	return clampi(CRIT_BASE + (attacker.eff_technique() - target.eff_technique()) * CRIT_PER_DIFF, 0, CRIT_MAX)
 
 
 ## 暴击伤害 = floor(伤害 × CRIT_MUL)，保底比原伤害 +1
@@ -64,7 +65,8 @@ func crit_damage(dmg: int) -> int:
 
 
 ## 单次攻击判定 + 演出（Stage 2.2）：
-## 先掷命中（randi_range(1,100) ≤ 命中率），未命中 -> 灰色"未命中！"飘字、无伤害，返回 false；
+## 先掷命中（randi_range(1,100) ≤ 命中率；当前恒 100% 必中，闪避效果预留见 hit_rate 注释）
+## -> 灰色"未命中！"飘字、无伤害，返回 false；
 ## 命中再独立掷暴击，暴击 -> 橙色大号"暴击 -X！"飘字（字号 +4），伤害按 crit_damage 计算
 ## is_counter = 是否反击步（决定飘字措辞与偏移）；返回是否命中，供调用方决定是否触发反击
 func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false) -> bool:
