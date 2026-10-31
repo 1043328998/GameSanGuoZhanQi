@@ -1,0 +1,25 @@
+{
+  "comment": "字母档换算常数表：设计师只改 class_grades.json 里的评级；本表与 tools/gen_classes.py、addons/class_designer 共用，是数值的唯一来源。伤害公式: dmg = max(0, 攻击 - 防御 - 地形加成)，无保底；唯一打不动组合 = 攻击F vs 防御S+++。",
+  "grade_order": ["F", "E", "E+", "D", "D+", "C", "C+", "B", "B+", "A", "A+", "S", "S+", "S++", "S+++"],
+  "grade_points": {
+    "F": -4, "E": -3, "E+": -2.5, "D": -2, "D+": -1.5, "C": -1,
+    "C+": -0.5, "B": 0, "B+": 0.5, "A": 1, "A+": 1.5, "S": 2,
+    "S+": 2.5, "S++": 3, "S+++": 3.5
+  },
+  "stats": {
+    "hp":  { "base": 38, "per_point": 4, "min": 1, "label": "生命" },
+    "mp":  { "base": 8,  "per_point": 2, "min": 0, "label": "MP" },
+    "atk": { "base": 19, "per_point": 2, "min": 0, "label": "攻击" },
+    "def": { "base": 4,  "per_point": 2, "min": 0, "label": "防御" },
+    "tec": { "base": 14, "per_point": 2, "min": 0, "label": "技巧" }
+  },
+  "damage": {
+    "formula": "max(0, 攻击 - 防御 - 地形加成)",
+    "forest_bonus": 4,
+    "rounding": "nearest"
+  },
+  "crit": {
+    "comment": "沿用 combat_resolver.gd：暴击率% = clamp(5 + (攻方技巧-守方技巧) * crit_per_diff, 0, 50)，暴伤 x1.6。技巧区间翻倍后建议 crit_per_diff = 1",
+    "crit_per_diff": 1
+  }
+}

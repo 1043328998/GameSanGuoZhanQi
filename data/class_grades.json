@@ -1,0 +1,21 @@
+{
+  "comment": "设计师视角的兵种档案：这里只写评级/移动力/射程模式，不写最终数值。数值由 tools/gen_classes.py 或 Godot 的 class_designer 插件按 grade_table.json 自动生成进 classes.json，两边永远解耦。",
+  "classes": [
+    { "id": "light_infantry",  "name": "轻步兵",   "hp": "B",  "mp": "B",   "atk": "B",  "def": "B",  "tec": "B",  "move": 3, "range": { "pattern": "diamond", "dist": 1 } },
+    { "id": "heavy_guard",     "name": "重盾兵",   "hp": "S",  "mp": "C",   "atk": "B",  "def": "S",  "tec": "C",  "move": 3, "range": { "pattern": "diamond", "dist": 1 } },
+    { "id": "sword_warden",    "name": "剑卫",     "hp": "A",  "mp": "B",   "atk": "A",  "def": "B",  "tec": "B",  "move": 3, "range": { "pattern": "diamond", "dist": 1 } },
+    { "id": "pugilist",        "name": "武术家",   "hp": "C+", "mp": "A",   "atk": "A",  "def": "D+", "tec": "A",  "move": 3, "range": { "pattern": "ring", "dist": 1 } },
+    { "id": "lancer",          "name": "枪兵",     "hp": "A+", "mp": "C+",  "atk": "B+", "def": "B+", "tec": "B",  "move": 3, "range": { "pattern": "cross", "dist": 2 } },
+    { "id": "bow_soldier",     "name": "弓兵",     "hp": "D",  "mp": "B",   "atk": "S",  "def": "D",  "tec": "S",  "move": 3, "range": { "pattern": "hollow_diamond", "dist": 2 } },
+    { "id": "long_bowman",     "name": "长弓兵",   "hp": "B",  "mp": "B+",  "atk": "A",  "def": "B",  "tec": "B+", "move": 3, "range": { "pattern": "hollow_diamond", "dist": 2 } },
+    { "id": "bow_rider",       "name": "弓骑兵",   "hp": "B+", "mp": "B",   "atk": "B+", "def": "B",  "tec": "B+", "move": 5, "range": { "pattern": "hollow_diamond", "dist": 2 } },
+    { "id": "catapult",        "name": "投石机",   "hp": "C+", "mp": "C+",  "atk": "S",  "def": "C",  "tec": "A+", "move": 2, "range": { "pattern": "hollow_diamond", "dist": 3 } },
+    { "id": "counselor",       "name": "谋士",     "hp": "C",  "mp": "S",   "atk": "A",  "def": "C",  "tec": "C",  "move": 3, "range": { "pattern": "diamond", "dist": 2 } },
+    { "id": "tactician",       "name": "策士",     "hp": "C+", "mp": "S+",  "atk": "A+", "def": "C",  "tec": "C+", "move": 3, "range": { "pattern": "diamond", "dist": 2 } },
+    { "id": "curser",          "name": "咒师",     "hp": "B",  "mp": "S++", "atk": "B",  "def": "B",  "tec": "D",  "move": 3, "range": { "pattern": "diamond", "dist": 2 } },
+    { "id": "physician",       "name": "医师",     "hp": "B",  "mp": "S",   "atk": "A",  "def": "B",  "tec": "C",  "move": 3, "range": { "pattern": "diamond", "dist": 2 } },
+    { "id": "light_cavalry",   "name": "轻骑兵",   "hp": "B",  "mp": "C",   "atk": "A",  "def": "C",  "tec": "B",  "move": 5, "range": { "pattern": "diamond", "dist": 1 } },
+    { "id": "raider_cavalry",  "name": "掠袭骑兵", "hp": "B",  "mp": "C",   "atk": "A+", "def": "C",  "tec": "B+", "move": 5, "range": { "pattern": "diamond", "dist": 1 } },
+    { "id": "heavy_cavalry",   "name": "重骑兵",   "hp": "S",  "mp": "E+",  "atk": "A+", "def": "A",  "tec": "C",  "move": 4, "range": { "pattern": "diamond", "dist": 1 } }
+  ]
+}

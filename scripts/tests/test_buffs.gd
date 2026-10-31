@@ -19,12 +19,14 @@ func _run() -> void:
 	# 目录加载与校验（与 main 启动同一入口同一口径）
 	var catalog := CatalogDB.new()
 	buff_defs = catalog.load_buffs()
-	_check(buff_defs.size() == 3, "buffs.json 加载 3 条")
+	_check(buff_defs.size() == 5, "buffs.json 加载 5 条")
 	var executor := SkillExecutor.new()
 	for bf: Variant in buff_defs.values():
 		for err: Variant in executor.validate_buff(bf):
 			_check(false, "目录校验: " + str(err))
-	_check(failures == 0, "目录 3 条全部通过 validate_buff")
+	_check(failures == 0, "目录 5 条全部通过 validate_buff")
+	_check(int(buff_defs["armor_break"].get("duration", 0)) == 1 and bool(buff_defs["armor_break"].get("debuff", false)), "破甲：duration 1 的战前减益")
+	_check(int(buff_defs["wither"].get("duration", 0)) == 2 and str(buff_defs["wither"].get("stack", "")) == "refresh", "虚弱：duration 2 的战后 refresh 减益")
 
 	_test_eff_calc()
 	_test_stack_rules()

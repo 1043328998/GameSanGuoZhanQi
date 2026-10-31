@@ -255,7 +255,7 @@ func restore_battle_state(data: Dictionary) -> void:
 		main.hud.message_label.text = "玩家胜利！" if main.game_manager.winner == main.TEAM_PLAYER else "敌人胜利！"
 		main.hud.message_label.visible = true
 		main.hud.end_turn_button.disabled = true
-		main.hud.save_button.disabled = true
+		main.hud.set_save_enabled(false)
 		return
 	# current_turn 照字段恢复（UI 在敌人回合 busy 时禁保存，正常存档恒为 "player"）；
 	# 敌人回合存档恢复意义有限：状态机照置 ENEMY，但 AI 不会重跑，详见手册已知限制

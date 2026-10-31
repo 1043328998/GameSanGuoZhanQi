@@ -16,8 +16,26 @@
 	"modifiers": [ { "stat": "def", "op": "add", "value": -2 } ],
 	"desc": "2 回合内防御 -2"
   },
-  {
-	"id": "focus",
+	{
+		"id": "armor_break",
+		"name": "破甲",
+		"duration": 1,
+		"stack": "replace",
+		"debuff": true,
+		"modifiers": [ { "stat": "def", "op": "add", "value": -2 } ],
+		"desc": "1 回合内防御 -2（仅覆盖本次交战，敌方回合开始即到期）"
+	},
+	{
+		"id": "wither",
+		"name": "虚弱",
+		"duration": 2,
+		"stack": "refresh",
+		"debuff": true,
+		"modifiers": [ { "stat": "atk", "op": "add", "value": -3 } ],
+		"desc": "2 回合内攻击 -3（战后遗留，重复施加刷新持续时间）"
+	},
+	{
+		"id": "focus",
 	"name": "专注",
 	"duration": 2,
 	"stack": "replace",

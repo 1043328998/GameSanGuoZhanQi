@@ -1,0 +1,247 @@
+{
+  "generated_by": "tools/update_asset_manifest.py",
+  "categories": {
+    "icons/skills": {
+      "dir": "assets/icons/skills",
+      "note": "技能/被动共用，按技能 id；占位生成图与正式图同路径，替换即升级",
+      "items": [
+        {
+          "id": "curse_blade",
+          "state": "formal"
+        },
+        {
+          "id": "fireball",
+          "state": "formal"
+        },
+        {
+          "id": "heal",
+          "state": "formal"
+        },
+        {
+          "id": "meditation",
+          "state": "formal"
+        },
+        {
+          "id": "power_strike",
+          "state": "formal"
+        },
+        {
+          "id": "shadow_burst",
+          "state": "formal"
+        },
+        {
+          "id": "thunder_strike",
+          "state": "formal"
+        },
+        {
+          "id": "toughness",
+          "state": "formal"
+        },
+        {
+          "id": "whirlwind",
+          "state": "formal"
+        }
+      ]
+    },
+    "icons/buffs": {
+      "dir": "assets/icons/buffs",
+      "note": "按 buff id；增益绿框/减益红框语义由 buffs.json debuff 字段定",
+      "items": [
+        {
+          "id": "armor_break",
+          "state": "formal"
+        },
+        {
+          "id": "focus",
+          "state": "formal"
+        },
+        {
+          "id": "rage",
+          "state": "formal"
+        },
+        {
+          "id": "weaken",
+          "state": "formal"
+        },
+        {
+          "id": "wither",
+          "state": "formal"
+        }
+      ]
+    },
+    "icons/stats": {
+      "dir": "assets/icons/stats",
+      "note": "固定五枚；缺一枚即为 missing（无派生链）",
+      "items": [
+        {
+          "id": "atk",
+          "state": "formal"
+        },
+        {
+          "id": "def",
+          "state": "formal"
+        },
+        {
+          "id": "technique",
+          "state": "formal"
+        },
+        {
+          "id": "move",
+          "state": "formal"
+        },
+        {
+          "id": "range",
+          "state": "formal"
+        }
+      ]
+    },
+    "portraits": {
+      "dir": "assets/portraits",
+      "note": "单位头像 96×96；正式图缺失时运行时从 characters/<id>_down.png 派生（压暗+暗边）",
+      "items": [
+        {
+          "id": "archer",
+          "state": "derived"
+        },
+        {
+          "id": "bandit",
+          "state": "derived"
+        },
+        {
+          "id": "behemoth",
+          "state": "derived"
+        },
+        {
+          "id": "berserker",
+          "state": "derived"
+        },
+        {
+          "id": "golem",
+          "state": "derived"
+        },
+        {
+          "id": "heavy",
+          "state": "derived"
+        },
+        {
+          "id": "hero",
+          "state": "derived"
+        },
+        {
+          "id": "mage",
+          "state": "derived"
+        },
+        {
+          "id": "priest",
+          "state": "derived"
+        },
+        {
+          "id": "shaman",
+          "state": "derived"
+        },
+        {
+          "id": "sword",
+          "state": "derived"
+        },
+        {
+          "id": "titan",
+          "state": "derived"
+        },
+        {
+          "id": "warlock",
+          "state": "derived"
+        },
+        {
+          "id": "witchdoctor",
+          "state": "derived"
+        }
+      ]
+    },
+    "characters": {
+      "dir": "assets/characters",
+      "note": "四向像素图 <id>_<dir>.png；占位生成图与正式图同路径",
+      "items": [
+        {
+          "id": "archer",
+          "state": "formal"
+        },
+        {
+          "id": "bandit",
+          "state": "formal"
+        },
+        {
+          "id": "behemoth",
+          "state": "formal"
+        },
+        {
+          "id": "berserker",
+          "state": "formal"
+        },
+        {
+          "id": "golem",
+          "state": "formal"
+        },
+        {
+          "id": "heavy",
+          "state": "formal"
+        },
+        {
+          "id": "hero",
+          "state": "formal"
+        },
+        {
+          "id": "mage",
+          "state": "formal"
+        },
+        {
+          "id": "priest",
+          "state": "formal"
+        },
+        {
+          "id": "shaman",
+          "state": "formal"
+        },
+        {
+          "id": "sword",
+          "state": "formal"
+        },
+        {
+          "id": "titan",
+          "state": "formal"
+        },
+        {
+          "id": "warlock",
+          "state": "formal"
+        },
+        {
+          "id": "witchdoctor",
+          "state": "formal"
+        }
+      ]
+    },
+    "ui/chrome": {
+      "dir": "assets/ui/chrome",
+      "note": "面板底板/边框 9-patch（未到位前全部程序 StyleBoxFlat 绘制）",
+      "items": []
+    },
+    "ui/buttons": {
+      "dir": "assets/ui/buttons",
+      "note": "主按钮三态 <name>_{normal,hover,disabled}.png（未到位前 StyleBoxFlat 三态）",
+      "items": []
+    },
+    "fonts": {
+      "dir": "assets/fonts",
+      "note": "项目默认字体经 project.godot gui/theme/custom_font 挂载；许可文件同目录",
+      "items": [
+        {
+          "id": "NotoSansSC-Bold.ttf",
+          "state": "formal"
+        },
+        {
+          "id": "NotoSansSC-Regular.ttf",
+          "state": "formal"
+        }
+      ]
+    }
+  }
+}

@@ -7,3 +7,6 @@ NVIDIA Corporation/
 
 # Godot 翻译表的生成物（.translation 可由引擎重建）
 *.translation
+
+# Python 缓存
+__pycache__/

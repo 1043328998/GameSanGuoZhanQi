@@ -11,11 +11,12 @@ var resolver: CombatResolver
 var executor: SkillExecutor   # 阶段 A 接线：伤害/治疗效果参数统一经 damage_params_of/heal_power_of 取（表驱动）
 
 var panel: PanelContainer
-var atk_card: Dictionary = {}    # 左卡部件（panel/style/name/stats/hp_text/bar/remain/dmg_seg/dmg_label/badge）
+var atk_card: Dictionary = {}    # 左卡部件（panel/style/name/stats/hp_text/bar/remain/dmg_seg/dmg_label/badge/portrait/portrait_fb/strip）
 var def_card: Dictionary = {}    # 右卡部件
 var vs: Label                     # 中栏：VS 标志（仅表达双方交战，不承担伤害数字）
 var info: Label                   # 中栏第二行：技能名 / aoe 命中预览等补充文字
 var crit: Label                   # 中栏第三行：暴击率 %（橙色，heal 隐藏；命中率概念已隐藏不显示——默认必中）
+var _fade: Tween = null           # P2 淡入动画：show() 120ms 透明度 0→1（悬停高频触发，先杀旧 tween）
 
 
 ## 面板装配（原 main._setup_ui 的预估面板段）：双卡 + 中栏，挂到传入的 ui_layer
@@ -24,14 +25,13 @@ func build(ui_layer: CanvasLayer) -> void:
 	panel.visible = false
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 面板只读，不吃鼠标事件
 	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	panel.position = Vector2(-340, 36)  # 下移避让顶部 hint_label（y8~28 区间）
-	var fc_style := StyleBoxFlat.new()
-	fc_style.bg_color = Color(0.05, 0.06, 0.05, 0.85)
-	fc_style.content_margin_left = 14
-	fc_style.content_margin_right = 14
-	fc_style.content_margin_top = 10
-	fc_style.content_margin_bottom = 10
-	panel.add_theme_stylebox_override("panel", fc_style)
+	# P1 锚点修复：offset 代替 position（窗口 resize 后不重排错位）；下移避让顶部 hint_label
+	# P2 卡片加宽（240→264，右侧头像位）：面板半宽 350 → 372
+	panel.offset_left = -372
+	panel.offset_right = 372
+	panel.offset_top = 40
+	panel.offset_bottom = 216
+	panel.add_theme_stylebox_override("panel", UITheme.panel_style())
 	var fc_hbox := HBoxContainer.new()
 	fc_hbox.add_theme_constant_override("separation", 16)
 	fc_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -77,11 +77,20 @@ func build(ui_layer: CanvasLayer) -> void:
 
 func show() -> void:
 	if panel != null:
+		# P2 浮层淡入：120ms 透明度 0→1（TRANS_QUAD/EASE_OUT 全 UI 动效统一口径）
+		if _fade != null:
+			_fade.kill()
+		panel.modulate.a = 0.0
 		panel.visible = true
+		_fade = panel.create_tween()
+		_fade.tween_property(panel, "modulate:a", 1.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func hide() -> void:
 	if panel != null:
+		if _fade != null:
+			_fade.kill()
+			_fade = null
 		panel.visible = false
 
 
@@ -168,6 +177,17 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	card["name"].text = u.unit_name
 	var team_color := Color(0.45, 0.65, 1.0) if u.team == main.TEAM_PLAYER else Color(1.0, 0.45, 0.4)
 	card["name"].add_theme_color_override("font_color", team_color)
+	# P2 卡片队伍标识：左缘 4px 队伍色竖条 + 右上角 28px 头像位（正式图 → 角色 down 帧派生空白 → 首字兜底）
+	card["strip"].color = team_color
+	var portrait_tex: Texture2D = main.icon_db.get_portrait(u.sprite_id) if main.icon_db != null else null
+	if portrait_tex != null:
+		card["portrait"].texture = portrait_tex
+		card["portrait"].visible = true
+		card["portrait_fb"].visible = false
+	else:
+		card["portrait_fb"].text = main.icon_db.first_char(u.unit_name) if main.icon_db != null else "?"
+		card["portrait"].visible = false
+		card["portrait_fb"].visible = true
 	card["stats"].text = "攻 %d　防 %d" % [u.eff_atk(), u.eff_def()]  # eff_*：buff 修正后值（与结算同口径）
 	# HP 文字：击杀时红色大字
 	card["hp_text"].text = "HP %d → %d" % [u.hp, remain_hp]
@@ -219,16 +239,25 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	card["badge"].visible = lethal
 
 
-## 单侧卡片构建：Panel 240x130 + 名称/攻防/HP 文字 + 自绘 HP 条（底/剩余/扣除三段）+ 伤害标签 + 击杀徽章
+## 单侧卡片构建：Panel 264x130 + 左缘队伍色竖条 + 名称/攻防/HP 文字 + 自绘 HP 条 + 伤害标签
+## + 右上角头像位（P2：TextureRect 正式/派生图 + 灰底首字兜底）+ 击杀徽章
 func _build_card() -> Dictionary:
 	var card := Panel.new()
-	card.custom_minimum_size = Vector2(240, 130)
+	card.custom_minimum_size = Vector2(264, 130)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.10, 0.12, 0.10, 0.9)
 	st.set_border_width_all(2)
 	st.border_color = Color(0.35, 0.35, 0.35)
 	card.add_theme_stylebox_override("panel", st)
+
+	# P2 队伍色左缘竖条（4px 通高，颜色随单位队伍更新）——卡片归属一眼可辨
+	var strip := ColorRect.new()
+	strip.position = Vector2.ZERO
+	strip.size = Vector2(4, 130)
+	strip.color = Color(0.5, 0.5, 0.5)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(strip)
 
 	var name_l := Label.new()
 	name_l.position = Vector2(10, 6)
@@ -275,11 +304,37 @@ func _build_card() -> Dictionary:
 	dmg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(dmg_label)
 
-	# 击杀徽章：金色大字，默认隐藏，贴卡片右上角
+	# P2 头像位（右上角 28×28）：灰底首字兜底 Label 垫底，TextureRect 有图时盖在上面
+	var portrait_fb := Label.new()
+	portrait_fb.position = Vector2(226, 8)
+	portrait_fb.size = Vector2(28, 28)
+	portrait_fb.add_theme_font_size_override("font_size", 16)
+	portrait_fb.add_theme_color_override("font_color", Color(0.75, 0.78, 0.75))
+	portrait_fb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	portrait_fb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	portrait_fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fb_bg := ColorRect.new()  # 兜底灰底（压在文字下）
+	fb_bg.position = Vector2.ZERO
+	fb_bg.size = Vector2(28, 28)
+	fb_bg.color = Color(0.16, 0.18, 0.16)
+	fb_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait_fb.add_child(fb_bg)
+	portrait_fb.move_child(fb_bg, 0)
+	card.add_child(portrait_fb)
+	var portrait := TextureRect.new()
+	portrait.position = Vector2(226, 8)
+	portrait.size = Vector2(28, 28)
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.visible = false
+	card.add_child(portrait)
+
+	# 击杀徽章：金色大字，默认隐藏，右上区（避让头像位：左移 + 缩一号）
 	var badge := Label.new()
 	badge.text = "击杀！"
-	badge.position = Vector2(168, 2)
-	badge.add_theme_font_size_override("font_size", 20)
+	badge.position = Vector2(148, 4)
+	badge.add_theme_font_size_override("font_size", 18)
 	badge.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.visible = false
@@ -287,4 +342,5 @@ func _build_card() -> Dictionary:
 
 	return {"panel": card, "style": st, "name": name_l, "stats": stats_l,
 		"hp_text": hp_text, "bar": bar, "remain": remain, "dmg_seg": dmg_seg,
-		"dmg_label": dmg_label, "badge": badge}
+		"dmg_label": dmg_label, "badge": badge,
+		"portrait": portrait, "portrait_fb": portrait_fb, "strip": strip}

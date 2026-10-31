@@ -78,5 +78,20 @@
 	"type": "passive",
 	"effects": [{ "kind": "mp_regen", "value": 2 }],
 	"desc": "被动：每回合 MP 回复 +2"
+  },
+  {
+	"id": "curse_blade",
+	"name": "咒刃",
+	"type": "active",
+	"target": "unit_enemy",
+	"range": 1,
+	"cooldown": 2,
+	"mp_cost": 2,
+	"effects": [
+		{ "func": "apply_buff", "buff": "armor_break", "to": "target" },
+		{ "func": "damage", "power": 2 },
+		{ "func": "apply_buff", "buff": "wither", "to": "target" }
+	],
+	"desc": "近战单体：战前施加破甲（目标防御 -2，覆盖本次交战）→ atk+2 伤害并照常反击 → 战后遗留虚弱（目标攻击 -3，持续 2 回合，重复施加刷新）"
   }
 ]

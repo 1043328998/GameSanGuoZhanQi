@@ -1,0 +1,17 @@
+字体授权说明（SIL Open Font License 1.1）
+=====================================
+
+本目录字体：Noto Sans SC（Regular / Bold）
+来源：Google Noto 字体项目（与 matplotlib 运行时捆绑版本同源）
+许可：SIL Open Font License 1.1（OFL）
+
+OFL 要点：
+- 允许自由使用、研究、修改、再分发（含随游戏/软件嵌入销售）；
+- 允许将字体嵌入文档、游戏、应用程序；
+- 禁止单独出售字体文件本身；
+- 修改版若再发布需改名（Derivatives Renaming Restrictions），
+  本项目未做修改，直接原样嵌入；
+- 保留本说明与版权信息即可合规。
+
+版权：(c) 2012-2024 Google LLC. All Rights Reserved.
+许可全文：https://openfontlicense.org

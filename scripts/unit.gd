@@ -50,11 +50,15 @@ var sprite_id := ""             # 贴图基名 = 职业 class id（如 "mage"）
 var _body: ColorRect
 var _border_segs: Array[ColorRect] = []  # 选中框 = footprint 四边细框（Stage 2.6：大单位沿外轮廓高亮）
 var _info_border_segs: Array[ColorRect] = []  # 信息查看白框：与黄框同几何四边细框，独立开关/颜色
+var _info_backing: ColorRect       # 信息查看衬底（P1）：footprint 范围深色半透明底，与白框同步显隐
 var _selected := false              # 行动选中（黄框）状态——白框优先级判定用
 var info_highlighted := false       # 信息查看白框开关（被行动选中时由 _refresh_info_border 压制）
-var _label: Label
+var _pulse_t := 0.0                 # 选中呼吸动画相位（P1：选中框透明度正弦脉动）
+var _hp_text: Label           # HP 数字（P2：画进 HP 条内，白字黑描边——头顶大数字标签已删除）
+var _hp_inset := 1.0          # HP 条填充内边距（1=常规；大型单位 3，给 2px 金框留位）
 var _sprite: Sprite2D        # 贴图渲染层（有贴图时显示、隐藏 _body；无贴图隐藏）
-var _hp_bar_bg: ColorRect    # HP 条底色（色块上方，与 MP 条一上一下同风格）
+var _buff_marks: HBoxContainer  # 常驻 buff 指示行（单位头顶上方；红框减益/绿框增益 + 剩余回合角标）
+var _hp_bar_bg: ColorRect    # HP 条底框（色块内部顶缘；大型单位为 2px 金框）
 var _hp_bar_fill: ColorRect  # HP 条绿色填充段
 var _mp_bar_bg: ColorRect    # MP 条底色（max_mp=0 时不创建）
 var _mp_bar_fill: ColorRect  # MP 条蓝色填充段
@@ -122,7 +126,8 @@ func _build_visuals() -> void:
 	var vo := _visual_offset()  # 视觉中心偏移：2×2@64 = (32,32)，1×1 = (0,0)
 	var s := cell_size * size - 12  # 色块边长：1×1 = cell_size-12（旧值），2×2@64 = 116
 
-	# 选中指示框（黄色描边）：四边细框拼出 footprint 外轮廓，外沿外扩 2px、线宽 3px
+	# 选中指示框（P1：3px 队伍色 + 呼吸脉动——玩家蓝青 / 敌人红橙，替代旧统一黄色）
+	# 四边细框拼出 footprint 外轮廓，外沿外扩 2px、线宽 3px
 	# 半边长 o2 = cell_size×size/2 + 2（1×1@64 = 34，与旧单框 s+8=68 全等，向后兼容）
 	var o2 := cell_size * size / 2.0 + 2.0
 	var outer := cell_size * size + 4.0
@@ -132,15 +137,26 @@ func _build_visuals() -> void:
 		[Vector2(-o2, -o2) + vo, Vector2(3, outer)],     # 左
 		[Vector2(o2 - 3, -o2) + vo, Vector2(3, outer)],  # 右
 	]
+	var sel_color := Color(0.50, 0.74, 1.0) if team == "player" else Color(1.0, 0.54, 0.46)
 	for seg: Array in segs:
 		var r := ColorRect.new()
 		r.size = seg[1]
 		r.position = seg[0]
-		r.color = Color(1.0, 0.95, 0.3)
+		r.color = sel_color
 		r.visible = false
 		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(r)
 		_border_segs.append(r)
+
+	# 信息查看衬底（P1）：footprint 全幅深色半透明底，压在单位本体之下、棋盘之上——
+	# 白框出现时本格视觉降噪（白框 + 衬底 = 明确的"查看态"），与白框同步显隐
+	_info_backing = ColorRect.new()
+	_info_backing.size = Vector2(outer, outer)
+	_info_backing.position = Vector2(-o2, -o2) + vo
+	_info_backing.color = Color(0.05, 0.07, 0.10, 0.30)
+	_info_backing.visible = false
+	_info_backing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_info_backing)
 
 	# 信息查看指示框（白色四边细框）：与黄色行动选中框同一套边（同几何、同线宽），独立开关/颜色。
 	# 状态优先级：行动选中（黄）> 信息查看（白）——被选中行动时白框不显示（见 _refresh_info_border）
@@ -162,50 +178,56 @@ func _build_visuals() -> void:
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_body)
 
-	# HP 标签，居中显示；字号随 cell_size 缩放：max(12, cell_size/4)（48→12 / 64→16 / 96→24）
-	_label = Label.new()
-	_label.text = str(hp)
-	_label.add_theme_font_size_override("font_size", maxi(12, cell_size / 4))
-	_label.size = Vector2(cell_size, cell_size)
-	_label.position = Vector2(-cell_size / 2.0, -cell_size / 2.0) + vo  # 标签盒中心 = footprint 中心
-	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_label)
-
-	# 状态条组：HP 条在上、MP 条在下，贴在一起放在色块内部下方（组底 = 色块底）
-	# 尺寸推导（硬约束：全部视觉元素 |y| ≤ cell_size×size/2 - 1，cell_size ∈ [48,96] 均成立）：
-	#   色块半高 s/2 = (cell_size×size-12)/2 = cell_size×size/2 - 6，组底贴色块底即 ≤ cell_size×size/2 - 1 ✓ 恒成立
-	#   条高 bar_h = max(3, cell_size/13)（48→3 / 64→4 / 96→7）；单条占高 bar_h+2（边框各 1px）
-	#   组高 G = 2*(bar_h+2) + 2（间隙 2px）；组顶 = cell_size/2 - 6 - G
-	#     cell_size=48: 组顶 6、G=12、组底 18 = 色块底(18)
-	#     cell_size=64: 组顶 12、G=14、组底 26 = 色块底(26)
-	#     cell_size=96: 组顶 22、G=20、组底 42 = 色块底(42)
-	#   选中框 s+8 = cell_size-4，半高 cell_size/2-2 ≤ cell_size/2-1 ✓（不再外扩）
-	# 每条 = 深色边框底 Color(0.06,0.06,0.08) + 填充段盖内部（宽按内宽 bar_w-2 比例，不盖边框）
-	# 填充色：绿 HP / 蓝 MP；黑边框保证任何地形上都清晰；单位阵亡随节点消失，无需特殊处理
-	var bar_h := maxi(3, cell_size / 13)
+	# P2 状态条组（头顶合并）：HP 数字画进 HP 条内（白字黑描边），整组贴色块内部顶缘。
+	# 常规：HP 条高 12（底框 1px 暗边当框），数字 9px；大型单位（size≥2）：HP 条高 16 + 2px 金框，数字 11px。
+	# 位置约束：组顶 = -s/2 + 3 ≥ -cell_size×size/2 + 3，全部视觉元素仍在 footprint 内。
+	# MP 条（4px 高 + 2px 暗边）紧随 HP 条下方（间隙 2px）；max_mp=0 的单位不创建不显示（预留几何不变）。
+	# 每组 = 底框 ColorRect + 填充段（内缩 _hp_inset，宽按比例）+ HP 条内数字 Label（最后加，压在填充之上）
+	var is_boss := size >= 2
+	var hp_h := 16 if is_boss else 12
+	_hp_inset = 3.0 if is_boss else 1.0
 	var bar_w := cell_size - 24
-	var group_h := 2 * (bar_h + 2) + 2
-	var group_y := s / 2.0 - group_h  # 组底贴色块底（色块半高 s/2，随 size 缩放）
-	# HP 条（上）
+	var group_y := -s / 2.0 + 3.0  # 组顶贴色块内部顶缘（色块顶 = -s/2）
+	# HP 条（上）：大型单位底框用金色当 2px 框（内缩 2 的暗底 + 内缩 3 的填充）
 	_hp_bar_bg = ColorRect.new()
-	_hp_bar_bg.size = Vector2(bar_w, bar_h + 2)
-	_hp_bar_bg.position = Vector2(-bar_w / 2.0, group_y) + vo  # 状态条组贴色块底（色块底已随 vo 偏移）
-	_hp_bar_bg.color = Color(0.06, 0.06, 0.08)
+	_hp_bar_bg.size = Vector2(bar_w, hp_h)
+	_hp_bar_bg.position = Vector2(-bar_w / 2.0, group_y) + vo
+	if is_boss:
+		_hp_bar_bg.color = Color(1.0, 0.82, 0.25)  # Boss 金框
+	else:
+		_hp_bar_bg.color = Color(0.06, 0.06, 0.08)
 	_hp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hp_bar_bg)
+	if is_boss:
+		var inner := ColorRect.new()  # 金框内的暗底
+		inner.position = Vector2(2, 2)
+		inner.size = Vector2(bar_w - 4, hp_h - 4)
+		inner.color = Color(0.06, 0.06, 0.08)
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hp_bar_bg.add_child(inner)
 	_hp_bar_fill = ColorRect.new()
-	_hp_bar_fill.position = Vector2(1, 1)
+	_hp_bar_fill.position = Vector2(_hp_inset, _hp_inset)
 	_hp_bar_fill.color = Color(0.35, 0.80, 0.35)
 	_hp_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar_bg.add_child(_hp_bar_fill)
+	# HP 数字：画在条内（P2 合并头顶元素），白字 2px 黑描边保证绿条/金框上都可读
+	_hp_text = Label.new()
+	_hp_text.text = str(hp)
+	_hp_text.add_theme_font_size_override("font_size", hp_h - (5 if is_boss else 3))
+	_hp_text.add_theme_color_override("font_color", Color(0.95, 0.97, 0.95))
+	_hp_text.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.06))
+	_hp_text.add_theme_constant_override("outline_size", 2)
+	_hp_text.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_bar_bg.add_child(_hp_text)
 	_refresh_hp_bar()
-	# MP 条（下，与 HP 条间隙 2px）；max_mp=0 的单位不创建不显示
+	# MP 条（下，与 HP 条间隙 2px，高度恒定 6 = 4 填充 + 2 暗边，几何不随 max_mp 变化）
 	if max_mp > 0:
 		_mp_bar_bg = ColorRect.new()
-		_mp_bar_bg.size = Vector2(bar_w, bar_h + 2)
-		_mp_bar_bg.position = Vector2(-bar_w / 2.0, group_y + bar_h + 2 + 2) + vo
+		_mp_bar_bg.size = Vector2(bar_w, 6)
+		_mp_bar_bg.position = Vector2(-bar_w / 2.0, group_y + hp_h + 2) + vo
 		_mp_bar_bg.color = Color(0.06, 0.06, 0.08)
 		_mp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_mp_bar_bg)
@@ -223,6 +245,14 @@ func _build_visuals() -> void:
 	add_child(_sprite)
 	move_child(_sprite, 1)
 	_update_sprite()
+
+	# 常驻 buff 指示行（单位头顶上方，任何选中状态下都可见）：
+	# 每 buff 一个 16×16 指示块（暗底 + 红/绿 2px 边框 + 剩余回合数字），整行按内容居中
+	_buff_marks = HBoxContainer.new()
+	_buff_marks.add_theme_constant_override("separation", 2)
+	_buff_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 不拦截棋盘点击
+	add_child(_buff_marks)
+	refresh_buff_marks()
 
 	refresh_tint()
 
@@ -317,11 +347,26 @@ func _update_sprite() -> void:
 
 ## 选中状态框显隐：四边细框同步开关（大单位 = 整只 footprint 外轮廓高亮）
 ## 同时刷新白框——行动选中变化时白框让位/恢复（黄框优先级高于白框）
+## P1：选中时开启呼吸动画（_process 正弦脉动），取消选中立即停表复位透明度
 func set_selected(value: bool) -> void:
 	_selected = value
 	for r: ColorRect in _border_segs:
 		r.visible = value
+		r.modulate = Color.WHITE
+	if value:
+		_pulse_t = 0.0
+	set_process(value)
 	_refresh_info_border()
+
+
+## 选中呼吸动画（P1）：选中框透明度 0.72~1.0 正弦脉动（约 1.8s 周期），仅选中时运行
+func _process(delta: float) -> void:
+	if not _selected:
+		return
+	_pulse_t += delta
+	var a := 0.72 + 0.28 * sin(_pulse_t * 3.5)
+	for r: ColorRect in _border_segs:
+		r.modulate.a = a
 
 
 ## 信息查看白框开关：与行动选中黄框互斥展示（优先级见 _refresh_info_border）
@@ -332,40 +377,49 @@ func set_info_highlighted(value: bool) -> void:
 
 ## 白框显隐统一出口——状态优先级：行动选中（黄框）> 信息查看（白框）。
 ## 被选中行动时不显示白框；取消行动选中后若 info_highlighted 仍为真则白框自动恢复
+## 白框与深色衬底同步显隐（P1：白框 + 衬底 = 明确的"查看态"）
 func _refresh_info_border() -> void:
+	var show := info_highlighted and not _selected
 	for r: ColorRect in _info_border_segs:
-		r.visible = info_highlighted and not _selected
+		r.visible = show
+	if _info_backing != null:
+		_info_backing.visible = show
 
 
-## 本回合已行动则置灰提示（色块与贴图同步置灰）
+## 本回合已行动则置灰提示（色块/贴图/状态条整组同步置灰；P1：降到 0.45 强化"已行动"识别）
 func refresh_tint() -> void:
 	if _body != null:
-		_body.modulate = Color(0.55, 0.55, 0.55) if moved else Color.WHITE
+		_body.modulate = Color(0.45, 0.45, 0.45) if moved else Color.WHITE
 	if _sprite != null:
 		_sprite.modulate = _body.modulate if _body != null else Color.WHITE
+	# P2：血蓝条随整组降饱和（HP 数字是条内子节点，随底框一并处理）
+	if _hp_bar_bg != null:
+		_hp_bar_bg.modulate = _body.modulate if _body != null else Color.WHITE
+	if _mp_bar_bg != null:
+		_mp_bar_bg.modulate = _body.modulate if _body != null else Color.WHITE
 
 
 ## 受到伤害并刷新 HP 显示与 HP 条
 func take_damage(amount: int) -> void:
 	hp = maxi(0, hp - amount)
-	if _label != null:
-		_label.text = str(hp)
+	if _hp_text != null:
+		_hp_text.text = str(hp)
 	_refresh_hp_bar()
 
 
 ## 受到治疗并刷新 HP 显示与 HP 条（不会超过 max_hp）
 func heal(amount: int) -> void:
 	hp = mini(max_hp, hp + amount)
-	if _label != null:
-		_label.text = str(hp)
+	if _hp_text != null:
+		_hp_text.text = str(hp)
 	_refresh_hp_bar()
 
 
-## 刷新 HP 绿条填充段宽度（按内宽 = 条宽-2 的比例，填充不盖边框）
+## 刷新 HP 绿条填充段宽度（按内宽 = 条宽 − 2×_hp_inset 的比例；inset 给暗边/金框留位）
 func _refresh_hp_bar() -> void:
 	if _hp_bar_fill != null and max_hp > 0:
-		var inner_w := _hp_bar_bg.size.x - 2.0
-		_hp_bar_fill.size = Vector2(inner_w * float(hp) / float(max_hp), _hp_bar_bg.size.y - 2.0)
+		var inner_w := _hp_bar_bg.size.x - 2.0 * _hp_inset
+		_hp_bar_fill.size = Vector2(inner_w * float(hp) / float(max_hp), _hp_bar_bg.size.y - 2.0 * _hp_inset)
 
 
 ## 消耗法力值：不足返回 false 且不扣；成功扣除并刷新蓝条
@@ -423,6 +477,7 @@ func add_buff(def: Dictionary, source: String) -> void:
 			for b: BattleBuff in buffs:
 				if b.id == bid:
 					b.remaining = int(def.get("duration", 1))  # 重置剩余回合；来源保持首次施加者
+					refresh_buff_marks()
 					return
 			buffs.append(BattleBuff.create(def, source))
 		"stack":
@@ -436,6 +491,7 @@ func add_buff(def: Dictionary, source: String) -> void:
 		_:  # replace
 			remove_buff(bid)
 			buffs.append(BattleBuff.create(def, source))
+	refresh_buff_marks()
 
 
 ## 移除指定 id 的全部 buff；返回是否移除了实例
@@ -444,7 +500,10 @@ func remove_buff(bid: String) -> bool:
 	for i: int in range(buffs.size() - 1, -1, -1):
 		if buffs[i].id == bid:
 			buffs.remove_at(i)
-	return buffs.size() != n
+	if buffs.size() != n:
+		refresh_buff_marks()
+		return true
+	return false
 
 
 ## 回合边界统一衰减（main 回合循环调用，与冷却 -1 同一处、同一边界定义）：
@@ -457,6 +516,8 @@ func tick_buffs() -> bool:
 		if b.remaining <= 0:
 			buffs.remove_at(i)
 			expired = true
+	if expired:
+		refresh_buff_marks()
 	return expired
 
 
@@ -492,3 +553,45 @@ func _refresh_mp_bar() -> void:
 	if _mp_bar_fill != null and max_mp > 0:
 		var inner_w := _mp_bar_bg.size.x - 2.0
 		_mp_bar_fill.size = Vector2(inner_w * float(mp) / float(max_mp), _mp_bar_bg.size.y - 2.0)
+
+
+## ---- 常驻 buff 指示行（战场可视化，与底部抽屉 buff 芯片同口径：红框减益 / 绿框增益 + 剩余回合） ----
+
+## 全量重建头顶 buff 指示行；buff 列表变化统一出口（施加/移除/到期衰减/读档重建后均调用）
+## 视觉约束：行底 = 色块顶 - 6，整行按指示块数量水平居中于 footprint 视觉中心
+func refresh_buff_marks() -> void:
+	if _buff_marks == null:
+		return
+	for child: Node in _buff_marks.get_children():
+		child.queue_free()
+	for b: BattleBuff in buffs:
+		_buff_marks.add_child(_make_buff_mark(b))
+	# 行宽纯算术（16×N + 间隙 2×(N-1)）：容器布局在下一帧才排序，不读 child.size
+	var n := buffs.size()
+	var w := n * 16.0 + maxi(0, n - 1) * 2.0
+	# 行底 = 色块顶(-cell_size×size/2 + 6) 上方再抬 6px → 行顶 = -cell_size×size/2 - 16，整行水平居中于视觉中心
+	var top := -cell_size * size / 2.0 - 16.0
+	_buff_marks.position = Vector2(-w / 2.0, top) + _visual_offset()
+	_buff_marks.visible = n > 0
+
+
+## 单个 buff 指示块：暗底 16×16 Panel + 2px 语义色边框（debuff 红 / 增益绿）+ 剩余回合数字
+func _make_buff_mark(b: BattleBuff) -> Panel:
+	var border := Color(0.95, 0.35, 0.35) if bool(b.def.get("debuff", false)) else Color(0.40, 0.90, 0.50)
+	var p := Panel.new()
+	p.custom_minimum_size = Vector2(16, 16)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.10, 0.88)
+	sb.set_border_width_all(2)
+	sb.border_color = border
+	p.add_theme_stylebox_override("panel", sb)
+	var l := Label.new()
+	l.text = str(b.remaining)
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_color_override("font_color", border)
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(l)
+	return p

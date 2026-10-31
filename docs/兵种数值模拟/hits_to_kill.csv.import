@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://c4c7c6jvmbsym"
+
+[deps]
+
+files=["res://docs/兵种数值模拟/hits_to_kill.轻步兵.translation", "res://docs/兵种数值模拟/hits_to_kill.重盾兵.translation", "res://docs/兵种数值模拟/hits_to_kill.剑卫.translation", "res://docs/兵种数值模拟/hits_to_kill.武术家.translation", "res://docs/兵种数值模拟/hits_to_kill.枪兵.translation", "res://docs/兵种数值模拟/hits_to_kill.弓兵.translation", "res://docs/兵种数值模拟/hits_to_kill.长弓兵.translation", "res://docs/兵种数值模拟/hits_to_kill.弓骑兵.translation", "res://docs/兵种数值模拟/hits_to_kill.投石机.translation", "res://docs/兵种数值模拟/hits_to_kill.谋士.translation", "res://docs/兵种数值模拟/hits_to_kill.策士.translation", "res://docs/兵种数值模拟/hits_to_kill.咒师.translation", "res://docs/兵种数值模拟/hits_to_kill.医师.translation", "res://docs/兵种数值模拟/hits_to_kill.轻骑兵.translation", "res://docs/兵种数值模拟/hits_to_kill.掠袭骑兵.translation", "res://docs/兵种数值模拟/hits_to_kill.重骑兵.translation"]
+
+source_file="res://docs/兵种数值模拟/hits_to_kill.csv"
+dest_files=["res://docs/兵种数值模拟/hits_to_kill.轻步兵.translation", "res://docs/兵种数值模拟/hits_to_kill.重盾兵.translation", "res://docs/兵种数值模拟/hits_to_kill.剑卫.translation", "res://docs/兵种数值模拟/hits_to_kill.武术家.translation", "res://docs/兵种数值模拟/hits_to_kill.枪兵.translation", "res://docs/兵种数值模拟/hits_to_kill.弓兵.translation", "res://docs/兵种数值模拟/hits_to_kill.长弓兵.translation", "res://docs/兵种数值模拟/hits_to_kill.弓骑兵.translation", "res://docs/兵种数值模拟/hits_to_kill.投石机.translation", "res://docs/兵种数值模拟/hits_to_kill.谋士.translation", "res://docs/兵种数值模拟/hits_to_kill.策士.translation", "res://docs/兵种数值模拟/hits_to_kill.咒师.translation", "res://docs/兵种数值模拟/hits_to_kill.医师.translation", "res://docs/兵种数值模拟/hits_to_kill.轻骑兵.translation", "res://docs/兵种数值模拟/hits_to_kill.掠袭骑兵.translation", "res://docs/兵种数值模拟/hits_to_kill.重骑兵.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

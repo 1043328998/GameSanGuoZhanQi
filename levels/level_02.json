@@ -38,7 +38,8 @@
 	  "class": "berserker",
 	  "level": 2,
 	  "x": 4,
-	  "y": 6
+	  "y": 6,
+	  "skills": ["whirlwind", "power_strike", "curse_blade"]
 	},
 	{
 	  "team": "player",

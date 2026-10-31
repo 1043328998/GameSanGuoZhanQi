@@ -53,6 +53,8 @@ enum State { IDLE, SELECTED, MOVING, COMMAND, TARGETING }
 var state: State = State.IDLE
 var move_from_cell := Vector2i(-1, -1)  # 移动前的格子备份（右键撤销用）
 var _last_preview_cell := Vector2i(-1, -1)  # 移动路径预览去重：上次悬停格（变化才重绘）
+var _legend_selected_shown := false    # 图例气泡一次性标记：进入过 SELECTED（每局一次）
+var _legend_targeting_shown := false   # 图例气泡一次性标记：进入过 TARGETING（每局一次）
 
 var busy := false      # 移动补间 / 敌人回合进行中，冻结玩家操作
 # game_over / winner / turn_no 已收归 GameManager（阶段 3，回合状态唯一真相源），经 game_manager.* 访问
@@ -111,7 +113,8 @@ func _ready() -> void:
 	hud.icon_db = icon_db
 	# HUD 与预估面板装配（原 _setup_ui 内联）：targeting/resolver 在 _build_world 后注入 forecast
 	hud.build()
-	forecast.build(hud.ui_layer)
+	hud.refresh_hint()  # 开局即显示 IDLE 上下文提示（否则首帧提示条为空，点选后才刷新）
+	forecast.build(hud.popup_layer)  # 预估面板进 LAYER_POPUP 浮层（P1：与 HUD 分层，杜绝互压）
 	# 数据目录加载（2026-10-29 迁入 CatalogDB）：技能/职业/AI 性格
 	catalog = CatalogDB.new()
 	skill_defs = catalog.load_skills()
@@ -312,6 +315,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_handle_hover()
 	elif event is InputEventKey and event.keycode == KEY_F9 and event.pressed and not event.echo:
 		gm_panel.toggle()
+	elif event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
+		# Esc = 右键取消的键盘别名（P1：方案「?」帮助承诺的快捷键；与右键同一分派出口）
+		_on_right_click()
+	elif event is InputEventKey and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER) \
+			and event.pressed and not event.echo:
+		# 结束回合快捷键（主按钮 tooltip 同步标注）；指令菜单/目标选择中不抢按键
+		if state != State.COMMAND and state != State.TARGETING:
+			_on_end_turn_pressed()
 	elif event is InputEventKey and event.keycode == KEY_SPACE:
 		space_held = event.pressed
 		if not event.pressed and space_panning:
@@ -340,12 +351,20 @@ func _setup_camera() -> void:
 
 ## 统一状态切换入口：所有状态变更必须经过这里
 ## 负责通用清理：离开 TARGETING 隐藏战斗预估面板、非 COMMAND 隐藏指令菜单
+## P1：首次进入 SELECTED / TARGETING 时弹一次性图例气泡（高亮语义提示，3s 自动隐去）
 func _set_state(s: State) -> void:
 	if state == State.TARGETING and s != State.TARGETING:
 		forecast.hide()
 	if s != State.COMMAND:
 		hud.hide_command_menu()
 	state = s
+	hud.refresh_hint()  # 提示条上下文文案随状态切换（统一经此出口，调用方不换地方）
+	if s == State.SELECTED and not _legend_selected_shown:
+		_legend_selected_shown = true
+		hud.show_legend("蓝格 = 移动范围 · 红格 = 可攻击目标")
+	elif s == State.TARGETING and not _legend_targeting_shown:
+		_legend_targeting_shown = true
+		hud.show_legend("红格 = 合法目标 · 紫格 = 技能波及 · 右键/Esc 返回")
 
 
 ## 回到 IDLE：清技能目标状态、取消选中、清除范围高亮（菜单/预览由 _set_state 清理）
@@ -845,8 +864,8 @@ func _run_enemy_turn() -> void:
 	busy = true
 	game_manager.start_enemy_turn()
 	hud.end_turn_button.disabled = true
-	hud.save_button.disabled = true   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
-	hud.load_button.disabled = true   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
+	hud.set_save_enabled(false)   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
+	hud.set_load_enabled(false)   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
 	# 敌方回合开始：冷却推进 1 回合（最低 0）+ buff 衰减（与冷却同边界）+ 按玩家同款公式回蓝（含被动加成）——与玩家回合完全对称
 	for e in units:
 		if is_instance_valid(e) and e.team == TEAM_ENEMY:
@@ -863,8 +882,8 @@ func _run_enemy_turn() -> void:
 	game_manager.advance_turn()  # 一个完整敌我轮次结束，回合计数 +1
 	hud.refresh_turn_label()
 	hud.end_turn_button.disabled = false
-	hud.save_button.disabled = false
-	hud.load_button.disabled = false
+	hud.set_save_enabled(true)
+	hud.set_load_enabled(true)
 	for u in units:
 		if is_instance_valid(u) and u.team == TEAM_PLAYER:
 			u.moved = false
@@ -902,8 +921,8 @@ func _finish_game(winner: String) -> void:
 	hud.message_label.text = text
 	hud.message_label.visible = true
 	hud.end_turn_button.disabled = true
-	hud.save_button.disabled = true   # 终局后禁止保存（战斗已结束，快照无意义）
-	hud.load_button.disabled = false  # 终局后允许读档重开（从存档恢复）
+	hud.set_save_enabled(false)   # 终局后禁止保存（战斗已结束，快照无意义）
+	hud.set_load_enabled(true)    # 终局后允许读档重开（从存档恢复）
 	if winner == TEAM_PLAYER:
 		saver.record_progress()  # 通关标记写回存档 progress.cleared_levels（玩家胜利才记录）
 		# 战役推进（阶段 5a）：延时后重载场景，新实例的选关逻辑自动选中下一未通关关；

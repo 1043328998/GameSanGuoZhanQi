@@ -23,18 +23,19 @@ const CRIT_MAX := 50
 const CRIT_MUL := 1.6
 
 
-## 伤害公式：max(1, 攻击方atk - 目标def - 目标所在格森林防御加成)
+## 伤害公式：max(0, 攻击方atk - 目标def - 目标所在格森林防御加成)
 ## 森林加成仅对 1×1 单位生效（Stage 2.6 大单位免疫地貌正向加成；未来惩罚类效果全员生效）
+## 纯减法无保底（兵种职业设定 v2）：atk≤def 时伤害为 0，仅在 攻击F vs 防御S+++ 时打不动
 func calc_damage(attacker: Unit, target: Unit) -> int:
-	var forest_bonus := 2 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(1, attacker.eff_atk() - target.eff_def() - forest_bonus)
+	var forest_bonus := 4 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
+	return maxi(0, attacker.eff_atk() - target.eff_def() - forest_bonus)
 
 
-## 技能伤害公式：max(1, 施法者atk + skill.power - 目标def - 森林加成2)
-## 普攻与技能共用森林加成与保底 1 点，技能额外叠 power 作为爆发来源
+## 技能伤害公式：max(0, 施法者atk + skill.power - 目标def - 森林加成4)
+## 普攻与技能共用森林加成与零保底，技能额外叠 power 作为爆发来源
 func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
-	var forest_bonus := 2 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(1, caster.eff_atk() + int(def.get("power", 0)) - target.eff_def() - forest_bonus)
+	var forest_bonus := 4 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
+	return maxi(0, caster.eff_atk() + int(def.get("power", 0)) - target.eff_def() - forest_bonus)
 
 
 ## 反击判定 + 反击伤害（预估面板与结算共用，保证两处逻辑一致）：

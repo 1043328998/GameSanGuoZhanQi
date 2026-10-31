@@ -425,17 +425,20 @@ func _terrain_color(t: int, h: int) -> Color:
 			return COLOR_PLAIN_H[idx]
 
 
-## 在图集指定坐标格绘制一个带深色边框线的纯色块（at 为图集格子坐标，与 create_tile 一一对应）
-## 边框线让相邻范围格之间自带分隔，呈现火纹式"范围地砖"质感
+## 在图集指定坐标格绘制「描边 + 淡填充」高亮块（at 为图集格子坐标，与 create_tile 一一对应）
+## P1 高亮改版：填充 alpha 降到 45%（地形/棋子透过淡填充仍可辨），语义色 3px 粗描边提饱和——
+## 格子语义靠颜色认（蓝=移动 红=攻击 绿=治疗 橙=射程 紫=波及），不再用统一暗线网格
 func _draw_tile(img: Image, at: Vector2i, color: Color) -> void:
 	var ox := at.x * cell_size
 	var oy := at.y * cell_size
-	img.fill_rect(Rect2i(ox, oy, cell_size, cell_size), color)
-	var line_w := 2
-	img.fill_rect(Rect2i(ox, oy, cell_size, line_w), COLOR_LINE)
-	img.fill_rect(Rect2i(ox, oy + cell_size - line_w, cell_size, line_w), COLOR_LINE)
-	img.fill_rect(Rect2i(ox, oy, line_w, cell_size), COLOR_LINE)
-	img.fill_rect(Rect2i(ox + cell_size - line_w, oy, line_w, cell_size), COLOR_LINE)
+	var fill := Color(color.r, color.g, color.b, color.a * 0.45)
+	img.fill_rect(Rect2i(ox, oy, cell_size, cell_size), fill)
+	var border := Color(color.r, color.g, color.b, minf(1.0, color.a * 1.8 + 0.15))
+	var line_w := maxi(3, cell_size / 20)
+	img.fill_rect(Rect2i(ox, oy, cell_size, line_w), border)
+	img.fill_rect(Rect2i(ox, oy + cell_size - line_w, cell_size, line_w), border)
+	img.fill_rect(Rect2i(ox, oy, line_w, cell_size), border)
+	img.fill_rect(Rect2i(ox + cell_size - line_w, oy, line_w, cell_size), border)
 
 
 ## 路径预览图块（atlas 第 3 行）：深色半透明底 + 白色圆点，铺在 BFS 路径格与落位 footprint 轮廓上

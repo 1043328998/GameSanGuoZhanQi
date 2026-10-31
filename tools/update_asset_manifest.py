@@ -1,0 +1,141 @@
+# -*- coding: utf-8 -*-
+"""资产清单生成器（P1：战场UI评审与优化方案 §3.3 的 manifest 看板）。
+
+扫描 data/*.json 的需求 id 与 assets/ 下的实际文件，输出 assets/manifest.json：
+每个资产标记三态之一——
+    formal   正式图就位（文件存在；占位生成图与正式图同路径，美术替换后仍标 formal，
+             本工具不区分二者，交接以美术口头/工单为准）
+    derived  程序派生空白资源（portraits 类目：正式图缺失时运行时从角色 down 帧派生）
+    missing  完全缺失（程序兜底：哈希色块 / 首字）
+
+用法（项目根或任意目录运行均可）：
+    python tools/update_asset_manifest.py
+"""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+ASSETS = ROOT / "assets"
+MANIFEST = ASSETS / "manifest.json"
+
+
+def load_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 - 清单工具：坏文件标错误而不是中断全盘
+        print(f"  ! 读取失败 {path.name}: {exc}")
+        return {}
+
+
+def item_state(category_dir: Path, asset_id: str, derived_ok: bool = False) -> str:
+    """单资产三态判定：文件存在 = formal；可派生 = derived；否则 missing。"""
+    if (category_dir / f"{asset_id}.png").exists():
+        return "formal"
+    return "derived" if derived_ok else "missing"
+
+
+def scan() -> dict:
+    skills = load_json(DATA / "skills.json")
+    buffs = load_json(DATA / "buffs.json")
+    classes = load_json(DATA / "classes.json")
+
+    def ids_of(table: dict) -> list:
+        # data 表两种形态兼容：{"id": {...}} 目录 或 [...] 数组
+        if isinstance(table, dict):
+            return sorted(table.keys())
+        return sorted(str(e.get("id", "")) for e in table if isinstance(e, dict))
+
+    skill_ids = ids_of(skills)
+    buff_ids = ids_of(buffs)
+    class_ids = ids_of(classes)
+    stats_dir = ASSETS / "icons" / "stats"
+
+    categories = {
+        "icons/skills": {
+            "dir": "assets/icons/skills",
+            "note": "技能/被动共用，按技能 id；占位生成图与正式图同路径，替换即升级",
+            "items": [{"id": i, "state": item_state(ASSETS / "icons" / "skills", i)} for i in skill_ids],
+        },
+        "icons/buffs": {
+            "dir": "assets/icons/buffs",
+            "note": "按 buff id；增益绿框/减益红框语义由 buffs.json debuff 字段定",
+            "items": [{"id": i, "state": item_state(ASSETS / "icons" / "buffs", i)} for i in buff_ids],
+        },
+        "icons/stats": {
+            "dir": "assets/icons/stats",
+            "note": "固定五枚；缺一枚即为 missing（无派生链）",
+            "items": [
+                {"id": i, "state": item_state(stats_dir, i)}
+                for i in ["atk", "def", "technique", "move", "range"]
+            ],
+        },
+        "portraits": {
+            "dir": "assets/portraits",
+            "note": "单位头像 96×96；正式图缺失时运行时从 characters/<id>_down.png 派生（压暗+暗边）",
+            "items": [
+                {"id": i, "state": item_state(ASSETS / "portraits", i, derived_ok=True)}
+                for i in class_ids
+            ],
+        },
+        "characters": {
+            "dir": "assets/characters",
+            "note": "四向像素图 <id>_<dir>.png；占位生成图与正式图同路径",
+            "items": [
+                {
+                    "id": i,
+                    "state": "formal"
+                    if (ASSETS / "characters" / f"{i}_down.png").exists()
+                    else "missing",
+                }
+                for i in class_ids
+            ],
+        },
+        "ui/chrome": {
+            "dir": "assets/ui/chrome",
+            "note": "面板底板/边框 9-patch（未到位前全部程序 StyleBoxFlat 绘制）",
+            "items": [],
+        },
+        "ui/buttons": {
+            "dir": "assets/ui/buttons",
+            "note": "主按钮三态 <name>_{normal,hover,disabled}.png（未到位前 StyleBoxFlat 三态）",
+            "items": [],
+        },
+        # P2：内嵌字体（assets/fonts/）；OFL 授权说明见 OFL-Notice.txt
+        "fonts": {
+            "dir": "assets/fonts",
+            "note": "项目默认字体经 project.godot gui/theme/custom_font 挂载；许可文件同目录",
+            "items": [
+                {"id": p.name, "state": "formal"}
+                for p in sorted((ASSETS / "fonts").glob("*.ttf"))
+            ]
+            + [
+                {"id": p.name, "state": "formal"}
+                for p in sorted((ASSETS / "fonts").glob("*.otf"))
+            ],
+        },
+    }
+    return {
+        "generated_by": "tools/update_asset_manifest.py",
+        "categories": categories,
+    }
+
+
+def main() -> int:
+    manifest = scan()
+    counts = {}
+    for cat, body in manifest["categories"].items():
+        for it in body["items"]:
+            key = f"{cat}:{it['state']}"
+            counts[key] = counts.get(key, 0) + 1
+    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"已生成 {MANIFEST.relative_to(ROOT)}")
+    for key in sorted(counts):
+        print(f"  {key} × {counts[key]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

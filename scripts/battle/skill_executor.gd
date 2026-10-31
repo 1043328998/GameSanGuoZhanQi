@@ -213,3 +213,7 @@ func _fx_apply_buff(ctx: SkillContext, params: Dictionary) -> void:
 	for u: Unit in targets:
 		if is_instance_valid(u):
 			u.add_buff(bdef, ctx.caster.unit_name)
+			# 施加反馈：buff 名飘字 + 增益绿闪/减益紫闪；hp_changed 让底部抽屉 buff 芯片即时刷新
+			vfx.spawn_buff_text(u.position, str(bdef.get("name", bid)), bool(bdef.get("debuff", false)))
+			vfx.flash_status(u, bool(bdef.get("debuff", false)))
+			hp_changed.emit(u)

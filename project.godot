@@ -20,6 +20,12 @@ config/icon="res://icon.svg"
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[gui]
+
+; P2：内嵌中文字体（Noto Sans SC，SIL OFL 1.1，授权见 assets/fonts/OFL-Notice.txt）
+; 设为项目默认字体后所有 UI 控件免逐处指定；显式 add_theme_font_size_override 的字号继续生效
+theme/custom_font="res://assets/fonts/NotoSansSC-Regular.ttf"
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/level_editor/plugin.cfg")

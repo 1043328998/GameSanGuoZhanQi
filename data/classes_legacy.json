@@ -1,0 +1,107 @@
+[
+  {
+	"id": "sword",
+	"name": "剑士",
+	"base": { "hp": 18, "mp": 0, "atk": 7, "def": 3, "move": 4, "range": 1, "technique": 7 },
+	"growth": { "hp": 2, "mp": 0, "atk": 1, "def": 0.5, "move": 0, "range": 0, "technique": 0.8 },
+	"default_skills": ["power_strike"]
+  },
+  {
+	"id": "hero",
+	"name": "主角",
+	"role": "玩家主角 1×1 近战：剑士模板的微调版（hp 略高），hero 四向贴图演示单位",
+	"base": { "hp": 19, "mp": 0, "atk": 7, "def": 3, "move": 4, "range": 1, "technique": 7 },
+	"growth": { "hp": 2.1, "mp": 0, "atk": 1, "def": 0.5, "move": 0, "range": 0, "technique": 0.8 },
+	"default_skills": ["power_strike"]
+  },
+  {
+	"id": "archer",
+	"name": "弓手",
+	"base": { "hp": 16, "mp": 0, "atk": 6, "def": 2, "move": 4, "range": 2, "technique": 8 },
+	"growth": { "hp": 1.6, "mp": 0, "atk": 1, "def": 0.4, "move": 0, "range": 0, "technique": 0.9 },
+	"default_skills": []
+  },
+  {
+	"id": "mage",
+	"name": "法师",
+	"base": { "hp": 14, "mp": 10, "atk": 8, "def": 0, "move": 4, "range": 1, "technique": 8 },
+	"growth": { "hp": 2, "mp": 1, "atk": 1, "def": 0.2, "move": 0, "range": 0, "technique": 0.8 },
+	"default_skills": ["fireball"]
+  },
+  {
+	"id": "priest",
+	"name": "祭司",
+	"base": { "hp": 16, "mp": 8, "atk": 5, "def": 1, "move": 4, "range": 1, "technique": 7 },
+	"growth": { "hp": 2, "mp": 1, "atk": 0.8, "def": 0.4, "move": 0, "range": 0, "technique": 0.7 },
+	"default_skills": ["heal"]
+  },
+  {
+	"id": "bandit",
+	"name": "盗匪",
+	"base": { "hp": 13, "mp": 0, "atk": 5, "def": 0, "move": 5, "range": 1, "technique": 6 },
+	"growth": { "hp": 1.8, "mp": 0, "atk": 0.9, "def": 0.3, "move": 0, "range": 0, "technique": 0.6 },
+	"default_skills": []
+  },
+  {
+	"id": "warlock",
+	"name": "术士",
+	"base": { "hp": 12, "mp": 10, "atk": 7, "def": 0, "move": 4, "range": 1, "technique": 7 },
+	"growth": { "hp": 1.6, "mp": 1, "atk": 1, "def": 0.2, "move": 0, "range": 0, "technique": 0.7 },
+	"default_skills": ["fireball"]
+  },
+  {
+	"id": "berserker",
+	"name": "狂战士",
+	"role": "玩家前排 AOE 近战：高血高攻顶在前面，旋风斩扫十字",
+	"base": { "hp": 20, "mp": 6, "atk": 7, "def": 2, "move": 4, "range": 1, "technique": 6 },
+	"growth": { "hp": 2.2, "mp": 0.5, "atk": 1, "def": 0.4, "move": 0, "range": 0, "technique": 0.6 },
+	"default_skills": ["whirlwind", "power_strike"]
+  },
+  {
+	"id": "shaman",
+	"name": "萨满",
+	"role": "敌方后排 AOE 炮：脆皮十字范围输出，靠走位覆盖密集玩家",
+	"base": { "hp": 12, "mp": 12, "atk": 6, "def": 0, "move": 4, "range": 1, "technique": 7 },
+	"growth": { "hp": 1.6, "mp": 1, "atk": 0.8, "def": 0.2, "move": 0, "range": 0, "technique": 0.6 },
+	"default_skills": ["shadow_burst"]
+  },
+  {
+	"id": "witchdoctor",
+	"name": "巫医",
+	"role": "敌方治疗：跟随大军，友军残血（≤60%）时优先抬血",
+	"base": { "hp": 14, "mp": 10, "atk": 4, "def": 1, "move": 4, "range": 1, "technique": 6 },
+	"growth": { "hp": 1.8, "mp": 1, "atk": 0.6, "def": 0.3, "move": 0, "range": 0, "technique": 0.6 },
+	"default_skills": ["heal"]
+  },
+  {
+	"id": "heavy",
+	"name": "重盾",
+	"base": { "hp": 16, "mp": 0, "atk": 5, "def": 4, "move": 3, "range": 1, "technique": 4 },
+	"growth": { "hp": 2.2, "mp": 0, "atk": 0.8, "def": 0.6, "move": 0, "range": 0, "technique": 0.4 },
+	"default_skills": []
+  },
+  {
+	"id": "behemoth",
+	"name": "巨兽",
+	"role": "敌方 2×2 活动城墙：慢速高血高攻前排（size=2，免疫森林加成，可踏上Ⅱ级地貌）",
+	"base": { "hp": 30, "mp": 0, "atk": 9, "def": 3, "move": 3, "range": 1, "technique": 5 },
+	"growth": { "hp": 3, "mp": 0, "atk": 1, "def": 0.5, "move": 0, "range": 0, "technique": 0.4 },
+	"default_skills": []
+  },
+  {
+	"id": "golem",
+	"name": "魔像",
+	"role": "玩家 2×2 重型前排：慢速高防铁坨，旋风斩扫周围（演示大体型 + 自身 AOE 组合手感）",
+	"base": { "hp": 28, "mp": 6, "atk": 8, "def": 4, "move": 3, "range": 1, "technique": 4 },
+	"growth": { "hp": 3, "mp": 0.5, "atk": 1, "def": 0.6, "move": 0, "range": 0, "technique": 0.3 },
+	"default_skills": ["whirlwind"]
+  },
+  {
+	"id": "titan",
+	"name": "泰坦",
+	"role": "敌方 3×3 Boss：超大体型压迫感（size=3，可踏上Ⅱ/Ⅲ级地貌，免疫森林加成）",
+	"base": { "hp": 45, "mp": 0, "atk": 11, "def": 3, "move": 2, "range": 1, "technique": 4 },
+	"growth": { "hp": 4, "mp": 0, "atk": 1, "def": 0.5, "move": 0, "range": 0, "technique": 0.3 },
+	"default_skills": []
+  }
+]
