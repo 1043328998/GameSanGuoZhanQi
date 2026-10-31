@@ -12,6 +12,7 @@
 	"name": "削弱",
 	"duration": 2,
 	"stack": "refresh",
+	"debuff": true,
 	"modifiers": [ { "stat": "def", "op": "add", "value": -2 } ],
 	"desc": "2 回合内防御 -2"
   },

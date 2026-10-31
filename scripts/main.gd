@@ -21,6 +21,7 @@ var resolver: CombatResolver
 var ai: AIController
 var saver: SaveSystem
 var catalog: CatalogDB
+var icon_db: IconDB      # 图标解析服务（底部抽屉图标接口）：技能/被动/buff/属性统一出口
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
@@ -104,6 +105,10 @@ func _ready() -> void:
 	saver.main = self
 	add_child(saver)
 	_setup_camera()
+	# 图标解析服务（底部抽屉图标接口）：HUD 构建前注入——属性格/技能行/被动与 buff 芯片
+	# 全部经 icon_db 解析（正式图→占位图→程序色块三级回退），hud 不探盘
+	icon_db = IconDB.new()
+	hud.icon_db = icon_db
 	# HUD 与预估面板装配（原 _setup_ui 内联）：targeting/resolver 在 _build_world 后注入 forecast
 	hud.build()
 	forecast.build(hud.ui_layer)
@@ -353,6 +358,7 @@ func _reset_interaction() -> void:
 	_last_preview_cell = Vector2i(-1, -1)  # 取消交互时复位路径预览去重标记
 	_set_state(State.IDLE)
 	_deselect()
+	hud.hide_info_panel()  # 底部抽屉随取消选中收起（天地劫式：无选中不占屏幕）
 
 
 ## 右键取消：按当前状态分派
@@ -409,8 +415,11 @@ func _handle_left_click() -> void:
 				_select_unit(target)
 				_set_state(State.SELECTED)
 			elif target != null:
-				# 已行动单位或敌人：仅查看信息（白框转移到该单位）
+				# 已行动单位或敌人：仅查看信息（白框转移到该单位，底部抽屉升起）
 				hud.view_unit_info(target)
+			else:
+				# 点空地：收起底部抽屉（与"点任意单位升起"对称）
+				hud.hide_info_panel()
 		State.SELECTED:
 			if target == selected:
 				# 点自己所在格 = 原地待命，直接弹指令菜单（不播放移动）

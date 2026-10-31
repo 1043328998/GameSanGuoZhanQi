@@ -1,27 +1,38 @@
 # -*- coding: utf-8 -*-
 """占位像素图生成器（Stage 2.5）：为每个职业生成四向 32×32 单位占位图 + 3 张地形占位图。
+2026-10-31 扩展：底部抽屉图标占位图（--icons 只跑图标段；默认全量含图标）。
 
 用法（在项目根目录或任意目录运行均可，路径以本文件位置推导）：
-    python tools/make_placeholder_art.py
+    python tools/make_placeholder_art.py            # 全量：单位 + 地形 + 高度变体 + 图标
+    python tools/make_placeholder_art.py --icons    # 只生成图标（改技能/buff 表后快速刷新）
 
 输出（重复运行覆盖）：
     assets/characters/<class_id>_down.png / _up.png / _left.png / _right.png
-    assets/tiles/plain.png / obstacle.png / forest.png
+    assets/tiles/plain.png / obstacle.png / forest.png（+ 高度变体 *_2/3/4）
+    assets/icons/skills/<skill_id>.png   （主动+被动，琥珀边框）
+    assets/icons/buffs/<buff_id>.png       （增益绿框 / 减益红框，按 buffs.json "debuff"）
+    assets/icons/stats/<atk|def|technique|move|range>.png
 
-设计原则：像素的"灵魂草图"——底色 = 职业主色（id 哈希取色，固定可复现），
+设计原则：像素的"灵魂草图"——底色 = id 哈希取色（固定可复现），
 朝向用"头部双眼位置 + 躯干朝向三角"区分，一看便知面向。
+图标段：底色与 icon_db.placeholder_color 同哈希同口径（FNV-1a），图形为无字体依赖的
+分类象形符（属性五枚各一形；技能四角星；buff 上/下箭头），正式美术即插即用替换。
 """
 import colorsys
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent          # 项目根（tools/ 的上一级）
 CLASSES_JSON = ROOT / "data" / "classes.json"
+SKILLS_JSON = ROOT / "data" / "skills.json"
+BUFFS_JSON = ROOT / "data" / "buffs.json"
 CHAR_DIR = ROOT / "assets" / "characters"
 TILE_DIR = ROOT / "assets" / "tiles"
+ICON_DIR = ROOT / "assets" / "icons"
 PX = 32                                                # 像素基准 32×32
 
 
@@ -169,7 +180,103 @@ def make_height_variants():
     return made
 
 
+# ---------------------------------------------------------------- 图标段（2026-10-31）
+# 与 icon_db.placeholder_color 同哈希同口径（FNV-1a 简版），生成图与运行时兜底色一致；
+# 语义边框同 hud.gd 常量：技能琥珀 / 增益绿 / 减益红（2px）。
+ICON_BORDER = {
+    "skills": (216, 158, 51),   # COLOR_SKILL 0.85,0.62,0.20
+    "buff": (89, 204, 89),      # COLOR_BUFF  0.35,0.80,0.35
+    "debuff": (255, 115, 102),  # COLOR_DEBUFF 1.00,0.45,0.40
+}
+ICON_V = {"skills": 0.58, "buffs": 0.62, "stats": 0.48}  # 各类别明度（同 GDScript）
+
+
+def fnv1a_h01(text: str) -> float:
+    """与 icon_db._hash01 完全相同的哈希取色（FNV-1a 简版 → [0,1)）。"""
+    acc = 0x811C9DC5
+    for ch in text:
+        acc = ((acc ^ ord(ch)) * 0x01000193) & 0x7FFFFFFF
+    return (acc % 100000) / 100000.0
+
+
+def icon_color(category: str, icon_id: str):
+    """图标底色：FNV-1a 哈希取色相（HSV: S=0.52，V 按类别微调），与运行时兜底色同源。"""
+    h = fnv1a_h01(icon_id)
+    r, g, b = colorsys.hsv_to_rgb(h, 0.52, ICON_V.get(category, 0.55))
+    return int(r * 255), int(g * 255), int(b * 255)
+
+
+def _stat_glyph(d: ImageDraw.ImageDraw, stat_id: str):
+    """属性五枚象形符（深 0.12,0.09,0.04 同文字色），无字体依赖：
+    atk 交叉双剑 / def 盾 / technique 四角星 / move 右箭头 / range 同心靶。"""
+    dark = (31, 23, 10)
+    if stat_id == "atk":  # 双剑交叉（两条加粗对角线）
+        for t in range(9, 23):
+            d.point([(t, t), (t + 1, t)], fill=dark)
+            d.point([(t, PX - 1 - t), (t + 1, PX - 1 - t)], fill=dark)
+    elif stat_id == "def":  # 盾形（上宽下尖五边形）
+        d.polygon([(16, 6), (25, 10), (23, 22), (16, 27), (9, 22), (7, 10)], outline=dark)
+        d.line([(16, 9), (16, 24)], fill=dark)
+    elif stat_id == "technique":  # 四角星（暴击/技巧）
+        d.polygon([(16, 4), (19, 13), (28, 16), (19, 19), (16, 28), (13, 19), (4, 16), (13, 13)], fill=dark)
+    elif stat_id == "move":  # 右箭头（移动）
+        d.polygon([(6, 13), (20, 13), (20, 8), (27, 16), (20, 24), (20, 19), (6, 19)], fill=dark)
+    else:  # range 同心靶（射程）
+        d.ellipse([8, 8, 24, 24], outline=dark)
+        d.ellipse([12, 12, 20, 20], outline=dark)
+        d.point([(16, 16)], fill=dark)
+
+
+def _skill_glyph(d: ImageDraw.ImageDraw):
+    """技能象形符：四角星（与技巧同形放大强调"技"）。"""
+    dark = (31, 23, 10)
+    d.polygon([(16, 3), (20, 12), (29, 16), (20, 20), (16, 29), (12, 20), (3, 16), (12, 12)], fill=dark)
+
+
+def _buff_glyph(d: ImageDraw.ImageDraw, is_debuff: bool):
+    """buff 象形符：增益上箭头 / 减益下箭头。"""
+    dark = (31, 23, 10)
+    if not is_debuff:
+        d.polygon([(16, 5), (24, 15), (19, 15), (19, 27), (13, 27), (13, 15), (8, 15)], fill=dark)
+    else:
+        d.polygon([(13, 5), (19, 5), (19, 17), (24, 17), (16, 27), (8, 17), (13, 17)], fill=dark)
+
+
+def _draw_icon(category: str, icon_id: str, glyph, border_rgb, path: Path, is_debuff: bool = False):
+    """画一张 32×32 图标占位图：id 哈希底色 + 2px 语义边框 + 分类象形符。"""
+    img = Image.new("RGBA", (PX, PX), icon_color(category, icon_id) + (255,))
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, PX - 1, PX - 1], outline=border_rgb, width=2)
+    glyph(d, is_debuff) if category == "buffs" else glyph(d)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(path)
+
+
+def make_icons():
+    """图标占位图：技能（琥珀边）/ buff（绿红边）/ 属性五枚（无边框语义，图形区分）。"""
+    made = []
+    for s in json.loads(SKILLS_JSON.read_text(encoding="utf-8")):
+        out = ICON_DIR / "skills" / f"{s['id']}.png"
+        _draw_icon("skills", s["id"], lambda d: _skill_glyph(d), ICON_BORDER["skills"], out)
+        made.append(out)
+    for b in json.loads(BUFFS_JSON.read_text(encoding="utf-8")):
+        is_debuff = bool(b.get("debuff", False))
+        out = ICON_DIR / "buffs" / f"{b['id']}.png"
+        border = ICON_BORDER["debuff"] if is_debuff else ICON_BORDER["buff"]
+        _draw_icon("buffs", b["id"], lambda d, deb: _buff_glyph(d, deb), border, out, is_debuff)
+        made.append(out)
+    for sid in ("atk", "def", "technique", "move", "range"):
+        out = ICON_DIR / "stats" / f"{sid}.png"
+        _draw_icon("stats", sid, lambda d, s=sid: _stat_glyph(d, s), None, out)
+        made.append(out)
+    return made
+
+
 def main():
+    if "--icons" in sys.argv:
+        made = make_icons()
+        print(f"已生成 {len(made)} 张图标占位图 → {ICON_DIR}")
+        return
     classes = json.loads(CLASSES_JSON.read_text(encoding="utf-8"))
     CHAR_DIR.mkdir(parents=True, exist_ok=True)
     count = 0
@@ -180,9 +287,11 @@ def main():
             count += 1
     draw_tiles()
     variants = make_height_variants()
+    icons = make_icons()
     print(f"已生成 {count} 张单位占位图 → {CHAR_DIR}")
     print(f"已生成 3 张地形占位图 → {TILE_DIR}")
     print(f"已生成 {len(variants)} 张高度变体图（3 地貌 x h2~h4）→ {TILE_DIR}")
+    print(f"已生成 {len(icons)} 张图标占位图（技能/buff/属性）→ {ICON_DIR}")
 
 
 if __name__ == "__main__":
