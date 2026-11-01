@@ -101,6 +101,7 @@ var gm_panel: GMPanel
 # 敌方回合集火目标：Step 2.5 起归 ai/ai_controller.gd 自有（focus_target），main 不再持有
 
 var forecast: ForecastPanel          # 天地劫式战斗预估面板（Step 2.6 后半迁出 ui/forecast_panel.gd）
+var tile_tip: TileTip                # 地块信息浮签（批次①）：悬停即显/点空地常驻，TARGETING 让位预估面板
 
 
 func _ready() -> void:
@@ -128,6 +129,10 @@ func _ready() -> void:
 	hud.build()
 	hud.refresh_hint()  # 开局即显示 IDLE 上下文提示（否则首帧提示条为空，点选后才刷新）
 	forecast.build(hud.popup_layer)  # 预估面板进 LAYER_POPUP 浮层（P1：与 HUD 分层，杜绝互压）
+	# 地块信息浮签（批次①）：进 POPUP 浮层，与预估面板同层互斥（TARGETING 让位由悬停分派控制）
+	tile_tip = TileTip.new()
+	tile_tip.main = self
+	tile_tip.build(hud.popup_layer)
 	# 数据目录加载（2026-10-29 迁入 CatalogDB）：技能/职业/AI 性格
 	catalog = CatalogDB.new()
 	skill_defs = catalog.load_skills()
@@ -493,6 +498,8 @@ func _reset_interaction() -> void:
 	_set_state(State.IDLE)
 	_deselect()
 	hud.hide_info_panel()  # 底部抽屉随取消选中收起（天地劫式：无选中不占屏幕）
+	if tile_tip != null:
+		tile_tip.unpin()  # 批次①：常驻地块浮签随取消收起
 
 
 ## 右键取消：按当前状态分派
@@ -542,33 +549,46 @@ func _handle_left_click(at_pos: Vector2) -> void:
 		# 点在棋盘外等同点空白：按状态取消
 		_on_right_click()
 		return
+	board.play_click_ripple(cell)  # 批次①：任何棋盘内点击先播落点光圈（有手感）
 	var target := Rules.unit_at(cell, units)
 	match state:
 		State.IDLE:
 			if target != null and target.team == TEAM_PLAYER and not target.moved:
 				# 点未行动的己方单位：进入选中
+				if tile_tip != null:
+					tile_tip.unpin()
 				_select_unit(target)
 				_set_state(State.SELECTED)
 			elif target != null:
 				# 已行动单位或敌人：仅查看信息（白框转移到该单位，底部抽屉升起）
+				if tile_tip != null:
+					tile_tip.unpin()
 				hud.view_unit_info(target)
 				_ensure_unit_visible(target)  # 被抽屉遮住的单位点击后镜头抬出，否则看不见自己选了谁
 			else:
-				# 点空地：收起底部抽屉（与"点任意单位升起"对称）
+				# 点空地：地块浮签常驻（与"点任意单位升起抽屉"对称：点格给格子的反应）
+				if tile_tip != null:
+					tile_tip.pin_cell(cell)
 				hud.hide_info_panel()
 		State.SELECTED:
 			if target == selected:
 				# 点自己所在格 = 原地待命，直接弹指令菜单（不播放移动）
+				if tile_tip != null:
+					tile_tip.unpin()
 				_start_move(selected, cell)
 			elif target != null and target.team == TEAM_PLAYER and not target.moved:
 				# 改选另一个未行动的己方单位
 				_select_unit(target)
 			elif target != null:
 				# 已行动单位或敌人：仅查看信息（白框转移到该单位），保持当前选中
+				if tile_tip != null:
+					tile_tip.unpin()
 				hud.view_unit_info(target)
 				_ensure_unit_visible(target)  # 同样做抽屉遮挡避让（移动范围高亮保持，镜头只抬自己）
 			elif reachable.has(cell):
 				# 点蓝格：播放移动，到位后弹指令菜单
+				if tile_tip != null:
+					tile_tip.unpin()
 				_start_move(selected, cell)
 			else:
 				# 点空白或其他不可达格：取消选中
@@ -618,6 +638,7 @@ func _select_unit(u: Unit) -> void:
 	_deselect()
 	selected = u
 	u.set_selected(true)
+	board.set_anchor_cell(board.world_to_grid(u.position))  # 批次①：选中单位锚点格四角黄标
 	hud.view_unit_info(u)  # 白框跟随信息面板转移（选中单位的白框由黄框优先级压制）
 	# 显示移动范围（蓝）+ 从当前位置与可达格可攻击的敌人（红）
 	var reach := {}
@@ -641,6 +662,7 @@ func _deselect() -> void:
 	aoe_landing = {}
 	if board != null:
 		board.clear_highlights()
+		board.set_anchor_cell(GridBoard.CURSOR_OFF)  # 批次①：选中黄锚标随取消收起
 
 
 ## 开始移动：记录原位置备份，Tween 播放完毕后进入 COMMAND 弹指令菜单
@@ -926,14 +948,18 @@ func _on_wait_pressed() -> void:
 ## TARGETING 状态悬停：按 targeting_mode 分派预估预览
 ## 普攻/伤害/治疗：悬停高亮目标时显示双方预估卡片；aoe：悬停落点时重绘高亮（可点色盖顶 + 十字紫波及预览）并显示命中预览
 ## SELECTED 状态悬停：移动路径预览（见 _update_move_preview，Stage 2.6）
+## 批次①：任何状态先更新格子光标（IDLE/SELECTED/COMMAND/TARGETING 常显）与地块浮签（仅 IDLE/SELECTED）
 func _handle_hover() -> void:
+	if board == null:
+		return
+	var cell := board.world_to_grid(get_global_mouse_position())
+	_update_cursor_and_tip(cell)
 	if state == State.SELECTED and selected != null:
 		# 移动路径预览：悬停可达格时用 HL_PATH 铺出现算路径 + 落位 footprint 轮廓（1×1 也生效）
-		_update_move_preview(board.world_to_grid(get_global_mouse_position()))
+		_update_move_preview(cell)
 		return
 	if state != State.TARGETING or selected == null:
 		return
-	var cell := board.world_to_grid(get_global_mouse_position())
 	if targeting_mode == "skill_aoe_self":
 		return  # 自身中心：预览静态（自身十字+命中预估已铺好），不随悬停变化
 	if targeting_mode == "skill_aoe_unit":
@@ -975,6 +1001,26 @@ func _handle_hover() -> void:
 		_show_forecast_avoiding(cell, attackable[cell].position)
 	else:
 		forecast.hide()
+
+
+## 格子光标 + 地块浮签分派（批次①）：光标 IDLE/SELECTED/COMMAND/TARGETING 常显（终局隐藏）；
+## 浮签仅 IDLE/SELECTED 悬停即显，TARGETING/COMMAND 让位（预估面板/指令菜单优先），界外隐藏
+func _update_cursor_and_tip(cell: Vector2i) -> void:
+	if game_manager == null or game_manager.game_over:
+		board.set_cursor_cell(GridBoard.CURSOR_OFF)
+		if tile_tip != null:
+			tile_tip.hover_hide()
+		return
+	board.set_cursor_cell(cell)
+	if tile_tip == null:
+		return
+	if state == State.IDLE or state == State.SELECTED:
+		if board.is_in_bounds(cell):
+			tile_tip.show_cell(cell)
+		else:
+			tile_tip.hover_hide()
+	else:
+		tile_tip.hover_hide()
 
 
 ## 预估面板统一出口（2026-11-01 修闪动+遮挡）：去重 + 避让定位 + 幂等淡入。

@@ -22,6 +22,20 @@ const TERRAIN_NAMES := {
 	Terrain.FOREST: "forest",
 }
 
+# 地形展示名与效果文案（地块浮签 tile_tip 用）：新增地形时在此登记（唯一维护点）
+const TERRAIN_DISPLAY := {
+	Terrain.PLAIN: {"name": "平地", "effect": "无特殊效果"},
+	Terrain.OBSTACLE: {"name": "岩壁", "effect": "障碍：所有单位不可通行"},
+	Terrain.FOREST: {"name": "森林", "effect": "防御 +4（仅 1×1 单位）"},
+}
+# 高度级数字（Ⅰ~Ⅳ）
+const HEIGHT_NUMERALS := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ"]
+
+# 格子光标语义色（批次①：天地劫/梦战式棋盘光标——白=悬停，黄=行动选中锚点）
+const COLOR_CURSOR := Color(0.95, 0.96, 0.98, 0.90)
+const COLOR_ANCHOR := Color(1.00, 0.85, 0.30, 0.95)
+const CURSOR_OFF := Vector2i(-1, -1)   # 光标关闭哨兵（界外值）
+
 # 高度级数（Ⅰ~Ⅳ）
 const HEIGHT_COUNT := 4
 
@@ -87,6 +101,7 @@ var astar := AStarGrid2D.new()      # 寻路网格（仅障碍查询）
 var terrain_layer: TileMapLayer     # 地形层
 var highlight_layer: TileMapLayer   # 范围高亮层（绘制在地形层之上）
 var _scaled_tex_cache := {}         # path@cell_size -> 放大后的 Texture2D（贴图 32→cell_size 缓存）
+var _cursor_node: CellCursor = null # 格子光标层（批次①：悬停白框 + 选中黄锚标，_build_tileset 挂载）
 
 
 ## 根据关卡 JSON 字典初始化棋盘
@@ -309,6 +324,41 @@ func clear_highlights() -> void:
 	highlight_layer.clear()
 
 
+# ---------------- 格子光标（批次①：悬停白框 / 选中黄锚标 / 点击光圈） ----------------
+
+## 悬停光标跟随（传界外格或 CURSOR_OFF 隐藏；同格重复调用不重绘）
+func set_cursor_cell(cell: Vector2i) -> void:
+	if _cursor_node == null:
+		return
+	var c := cell if is_in_bounds(cell) else CURSOR_OFF
+	if _cursor_node.hover == c:
+		return
+	_cursor_node.hover = c
+	_cursor_node.queue_redraw()
+
+
+## 行动选中锚标（选中单位锚点格的四角黄标；CURSOR_OFF 清除）
+func set_anchor_cell(cell: Vector2i) -> void:
+	if _cursor_node == null:
+		return
+	var c := cell if is_in_bounds(cell) else CURSOR_OFF
+	if _cursor_node.anchor == c:
+		return
+	_cursor_node.anchor = c
+	_cursor_node.queue_redraw()
+
+
+## 点击反馈：落点白色双环扩散（0.3s 后自动释放；连点各自独立互不影响）
+func play_click_ripple(cell: Vector2i) -> void:
+	if _cursor_node == null or not is_in_bounds(cell):
+		return
+	var rip := ClickRipple.new(cell_size, grid_to_world(cell))
+	add_child(rip)
+	var tw := create_tween()
+	tw.tween_method(rip.set_progress, 0.0, 1.0, 0.3)
+	tw.tween_callback(rip.queue_free)
+
+
 ## 构建 AStarGrid2D：范围、四方向、障碍点标记
 func _build_astar() -> void:
 	astar.region = Rect2i(0, 0, grid_width, grid_height)
@@ -367,6 +417,12 @@ func _build_tileset() -> void:
 	highlight_layer = TileMapLayer.new()
 	highlight_layer.tile_set = ts
 	add_child(highlight_layer)
+
+	# 格子光标层（批次①）：压地形/高亮层之上；CellCursor 内部按 hover/anchor 状态绘制
+	_cursor_node = CellCursor.new()
+	_cursor_node.cell_size = cell_size
+	_cursor_node.z_index = 3
+	add_child(_cursor_node)
 
 
 ## 给 TileSet 加一个（地貌,高度）source：
@@ -461,3 +517,73 @@ func _render_terrain() -> void:
 			var cell := Vector2i(x, y)
 			var src := terrain_source_id(int(get_terrain_at(cell)), get_height_at(cell))
 			terrain_layer.set_cell(cell, src, Vector2i(0, 0))
+
+
+# ---------------- 格子光标内部类（批次①） ----------------
+
+## 常驻光标绘制层：白色悬停框（整格描边 + 四角斜标）+ 黄色四角锚标（行动选中单位锚点）
+## 纯 _draw 绘制（Node2D），不进 TileSet；hover/anchor 为格子坐标，CURSOR_OFF = 隐藏
+class CellCursor:
+	extends Node2D
+
+	var cell_size := 64
+	var hover := Vector2i(-1, -1)
+	var anchor := Vector2i(-1, -1)
+
+
+	func _draw() -> void:
+		if anchor.x >= 0:
+			_draw_corner_ticks(anchor, GridBoard.COLOR_ANCHOR, 14, 4, 1)
+		if hover.x >= 0 and hover != anchor:
+			_draw_hover_box(hover)
+
+
+	## 悬停框：内缩 3px 的 2px 白描边 + 四角加粗斜标（梦战式 cursor 角标感）
+	func _draw_hover_box(cell: Vector2i) -> void:
+		var o := Vector2(cell * cell_size)
+		var inset := 3.0
+		var w := 2.0
+		var r := Rect2(o + Vector2(inset, inset), Vector2(cell_size - inset * 2, cell_size - inset * 2))
+		draw_rect(r, GridBoard.COLOR_CURSOR, false, w)
+		_draw_corner_ticks(cell, GridBoard.COLOR_CURSOR, 10, 3, 1)
+
+
+	## 四角 L 形斜标：tick=臂长，th=线宽，inset=距格缘内缩
+	func _draw_corner_ticks(cell: Vector2i, color: Color, tick: float, th: float, inset: float) -> void:
+		var o := Vector2(cell * cell_size)
+		var x0 := o.x + inset
+		var y0 := o.y + inset
+		var x1 := o.x + cell_size - inset
+		var y1 := o.y + cell_size - inset
+		draw_rect(Rect2(x0, y0, tick, th), color)              # 左上：横
+		draw_rect(Rect2(x0, y0, th, tick), color)              # 左上：竖
+		draw_rect(Rect2(x1 - tick, y0, tick, th), color)        # 右上：横
+		draw_rect(Rect2(x1 - th, y0, th, tick), color)          # 右上：竖
+		draw_rect(Rect2(x0, y1 - th, tick, th), color)          # 左下：横
+		draw_rect(Rect2(x0, y1 - tick, th, tick), color)        # 左下：竖
+		draw_rect(Rect2(x1 - tick, y1 - th, tick, th), color)    # 右下：横
+		draw_rect(Rect2(x1 - th, y1 - tick, th, tick), color)    # 右下：竖
+
+
+## 点击光圈：落点白色双环扩散，set_progress(0→1) 驱动，0.3s 播完由调用方 queue_free
+class ClickRipple:
+	extends Node2D
+
+	var _cs: int
+	var _center: Vector2
+	var _t := 0.0
+
+	func _init(cs: int, center: Vector2) -> void:
+		_cs = cs
+		_center = center
+		z_index = 4  # 压光标层之上
+
+	func set_progress(t: float) -> void:
+		_t = t
+		queue_redraw()
+
+	func _draw() -> void:
+		var r := lerpf(6.0, _cs * 0.72, _t)
+		var a := lerpf(0.85, 0.0, _t)
+		draw_arc(_center, r, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, a), 3.0)
+		draw_arc(_center, r * 0.58, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, a * 0.5), 2.0)
