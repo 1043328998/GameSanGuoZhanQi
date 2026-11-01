@@ -9,6 +9,9 @@ enum Turn { PLAYER, ENEMY, OVER }
 var current: Turn = Turn.PLAYER  # 当前回合归属
 var turn_no := 1                 # 回合计数：敌人回合结束时 +1（一个完整敌我轮次 = 1 回合）
 var winner := ""                 # 终局获胜方 team 名（"" = 未分胜负），存档与进度记录用
+# 关卡目标（批次④，关卡 JSON objectives 字段，setup_objectives 注入）：
+# victory/defeat = 展示文本；turn_limit = 回合上限（0 不限，超限判敌胜）；must_survive = 阵亡即败的单位名
+var objectives: Dictionary = {"victory": "歼灭所有敌人", "defeat": "我方全灭", "turn_limit": 0, "must_survive": []}
 
 ## 终局标志（派生量）：状态机进入 OVER 即终局，禁止赋值——终局走 finish()
 var game_over: bool:
@@ -41,6 +44,7 @@ func advance_turn() -> void:
 
 
 ## 胜负判定：传入当前存活单位列表，返回获胜方 team 名，"" 表示未分胜负
+## 规则集 = 基础全灭判定 + 目标扩展（批次④）：must_survive 名单单位全部失踪（阵亡）判敌胜
 func judge(units: Array[Unit]) -> String:
 	var has_player := false
 	var has_enemy := false
@@ -55,6 +59,37 @@ func judge(units: Array[Unit]) -> String:
 		return "enemy"
 	if not has_enemy:
 		return "player"
+	# 护送/主角存活类目标：名单单位已从场上消失（阵亡清理出列）即判负
+	for name: Variant in objectives.get("must_survive", []):
+		var alive := false
+		for u in units:
+			if is_instance_valid(u) and u.unit_name == str(name):
+				alive = true
+				break
+		if not alive:
+			return "enemy"
+	return ""
+
+
+## 关卡目标注入（批次④）：main 在关卡数据确定后调用；缺省/缺失字段回退默认值（兼容无 objectives 旧关）
+func setup_objectives(defs: Variant) -> void:
+	if typeof(defs) != TYPE_DICTIONARY:
+		return
+	objectives = {
+		"victory": str(defs.get("victory", "歼灭所有敌人")),
+		"defeat": str(defs.get("defeat", "我方全灭")),
+		"turn_limit": maxi(0, int(defs.get("turn_limit", 0))),
+		"must_survive": defs.get("must_survive", []),
+	}
+	if typeof(objectives["must_survive"]) != TYPE_ARRAY:
+		objectives["must_survive"] = []
+
+
+## 回合上限判定（批次④）：回合计数超过上限 → 敌胜（限时关卡的失败条件）；0 = 不限
+func check_turn_limit() -> String:
+	var limit: int = int(objectives.get("turn_limit", 0))
+	if limit > 0 and turn_no > limit:
+		return "enemy"
 	return ""
 
 

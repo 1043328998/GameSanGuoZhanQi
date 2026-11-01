@@ -194,9 +194,20 @@ func _ready() -> void:
 	game_manager = GameManager.new()
 	add_child(game_manager)
 	game_manager.game_over_signal.connect(_on_game_over)
+	# 关卡目标（批次④）：正常开局 objectives 随关卡 JSON；读档时关卡 JSON 未加载，单独取 objectives 段
+	#（game_manager 为唯一真相源；HUD 目标卡/开局横幅/回合上限判定全部从这里读）
+	if from_save:
+		var meta: Dictionary = catalog.load_level(level_path)
+		game_manager.setup_objectives(meta.get("data", {}).get("objectives", {}))
+	else:
+		game_manager.setup_objectives(data.get("objectives", {}))
+	hud.objectives.setup(level_name)
+	if not from_save:
+		hud.objectives.show_opening_banner()  # 开局目标横幅（读档重进不播）
 	Main.pending_load = false  # 读档标志使命完成，复位防止后续重进场景误读档
 	if from_save:
 		saver.restore_battle_state(data)
+		hud.refresh_turn_label()
 	else:
 		hud.refresh_turn_label()
 		# 通关标记：progress 已含本关则追加"本关已通关"提示（只读，不写入）
@@ -1131,6 +1142,12 @@ func _run_enemy_turn() -> void:
 	game_manager.start_player_turn()
 	game_manager.advance_turn()  # 一个完整敌我轮次结束，回合计数 +1
 	hud.refresh_turn_label()
+	# 批次④：回合上限判定（限时关卡失败条件）——超限即终局，不再回到玩家回合
+	var limit_winner := game_manager.check_turn_limit()
+	if limit_winner != "":
+		busy = false
+		_finish_game(limit_winner)
+		return
 	hud.end_turn_button.disabled = false
 	hud.set_save_enabled(true)
 	hud.set_load_enabled(true)

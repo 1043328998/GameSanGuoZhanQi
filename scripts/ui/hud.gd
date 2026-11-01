@@ -33,6 +33,7 @@ var message_label: Label
 var top_bar: TopBar
 var drawer: InfoDrawer
 var command_menu: CommandMenu
+var objectives: ObjectiveHud   # 批次④：目标卡 + 开局横幅（game_manager.objectives 展示层）
 
 # 对外直通变量（调用点兼容：main / save_system 直接访问）
 var end_turn_button: Button:
@@ -69,6 +70,11 @@ func build() -> void:
 	command_menu.main = main
 	command_menu.icon_db = icon_db
 	command_menu.build(ui_layer)
+
+	# 关卡目标卡 + 开局横幅（批次④）：HUD 层，目标数据读 game_manager.objectives
+	objectives = ObjectiveHud.new()
+	objectives.main = main
+	objectives.build(ui_layer)
 
 	# 屏幕中央信息（胜利/失败/错误）：浮层，压过一切 HUD 元素
 	message_label = Label.new()
@@ -112,9 +118,11 @@ func refresh_hint() -> void:
 	top_bar.refresh_hint()
 
 
-## 回合指示统一出口
+## 回合指示统一出口（目标卡回合行同步刷新）
 func refresh_turn_label() -> void:
 	top_bar.refresh_turn_label()
+	if objectives != null:
+		objectives.refresh()
 
 
 ## 保存项禁用开关（敌人回合 / 终局禁用）

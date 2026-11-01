@@ -36,6 +36,12 @@ var _grades_ids: Dictionary = {}  # 新体系职业 id 集（class_grades.json�
 
 # 控件
 var _name_edit: LineEdit
+var _bg_edit: LineEdit
+# 目标字段编辑（批次④）：胜利/失败条件文本 + 回合上限（对应关卡 JSON objectives 段）
+var _obj_victory: LineEdit
+var _obj_defeat: LineEdit
+var _obj_limit: SpinBox
+var _bg_dlg: FileDialog
 var _mode_opt: OptionButton
 var _type_opt: OptionButton
 var _h_opt: OptionButton
@@ -211,6 +217,56 @@ func _build_ui() -> void:
 	_name_edit.text_changed.connect(_on_name_changed)
 	name_row.add_child(_name_edit)
 	add_child(name_row)
+	# 背景底图（美术资源）：关卡 JSON 的 background 字段（res:// 图片，可空）。
+	# 画布与运行时把它等比铺到格子层之下，便于对照美术逐格编辑地形信息
+	var bg_row := HBoxContainer.new()
+	bg_row.add_child(_mk_label("背景"))
+	_bg_edit = LineEdit.new()
+	_bg_edit.size_flags_horizontal = SIZE_EXPAND_FILL
+	_bg_edit.placeholder_text = "（无底图）"
+	_bg_edit.text_changed.connect(_on_background_changed)
+	bg_row.add_child(_bg_edit)
+	var bg_pick := Button.new()
+	bg_pick.text = "选择…"
+	bg_pick.pressed.connect(func() -> void: _bg_dlg.popup_centered())
+	bg_row.add_child(bg_pick)
+	var bg_clear := Button.new()
+	bg_clear.text = "清除"
+	bg_clear.pressed.connect(func() -> void:
+		_bg_edit.text = ""
+		_on_background_changed(""))
+	bg_row.add_child(bg_clear)
+	add_child(bg_row)
+	# 目标字段行（批次④）：objectives 段编辑——胜利条件 / 失败条件 / 回合上限（0 = 不限）
+	var obj_row := HBoxContainer.new()
+	obj_row.add_child(_mk_label("胜利"))
+	_obj_victory = LineEdit.new()
+	_obj_victory.size_flags_horizontal = SIZE_EXPAND_FILL
+	_obj_victory.text_changed.connect(_on_obj_victory_changed)
+	obj_row.add_child(_obj_victory)
+	obj_row.add_child(_mk_label("失败"))
+	_obj_defeat = LineEdit.new()
+	_obj_defeat.size_flags_horizontal = SIZE_EXPAND_FILL
+	_obj_defeat.text_changed.connect(_on_obj_defeat_changed)
+	obj_row.add_child(_obj_defeat)
+	obj_row.add_child(_mk_label("回合上限"))
+	_obj_limit = SpinBox.new()
+	_obj_limit.min_value = 0
+	_obj_limit.max_value = 99
+	_obj_limit.tooltip_text = "0 = 不限回合"
+	_obj_limit.value_changed.connect(_on_obj_limit_changed)
+	obj_row.add_child(_obj_limit)
+	add_child(obj_row)
+	_bg_dlg = FileDialog.new()
+	_bg_dlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_bg_dlg.access = FileDialog.ACCESS_RESOURCES
+	_bg_dlg.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; 图片资源"])
+	_bg_dlg.current_dir = "res://assets/maps"
+	_bg_dlg.size = Vector2i(700, 500)
+	_bg_dlg.file_selected.connect(func(p: String) -> void:
+		_bg_edit.text = p
+		_on_background_changed(p))
+	add_child(_bg_dlg)
 	# 模式 + AI 性格
 	var mode_row := HBoxContainer.new()
 	mode_row.add_child(_mk_label("模式"))
@@ -437,9 +493,15 @@ func _bind_level(d: RefCounted, path: String) -> void:
 	dirty = false
 	canvas.bind(data)
 	_name_edit.text = data.get_level_name()
+	_bg_edit.text = data.get_background()
 	_size_w.value = data.get_grid_width()
 	_size_h.value = data.get_grid_height()
 	_fill_profiles(_profile_opt, str(data.doc.get("ai_profile", "")))
+	# 目标字段回填（批次④）：objectives 段必已补齐，逐字段灌入编辑控件
+	var obj: Dictionary = data.doc.get("objectives", LevelData.default_objectives())
+	_obj_victory.text = str(obj.get("victory", ""))
+	_obj_defeat.text = str(obj.get("defeat", ""))
+	_obj_limit.value = int(obj.get("turn_limit", 0))
 	_on_selection_changed(-1)
 	_update_status()
 
@@ -733,4 +795,38 @@ func _do_save(path: String) -> void:
 func _on_name_changed(text: String) -> void:
 	if data != null:
 		data.set_level_name(text)
+		_mark_dirty()
+
+
+## 背景底图路径变更（手输或文件对话框）：空串 = 清除；画布经 changed 信号自动重绘
+func _on_background_changed(text: String) -> void:
+	if data != null:
+		data.set_background(text.strip_edges())
+		_mark_dirty()
+
+
+# ---------------- 目标字段（批次④）：objectives 段编辑回调 ----------------
+
+func _objectives() -> Dictionary:
+	# data.doc["objectives"] 在 load_from_file/create 必已补齐（level_data 缺省出口）
+	if typeof(data.doc.get("objectives")) != TYPE_DICTIONARY:
+		data.doc["objectives"] = LevelData.default_objectives()
+	return data.doc["objectives"]
+
+
+func _on_obj_victory_changed(text: String) -> void:
+	if data != null:
+		_objectives()["victory"] = text
+		_mark_dirty()
+
+
+func _on_obj_defeat_changed(text: String) -> void:
+	if data != null:
+		_objectives()["defeat"] = text
+		_mark_dirty()
+
+
+func _on_obj_limit_changed(v: float) -> void:
+	if data != null:
+		_objectives()["turn_limit"] = int(v)
 		_mark_dirty()

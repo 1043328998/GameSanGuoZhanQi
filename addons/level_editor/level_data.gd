@@ -9,6 +9,7 @@ extends RefCounted
 ##   name / grid_width / grid_height / cell_size(恒 64) /
 ##   terrains { "x,y": "type#h" }（只记非平地；type=plain|forest|obstacle；h=1~4 可缺省）/
 ##   units [ ... ]（3A-2 起经本类操作）/ ai_profile（阶段 6，可缺省）
+##   background（可缺省）：res:// 图片路径，关卡美术底图；画布与运行时等比 contain 铺于格子层之下
 
 signal changed  # 任何 command 修改后发出，视图层据此重绘
 
@@ -36,8 +37,14 @@ static func create(level_name: String, w: int, h: int) -> RefCounted:
 		"cell_size": CELL_SIZE,
 		"terrains": {},
 		"units": [],
+		"objectives": default_objectives(),
 	}
 	return d
+
+
+## 目标字段缺省值（批次④）：新建与旧关补齐同一出口，与 game_manager.setup_objectives 默认值同口径
+static func default_objectives() -> Dictionary:
+	return {"victory": "歼灭所有敌人", "defeat": "我方全灭", "turn_limit": 0, "must_survive": []}
 
 
 ## 从文件读入；无文件 / 解析失败 / 非字典返回 null
@@ -61,6 +68,13 @@ static func load_from_file(path: String) -> RefCounted:
 		d.doc["terrains"] = {}
 	if typeof(d.doc.get("units")) != TYPE_ARRAY:
 		d.doc["units"] = []
+	# 目标字段补齐（批次④）：旧关无 objectives 段时给缺省（往返写回时即固化，与运行时默认值同口径）
+	if typeof(d.doc.get("objectives")) != TYPE_DICTIONARY:
+		d.doc["objectives"] = default_objectives()
+	# 回合上限类型归一（JSON roundtrip 浮点陷阱 #26：0 读回成 0.0，字典 == 类型敏感）
+	var obj: Dictionary = d.doc["objectives"]
+	obj["turn_limit"] = maxi(0, int(obj.get("turn_limit", 0)))
+	d.doc["objectives"] = obj
 	return d
 
 
@@ -100,6 +114,25 @@ func get_grid_width() -> int:
 
 func get_grid_height() -> int:
 	return int(doc.get("grid_height", DEFAULT_HEIGHT))
+
+
+# ---------------- 背景底图（美术资源） ----------------
+## 底图路径（res:// 图片；空串 = 无底图）。不写入 create 缺省——关卡没有底图时 JSON 不出现该键
+func get_background() -> String:
+	return str(doc.get("background", ""))
+
+
+## 设置/清除底图（空串 = 清除，键从 JSON 移除）
+func set_background(path: String) -> void:
+	if path.is_empty():
+		if not doc.has("background"):
+			return
+		doc.erase("background")
+	else:
+		if str(doc.get("background", "")) == path:
+			return
+		doc["background"] = path
+	changed.emit()
 
 
 func in_bounds(x: int, y: int) -> bool:

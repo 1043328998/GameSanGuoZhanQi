@@ -31,12 +31,15 @@ func _run() -> void:
 	_test_format_parse()
 	_test_create_roundtrip()
 	_test_level01_roundtrip()
+	_test_background()
 	_test_unknown_field_preserved()
 	_test_bounds_and_noop()
 	_test_placement_valid()
 	_test_unit_commands()
 	_test_resize()
 	_test_class_catalog_sync()
+	_test_objectives()
+	await _test_board_background()
 	await _test_canvas_input_path()  # 协程必须 await：否则 _run 不等它，quit() 先跑，用例停在首个 await 之后
 	# 清理临时文件
 	if FileAccess.file_exists(TMP):
@@ -91,6 +94,22 @@ func _test_level01_roundtrip() -> void:
 	_check(d.save_to_file(TMP), "level_01 另存成功")
 	var r: RefCounted = LevelData.load_from_file(TMP)
 	_check(r != null and r.doc == d.doc, "level_01 roundtrip 语义相等")
+
+
+## 背景底图（美术资源）：level_01 已挂底图；set/clear roundtrip，无图关卡 JSON 不出现该键
+func _test_background() -> void:
+	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
+	_check(d != null and d.get_background() == "res://assets/maps/level01_world.png",
+		"level_01 底图字段读出")
+	var s: RefCounted = LevelData.create("无底图", 4, 4)
+	_check(s.get_background() == "" and not s.doc.has("background"), "无底图 = 无键")
+	s.set_background("res://assets/maps/level01_world.png")
+	_check(s.doc.get("background") == "res://assets/maps/level01_world.png", "set_background 写入")
+	s.save_to_file(TMP)
+	var r: RefCounted = LevelData.load_from_file(TMP)
+	_check(r != null and r.get_background() == "res://assets/maps/level01_world.png", "底图 roundtrip")
+	r.set_background("")
+	_check(not r.doc.has("background"), "清除 = 键移除")
 
 
 ## 未识别的顶层字段原样保留（战役字段、未来扩展字段不丢）
@@ -191,6 +210,55 @@ func _test_resize() -> void:
 
 
 ## 职业目录同步（2026-10-31 classes.json 新旧分层后）：新体系 id 集 / 旧档案识别 / Lv1 预览口径
+## 目标字段（批次④）：缺省补齐 / roundtrip / 旧关（无 objectives 段）读入补齐 / 非法类型替换缺省
+func _test_objectives() -> void:
+	# 新建自带缺省
+	var d: RefCounted = LevelData.create("目标测试关", 12, 10)
+	var obj: Dictionary = d.doc.get("objectives", {})
+	_check(str(obj.get("victory")) == "歼灭所有敌人" and int(obj.get("turn_limit", -1)) == 0,
+		"create 自带 objectives 缺省")
+	# 编辑写入 + roundtrip
+	obj["victory"] = "击杀 Boss"
+	obj["defeat"] = "主角阵亡"
+	obj["turn_limit"] = 12
+	obj["must_survive"] = ["主角"]
+	_check(bool(d.save_to_file(TMP)), "目标段保存成功")
+	var r: RefCounted = LevelData.load_from_file(TMP)
+	var robj: Dictionary = r.doc.get("objectives", {})
+	_check(str(robj.get("victory")) == "击杀 Boss" and int(robj.get("turn_limit")) == 12
+		and (robj.get("must_survive") as Array) == ["主角"], "objectives roundtrip 保留")
+	# game_manager 判定口径（同一真相源）：must_survive 阵亡即败 / 回合上限超限判敌胜
+	var gm := GameManager.new()
+	gm.setup_objectives(robj)
+	var hero := Unit.new()
+	hero.unit_name = "主角"
+	hero.team = "player"
+	var ally := Unit.new()
+	ally.unit_name = "护卫"
+	ally.team = "player"
+	var foe := Unit.new()
+	foe.unit_name = "敌人"
+	foe.team = "enemy"
+	_check(gm.judge([hero, ally, foe]) == "", "must_survive 在场 = 未分胜负")
+	_check(gm.judge([ally, foe]) == "enemy", "must_survive 阵亡判负")
+	_check(gm.check_turn_limit() == "", "第 1 回合未超限")
+	gm.turn_no = 13
+	_check(gm.check_turn_limit() == "enemy", "超过回合上限判敌胜")
+	gm.turn_no = 12
+	_check(gm.check_turn_limit() == "", "等于回合上限仍可战")
+	gm.free()
+	hero.free()
+	ally.free()
+	foe.free()
+	# 旧关无 objectives 段：读入补齐缺省（4 个现役关已带字段，用临时裸文档验证补齐路径）
+	var f := FileAccess.open(TMP, FileAccess.WRITE)
+	f.store_string("{\"name\":\"裸关\",\"grid_width\":8,\"grid_height\":8,\"cell_size\":64,\"terrains\":{},\"units\":[]}")
+	f.close()
+	var bare: RefCounted = LevelData.load_from_file(TMP)
+	_check(bare != null and typeof(bare.doc.get("objectives")) == TYPE_DICTIONARY
+		and int(bare.doc["objectives"].get("turn_limit", -1)) == 0, "旧关读入补齐 objectives 缺省")
+
+
 func _test_class_catalog_sync() -> void:
 	var ids := LevelData.load_new_system_class_ids()
 	_check(ids.size() == 16, "class_grades.json 新体系 16 个职业")
@@ -217,6 +285,24 @@ func _test_class_catalog_sync() -> void:
 	_check(LevelData.class_stats_text(by_id["titan"]) == "Lv1：血45 蓝0 攻11 防3 技4 移2 射1",
 		"旧档案 Lv1 预览（technique 键回退）")
 	_check(LevelData.class_stats_text({}) == "Lv1：", "空定义预览为空表")
+
+
+## 运行时底图渲染（GridBoard）：level_01 有底图 → 底图节点挂载、平地格让位美术、非平地格照常铺贴图
+func _test_board_background() -> void:
+	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
+	if d == null:
+		_check(false, "运行时底图：level_01 读入")
+		return
+	var board := GridBoard.new()
+	root.add_child(board)
+	board.setup(d.doc)
+	_check(board._bg_sprite != null, "运行时底图：底图节点挂载（texture 可加载）")
+	_check(board.terrain_layer.get_cell_source_id(Vector2i(0, 0)) == -1, "运行时底图：平地格跳过程序贴图")
+	_check(board.terrain_layer.get_cell_source_id(Vector2i(3, 2)) >= 0, "运行时底图：障碍格照常铺贴图")
+	_check(board.get_terrain_at(Vector2i(0, 0)) == GridBoard.Terrain.PLAIN
+		and board.is_walkable(Vector2i(0, 0)), "运行时底图：跳过渲染不改查询语义（仍平地可走）")
+	board.queue_free()
+	await process_frame
 
 
 ## 画布输入路径（台账 #28：3A-2 起 place 模式点击被 _painting 门控吞掉，放置从未生效——
