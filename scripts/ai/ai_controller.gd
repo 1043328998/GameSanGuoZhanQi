@@ -39,6 +39,7 @@ func run_enemy_turn() -> void:
 			return
 		if not is_instance_valid(enemy) or enemy.team != TEAM_ENEMY:
 			continue
+		await main.focus_camera_on(enemy)  # 镜头跟随：行动前平移到该敌人（视野内则不动），看不到行动的问题
 		await enemy_act(enemy)
 		if main.game_manager.game_over:
 			return
@@ -226,6 +227,7 @@ func enemy_move_to(enemy: Unit, cell: Vector2i) -> bool:
 	var path := board.find_path(from, cell, enemy.size, Rules.path_blocked(enemy, main.units))
 	if path.is_empty():
 		return false  # 防御：不可达（正常不会发生，落点均来自同一 BFS 可达集）
+	enemy.moved_cells += path.size()  # 本回合累计移动格数（冲锋/不动增幅能力用，与玩家移动同口径）
 	var tw := create_tween()
 	for p: Vector2i in path:
 		# 敌人移动同样逐段更新朝向（与玩家移动一致）

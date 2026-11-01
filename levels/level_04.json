@@ -1,0 +1,171 @@
+{
+ "name": "新兵种体验关（职业设定 v2）",
+ "grid_width": 12,
+ "grid_height": 10,
+ "cell_size": 64,
+ "ai_profile": "standard",
+ "terrains": {
+  "6,3": "obstacle",
+  "2,4": "obstacle",
+  "9,5": "obstacle",
+  "5,4": "forest",
+  "6,5": "forest",
+  "4,5": "forest",
+  "7,4": "forest",
+  "10,8": "plain#3",
+  "10,9": "plain#3"
+ },
+ "units": [
+  {
+   "team": "player",
+   "name": "轻步兵",
+   "class": "light_infantry",
+   "sprite": "sword",
+   "level": 1,
+   "x": 1,
+   "y": 7
+  },
+  {
+   "team": "player",
+   "name": "剑卫",
+   "class": "sword_warden",
+   "sprite": "hero",
+   "level": 1,
+   "x": 3,
+   "y": 8,
+   "skills": ["power_strike"]
+  },
+  {
+   "team": "player",
+   "name": "武术家",
+   "class": "pugilist",
+   "sprite": "bandit",
+   "level": 1,
+   "x": 2,
+   "y": 6,
+   "skills": ["power_strike", "whirlwind"]
+  },
+  {
+   "team": "player",
+   "name": "枪兵",
+   "class": "lancer",
+   "sprite": "berserker",
+   "level": 1,
+   "x": 4,
+   "y": 7
+  },
+  {
+   "team": "player",
+   "name": "弓兵",
+   "class": "bow_soldier",
+   "sprite": "archer",
+   "level": 1,
+   "x": 1,
+   "y": 9
+  },
+  {
+   "team": "player",
+   "name": "策士",
+   "class": "tactician",
+   "sprite": "mage",
+   "level": 1,
+   "x": 3,
+   "y": 9,
+   "skills": ["fireball", "thunder_strike"]
+  },
+  {
+   "team": "player",
+   "name": "医师",
+   "class": "physician",
+   "sprite": "priest",
+   "level": 1,
+   "x": 0,
+   "y": 8,
+   "skills": ["heal", "heal_mass"]
+  },
+  {
+   "team": "player",
+   "name": "轻骑兵",
+   "class": "light_cavalry",
+   "sprite": "shaman",
+   "level": 1,
+   "x": 5,
+   "y": 9,
+   "skills": ["power_strike"]
+  },
+  {
+   "team": "enemy",
+   "name": "重盾兵",
+   "class": "heavy_guard",
+   "sprite": "heavy",
+   "level": 1,
+   "x": 7,
+   "y": 1
+  },
+  {
+   "team": "enemy",
+   "name": "长弓兵",
+   "class": "long_bowman",
+   "sprite": "archer",
+   "level": 1,
+   "x": 9,
+   "y": 0
+  },
+  {
+   "team": "enemy",
+   "name": "弓骑兵",
+   "class": "bow_rider",
+   "sprite": "bandit",
+   "level": 1,
+   "x": 10,
+   "y": 2
+  },
+  {
+   "team": "enemy",
+   "name": "投石机",
+   "class": "catapult",
+   "sprite": "golem",
+   "level": 1,
+   "x": 11,
+   "y": 1
+  },
+  {
+   "team": "enemy",
+   "name": "咒师",
+   "class": "curser",
+   "sprite": "warlock",
+   "level": 1,
+   "x": 8,
+   "y": 2,
+   "skills": ["curse"]
+  },
+  {
+   "team": "enemy",
+   "name": "掠袭骑兵",
+   "class": "raider_cavalry",
+   "sprite": "witchdoctor",
+   "level": 1,
+   "x": 6,
+   "y": 0
+  },
+  {
+   "team": "enemy",
+   "name": "重骑兵",
+   "class": "heavy_cavalry",
+   "sprite": "behemoth",
+   "level": 1,
+   "x": 5,
+   "y": 2
+  },
+  {
+   "team": "enemy",
+   "name": "谋士",
+   "class": "counselor",
+   "sprite": "mage",
+   "level": 1,
+   "x": 10,
+   "y": 0,
+   "skills": ["fireball", "heal"]
+  }
+ ]
+}

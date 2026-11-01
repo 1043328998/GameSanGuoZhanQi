@@ -22,10 +22,10 @@ var _skill_buttons: Array[Button] = []  # 动态技能按钮（切内容时释�
 func build(ui_layer: CanvasLayer) -> void:
 	command_panel = PanelContainer.new()
 	command_panel.visible = false
-	command_panel.custom_minimum_size = Vector2(140, 0)
+	command_panel.custom_minimum_size = Vector2(UITheme.SPX(140), 0)
 	command_panel.add_theme_stylebox_override("panel", UITheme.menu_panel_style())
 	var menu_vbox := VBoxContainer.new()
-	menu_vbox.add_theme_constant_override("separation", 2)
+	menu_vbox.add_theme_constant_override("separation", 3)
 	command_vbox = menu_vbox
 	command_panel.add_child(menu_vbox)
 	# 四个常驻按钮：先建好不在树中，由 switch_content 按模式挂到 command_vbox
@@ -59,12 +59,12 @@ func show(drawer_visible: bool) -> void:
 	var vp := main.get_viewport_rect().size
 	# 世界坐标 -> 屏幕坐标：以相机为中心做缩放平移
 	var screen_pos := (main.selected.position - main.camera.position) * main.camera.zoom + vp / 2.0
-	var menu_size := Vector2(140, 36 * command_vbox.get_child_count() + 12)
-	var pos := screen_pos + Vector2(30, -menu_size.y / 2.0)  # 默认弹在单位右侧
-	pos.x = clampf(pos.x, 4.0, maxf(4.0, vp.x - menu_size.x - 4.0))
-	# 抽屉升起时底部预留 DRAWER_H，否则只留 4px 边距
-	var bottom_reserve := InfoDrawer.DRAWER_H + 4.0 if drawer_visible else 4.0
-	pos.y = clampf(pos.y, 4.0, maxf(4.0, vp.y - menu_size.y - bottom_reserve))
+	var menu_size := Vector2(UITheme.SPX(140), UITheme.SPX(36) * command_vbox.get_child_count() + UITheme.SPX(12))
+	var pos := screen_pos + Vector2(UITheme.SPX(30), -menu_size.y / 2.0)  # 默认弹在单位右侧
+	pos.x = clampf(pos.x, 7.0, maxf(7.0, vp.x - menu_size.x - 7.0))
+	# 抽屉升起时底部预留 DRAWER_H，否则只留边距
+	var bottom_reserve := InfoDrawer.DRAWER_H + 7.0 if drawer_visible else 7.0
+	pos.y = clampf(pos.y, 7.0, maxf(7.0, vp.y - menu_size.y - bottom_reserve))
 	command_panel.position = pos
 	command_panel.visible = true
 	# 焦点落在首项（grab_focus 需等一帧布局后才有矩形；call_deferred 即可）
@@ -114,7 +114,7 @@ func switch_content(mode: String) -> void:
 			command_vbox.add_child(_make_skill_row(str(sid), def))
 	# 返回与技能组隔开 6px（弱化样式的视觉分组；占位控件不挡点击）
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 6)
+	spacer.custom_minimum_size = Vector2(0, 10)
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	command_vbox.add_child(spacer)
 	command_vbox.add_child(back_button)
@@ -139,8 +139,8 @@ func _make_skill_row(sid: String, def: Dictionary) -> Button:
 	var badge := Label.new()
 	badge.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 	badge.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	badge.offset_left = -72
-	badge.offset_right = -6
+	badge.offset_left = -120
+	badge.offset_right = -10
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if cd > 0:

@@ -12,6 +12,11 @@ extends Area2D
 
 const COLOR_PLAYER := Color(0.29, 0.56, 0.85)  # 玩家：蓝
 const COLOR_ENEMY := Color(0.85, 0.33, 0.29)   # 敌人：红
+# P3 敌我识别三层冗余（职业图标芯片 + 血条填充分阵营 + 血条外框分阵营；芯片边框/条底用本体队伍色同族）
+const HP_FILL_PLAYER := Color(0.35, 0.85, 0.40)  # 己方血条填充：绿（"绿=血"直觉保留给己方；提亮一档衬暗底）
+const HP_FILL_ENEMY := Color(0.92, 0.34, 0.28)   # 敌方血条填充：红（火纹式"填充色=阵营"）
+const HP_FRAME_PLAYER := Color(0.10, 0.20, 0.34)  # 己方条底：暗蓝（亮蓝底吃绿填充对比，压暗成"暗底+亮填充"）
+const HP_FRAME_ENEMY := Color(0.36, 0.12, 0.10)   # 敌方条底：暗红（同口径；空血段暗底，数字右对齐常驻其上）
 # 单位贴图目录与像素基准（四向像素战棋基准 32×32，允许只交侧面一张自动翻转）
 const CHAR_DIR := "res://assets/characters/"
 const TEX_SIZE := 32
@@ -47,6 +52,13 @@ var cell_size := 64
 var facing: int = Facing.DOWN   # 当前朝向（移动/攻击时由 main.gd 更新）
 var sprite_id := ""             # 贴图基名 = 职业 class id（如 "mage"），空 = 无贴图走色块回退
 
+# ---- 兵种职业设定 v2：专属能力支撑字段 ----
+var class_id := ""          # 职业 id（classes.json 的 id，能力表 abilities.json 的 key；工厂写入）
+var moved_cells := 0        # 本回合已移动格数（冲锋/不动增幅能力用；回合开始复位）
+var re_action_used := false # 武术家再行动已用过（每回合1次；回合开始复位）
+var re_action_pending := false # 再行动已授予、下一次攻击/技能伤害降低（出手后清除）
+var canto := false          # 弓骑兵突击移动态：可继续移动但不可攻击/技能（待机后清除）
+
 var _body: ColorRect
 var _border_segs: Array[ColorRect] = []  # 选中框 = footprint 四边细框（Stage 2.6：大单位沿外轮廓高亮）
 var _info_border_segs: Array[ColorRect] = []  # 信息查看白框：与黄框同几何四边细框，独立开关/颜色
@@ -58,8 +70,10 @@ var _hp_text: Label           # HP 数字（P2：画进 HP 条内，白字黑描
 var _hp_inset := 1.0          # HP 条填充内边距（1=常规；大型单位 3，给 2px 金框留位）
 var _sprite: Sprite2D        # 贴图渲染层（有贴图时显示、隐藏 _body；无贴图隐藏）
 var _buff_marks: HBoxContainer  # 常驻 buff 指示行（单位头顶上方；红框减益/绿框增益 + 剩余回合角标）
-var _hp_bar_bg: ColorRect    # HP 条底框（色块内部顶缘；大型单位为 2px 金框）
-var _hp_bar_fill: ColorRect  # HP 条绿色填充段
+var icon_db: IconDB         # P3 职业图标解析（main._spawn_unit 注入；测试裸建 Unit 时为 null，走首字兜底）
+var _class_chip: PanelContainer  # P3 敌我识别第一层：血条左侧职业图标芯片（边框 = 队伍色；图标缺省职业首字兜底）
+var _hp_bar_bg: ColorRect    # HP 条底框/条底（色块内部顶缘；常规单位 = 暗化队伍色，大型单位为 2px 金框）
+var _hp_bar_fill: ColorRect  # HP 条填充段（P3 分阵营：绿=己方 / 红=敌方）
 var _mp_bar_bg: ColorRect    # MP 条底色（max_mp=0 时不创建）
 var _mp_bar_fill: ColorRect  # MP 条蓝色填充段
 
@@ -179,23 +193,30 @@ func _build_visuals() -> void:
 	add_child(_body)
 
 	# P2 状态条组（头顶合并）：HP 数字画进 HP 条内（白字黑描边），整组贴色块内部顶缘。
-	# 常规：HP 条高 12（底框 1px 暗边当框），数字 9px；大型单位（size≥2）：HP 条高 16 + 2px 金框，数字 11px。
+	# 常规：HP 条高 12（条底 = 暗化队伍色 1px 边），数字 8px 右对齐；大型单位（size≥2）：HP 条高 16 + 2px 金框，数字 10px。
 	# 位置约束：组顶 = -s/2 + 3 ≥ -cell_size×size/2 + 3，全部视觉元素仍在 footprint 内。
 	# MP 条（4px 高 + 2px 暗边）紧随 HP 条下方（间隙 2px）；max_mp=0 的单位不创建不显示（预留几何不变）。
 	# 每组 = 底框 ColorRect + 填充段（内缩 _hp_inset，宽按比例）+ HP 条内数字 Label（最后加，压在填充之上）
+	# P3 布局：组左端加职业图标芯片（阵营标识第一层），血条/蓝条右移让位，整组仍水平居中。
+	# 芯片高度 = 血条+蓝条总高（顶对齐血条顶、底对齐蓝条底，垂直拉满不留白）；血蓝条间隙 1px 贴紧。
 	var is_boss := size >= 2
 	var hp_h := 16 if is_boss else 12
 	_hp_inset = 3.0 if is_boss else 1.0
-	var bar_w := cell_size - 24
+	var chip_box := 12  # 职业图标芯片宽度（高度另算 = 组总高；12×19 竖条卡视觉）
+	var gap := 2  # 芯片与血条横向间隙
+	var bar_gap := 1  # 血条与蓝条纵向间隙（1px 贴紧，仍在两色间留一道暗缝）
+	var bar_w := cell_size - 26 - chip_box  # 1×1@64 = 26：组宽 12+2+26 = 40，血条内容"25"级数字仍可读
 	var group_y := -s / 2.0 + 3.0  # 组顶贴色块内部顶缘（色块顶 = -s/2）
+	var group_h := hp_h + bar_gap + 6  # HP 条 + 间隙 + MP 条几何高 = 芯片拉高目标（max_mp=0 也保持同高）
+	var bar_x := -((chip_box + gap + bar_w) / 2.0) + chip_box + gap  # 血条/蓝条左缘（组水平居中）
 	# HP 条（上）：大型单位底框用金色当 2px 框（内缩 2 的暗底 + 内缩 3 的填充）
 	_hp_bar_bg = ColorRect.new()
 	_hp_bar_bg.size = Vector2(bar_w, hp_h)
-	_hp_bar_bg.position = Vector2(-bar_w / 2.0, group_y) + vo
+	_hp_bar_bg.position = Vector2(bar_x, group_y) + vo
 	if is_boss:
-		_hp_bar_bg.color = Color(1.0, 0.82, 0.25)  # Boss 金框
+		_hp_bar_bg.color = Color(1.0, 0.82, 0.25)  # Boss 金框（稀有度优先于队伍色；Boss 恒敌，金框+红填充不冲突）
 	else:
-		_hp_bar_bg.color = Color(0.06, 0.06, 0.08)
+		_hp_bar_bg.color = HP_FRAME_PLAYER if team == "player" else HP_FRAME_ENEMY  # P3 第二层：条底 = 暗化队伍色（保阵营色相，暗底衬亮填充）
 	_hp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hp_bar_bg)
 	if is_boss:
@@ -207,27 +228,60 @@ func _build_visuals() -> void:
 		_hp_bar_bg.add_child(inner)
 	_hp_bar_fill = ColorRect.new()
 	_hp_bar_fill.position = Vector2(_hp_inset, _hp_inset)
-	_hp_bar_fill.color = Color(0.35, 0.80, 0.35)
+	_hp_bar_fill.color = HP_FILL_PLAYER if team == "player" else HP_FILL_ENEMY  # P3 第三层：填充分阵营（己绿/敌红）
 	_hp_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar_bg.add_child(_hp_bar_fill)
-	# HP 数字：画在条内（P2 合并头顶元素），白字 2px 黑描边保证绿条/金框上都可读
+	# HP 数字：右对齐贴条右端内侧——填充从左涨、空血段恒在右，数字常驻暗底上，
+	# 不遮填充（居中大字+2px 描边曾把 26px 窄条的绿填充遮没；白字 1px 黑描边暗底可读）
 	_hp_text = Label.new()
 	_hp_text.text = str(hp)
-	_hp_text.add_theme_font_size_override("font_size", hp_h - (5 if is_boss else 3))
+	_hp_text.add_theme_font_size_override("font_size", hp_h - (6 if is_boss else 4))
 	_hp_text.add_theme_color_override("font_color", Color(0.95, 0.97, 0.95))
 	_hp_text.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.06))
-	_hp_text.add_theme_constant_override("outline_size", 2)
+	_hp_text.add_theme_constant_override("outline_size", 2 if is_boss else 1)
 	_hp_text.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hp_text.offset_right = -3
+	_hp_text.offset_left = -14  # 数字盒右端对齐（窄盒防长数字溢出条外）
+	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar_bg.add_child(_hp_text)
 	_refresh_hp_bar()
-	# MP 条（下，与 HP 条间隙 2px，高度恒定 6 = 4 填充 + 2 暗边，几何不随 max_mp 变化）
+	# P3 第一层识别：职业图标芯片——血条组左端竖条卡（宽 12、高 = 血条+蓝条总高），2px 队伍色边框（玩家蓝 / 敌人红），
+	# 芯片内 = 职业图标（icon_db skills/<class_id>，与底部抽屉天赋芯片同一回退链）→ 职业名首字兜底。
+	# 信息挂在单位自身状态条组上，不污染棋盘地面（2026-11-01：替代已撤的"脚底队伍色带"，HD2D 观感）。
+	_class_chip = PanelContainer.new()
+	_class_chip.size = Vector2(chip_box, group_h)  # 宽 12、高 = 血条+蓝条总高（垂直拉满，顶底与两条对齐）
+	_class_chip.position = Vector2(bar_x - chip_box - gap, group_y) + vo  # 顶对齐血条顶
+	_class_chip.add_theme_stylebox_override("panel",
+		UITheme.chip_style(Color(0.10, 0.12, 0.10), COLOR_PLAYER if team == "player" else COLOR_ENEMY))
+	_class_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var class_tex: Texture2D = icon_db.get_icon(IconDB.CATEGORY_SKILLS, class_id) if icon_db != null else null
+	if class_tex != null:
+		var icon_rect := TextureRect.new()
+		icon_rect.texture = class_tex
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_class_chip.add_child(icon_rect)
+	else:
+		# 程序兜底：职业名首字（icon_db 缺席/无职业时取 cls_name 首字，空串 "?"），浅字压深底
+		var ch := Label.new()
+		ch.text = icon_db.first_char(cls_name) if icon_db != null else (cls_name.substr(0, 1) if cls_name != "" else "?")
+		ch.add_theme_font_size_override("font_size", 9)
+		ch.add_theme_color_override("font_color", Color(0.92, 0.94, 0.92))
+		ch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ch.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ch.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_class_chip.add_child(ch)
+	add_child(_class_chip)
+	# MP 条（下，与 HP 条间隙 1px 贴紧，高度恒定 6 = 4 填充 + 2 暗边，几何不随 max_mp 变化）
 	if max_mp > 0:
 		_mp_bar_bg = ColorRect.new()
 		_mp_bar_bg.size = Vector2(bar_w, 6)
-		_mp_bar_bg.position = Vector2(-bar_w / 2.0, group_y + hp_h + 2) + vo
+		_mp_bar_bg.position = Vector2(bar_x, group_y + hp_h + bar_gap) + vo
 		_mp_bar_bg.color = Color(0.06, 0.06, 0.08)
 		_mp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_mp_bar_bg)
@@ -397,6 +451,9 @@ func refresh_tint() -> void:
 		_hp_bar_bg.modulate = _body.modulate if _body != null else Color.WHITE
 	if _mp_bar_bg != null:
 		_mp_bar_bg.modulate = _body.modulate if _body != null else Color.WHITE
+	# P3：职业图标芯片随整组降饱和（已行动单位连阵营标识一并变暗，"已行动"整组一致）
+	if _class_chip != null:
+		_class_chip.modulate = _body.modulate if _body != null else Color.WHITE
 
 
 ## 受到伤害并刷新 HP 显示与 HP 条

@@ -17,6 +17,13 @@ var vs: Label                     # 中栏：VS 标志（仅表达双方交战�
 var info: Label                   # 中栏第二行：技能名 / aoe 命中预览等补充文字
 var crit: Label                   # 中栏第三行：暴击率 %（橙色，heal 隐藏；命中率概念已隐藏不显示——默认必中）
 var _fade: Tween = null           # P2 淡入动画：show() 120ms 透明度 0→1（悬停高频触发，先杀旧 tween）
+var _at_top := true               # 当前是否顶部定位（place_avoid 在顶部/底部间翻转，避免压住指向目标）
+
+# 面板几何常量（与 build 内的 offsets 同源；避让定位复用，勿与 build 字面量漂移）
+const PANEL_HALF_W := 620.0       # 面板半宽（build offset ±620）
+const PANEL_TOP := 67.0           # 顶部定位时顶缘下移（避让顶部 hint_label）
+const PANEL_H := 293.0            # 面板高（build offset_bottom 360 - 67）
+const EDGE_GAP := 27.0            # 与遮挡物之间的呼吸距（同 main._ensure_unit_visible 口径）
 
 
 ## 面板装配（原 main._setup_ui 的预估面板段）：双卡 + 中栏，挂到传入的 ui_layer
@@ -27,13 +34,13 @@ func build(ui_layer: CanvasLayer) -> void:
 	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	# P1 锚点修复：offset 代替 position（窗口 resize 后不重排错位）；下移避让顶部 hint_label
 	# P2 卡片加宽（240→264，右侧头像位）：面板半宽 350 → 372
-	panel.offset_left = -372
-	panel.offset_right = 372
-	panel.offset_top = 40
-	panel.offset_bottom = 216
+	panel.offset_left = -PANEL_HALF_W
+	panel.offset_right = PANEL_HALF_W
+	panel.offset_top = PANEL_TOP
+	panel.offset_bottom = PANEL_TOP + PANEL_H
 	panel.add_theme_stylebox_override("panel", UITheme.panel_style())
 	var fc_hbox := HBoxContainer.new()
-	fc_hbox.add_theme_constant_override("separation", 16)
+	fc_hbox.add_theme_constant_override("separation", 27)
 	fc_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(fc_hbox)
 
@@ -41,21 +48,21 @@ func build(ui_layer: CanvasLayer) -> void:
 	atk_card = _build_card()
 	fc_hbox.add_child(atk_card["panel"])
 
-	# 中栏：第一行 "VS" 标志（22px 灰白）；第二行 info（16px，aoe 命中预览等补充文字，默认隐藏）
+	# 中栏：第一行 "VS" 标志；第二行 info（aoe 命中预览等补充文字，默认隐藏）
 	var fc_mid := VBoxContainer.new()
-	fc_mid.custom_minimum_size = Vector2(120, 130)
+	fc_mid.custom_minimum_size = Vector2(200, 217)
 	fc_mid.alignment = BoxContainer.ALIGNMENT_CENTER
 	fc_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fc_hbox.add_child(fc_mid)
 	vs = Label.new()
 	vs.text = "VS"
-	vs.add_theme_font_size_override("font_size", 22)
+	vs.add_theme_font_size_override("font_size", UITheme.SPX(22))
 	vs.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
 	vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fc_mid.add_child(vs)
 	info = Label.new()
-	info.add_theme_font_size_override("font_size", 16)
+	info.add_theme_font_size_override("font_size", UITheme.SPX(16))
 	info.add_theme_color_override("font_color", Color(0.92, 0.92, 0.88))
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -63,7 +70,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	fc_mid.add_child(info)
 	# 暴击率（橙 14px）：伤害类预估显示，治疗隐藏；命中率概念对玩家隐藏（默认 100% 必中，不显示）
 	crit = Label.new()
-	crit.add_theme_font_size_override("font_size", 14)
+	crit.add_theme_font_size_override("font_size", UITheme.SPX(14))
 	crit.add_theme_color_override("font_color", Color(1.0, 0.62, 0.15))
 	crit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	crit.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -76,14 +83,59 @@ func build(ui_layer: CanvasLayer) -> void:
 
 
 func show() -> void:
-	if panel != null:
-		# P2 浮层淡入：120ms 透明度 0→1（TRANS_QUAD/EASE_OUT 全 UI 动效统一口径）
-		if _fade != null:
-			_fade.kill()
-		panel.modulate.a = 0.0
-		panel.visible = true
-		_fade = panel.create_tween()
-		_fade.tween_property(panel, "modulate:a", 1.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if panel == null or panel.visible:
+		return  # 已可见：内容已由 update_* 原地更新，重启淡入只会让面板反复从透明闪入（悬停高频触发）
+	# P2 浮层淡入：120ms 透明度 0→1（TRANS_QUAD/EASE_OUT 全 UI 动效统一口径）
+	if _fade != null:
+		_fade.kill()
+	panel.modulate.a = 0.0
+	panel.visible = true
+	_fade = panel.create_tween()
+	_fade.tween_property(panel, "modulate:a", 1.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## 避让定位（2026-11-01 修遮挡）：show 前调用。目标屏幕坐标落在顶部面板矩形内时，
+## 翻转锚点到屏幕底部中央（bottom_block = 底部抽屉遮挡高度，含其 13px 底边距）；
+## 极端小屏上下都压目标时保持默认顶部。target_screen 由调用方按
+## (world_pos - camera.position) * camera.zoom + vp/2 换算，margin = 目标半宽（屏幕 px）。
+func place_avoid(target_screen: Vector2, vp: Vector2, bottom_block: float, margin: float) -> void:
+	if panel == null:
+		return
+	var target_rect := Rect2(target_screen - Vector2(margin, margin), Vector2(margin * 2.0, margin * 2.0))
+	var top_rect := Rect2(Vector2(vp.x * 0.5 - PANEL_HALF_W, PANEL_TOP),
+		Vector2(PANEL_HALF_W * 2.0, PANEL_H))
+	if not top_rect.intersects(target_rect):
+		_place_top()
+		return
+	var bottom_rect := Rect2(Vector2(vp.x * 0.5 - PANEL_HALF_W,
+		vp.y - bottom_block - EDGE_GAP - PANEL_H), Vector2(PANEL_HALF_W * 2.0, PANEL_H))
+	if bottom_rect.intersects(target_rect):
+		_place_top()  # 上下都压目标（极小窗口）：保持默认顶部
+	else:
+		_place_bottom(bottom_block)
+
+
+func _place_top() -> void:
+	if _at_top:
+		return
+	_at_top = true
+	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	panel.offset_left = -PANEL_HALF_W
+	panel.offset_right = PANEL_HALF_W
+	panel.offset_top = PANEL_TOP
+	panel.offset_bottom = PANEL_TOP + PANEL_H
+
+
+func _place_bottom(bottom_block: float) -> void:
+	if not _at_top:
+		return
+	_at_top = false
+	panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	var gap := bottom_block + EDGE_GAP  # 面板底缘距屏幕底边的距离：抽屉遮挡 + 呼吸距
+	panel.offset_left = -PANEL_HALF_W
+	panel.offset_right = PANEL_HALF_W
+	panel.offset_top = -(gap + PANEL_H)
+	panel.offset_bottom = -gap
 
 
 func hide() -> void:
@@ -192,10 +244,10 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	# HP 文字：击杀时红色大字
 	card["hp_text"].text = "HP %d → %d" % [u.hp, remain_hp]
 	if lethal:
-		card["hp_text"].add_theme_font_size_override("font_size", 20)
+		card["hp_text"].add_theme_font_size_override("font_size", UITheme.SPX(20))
 		card["hp_text"].add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
 	else:
-		card["hp_text"].add_theme_font_size_override("font_size", 15)
+		card["hp_text"].add_theme_font_size_override("font_size", UITheme.SPX(15))
 		card["hp_text"].add_theme_color_override("font_color", Color(0.92, 0.92, 0.88))
 	# HP 条（160x14 自绘）：底色深灰 + 预计剩余绿色段 + 本次扣除橙色段（治疗时不显示扣除段）
 	var bar: Control = card["bar"]
@@ -243,44 +295,44 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 ## + 右上角头像位（P2：TextureRect 正式/派生图 + 灰底首字兜底）+ 击杀徽章
 func _build_card() -> Dictionary:
 	var card := Panel.new()
-	card.custom_minimum_size = Vector2(264, 130)
+	card.custom_minimum_size = Vector2(440, 217)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.10, 0.12, 0.10, 0.9)
-	st.set_border_width_all(2)
+	st.set_border_width_all(3)
 	st.border_color = Color(0.35, 0.35, 0.35)
 	card.add_theme_stylebox_override("panel", st)
 
-	# P2 队伍色左缘竖条（4px 通高，颜色随单位队伍更新）——卡片归属一眼可辨
+	# P2 队伍色左缘竖条（通高，颜色随单位队伍更新）——卡片归属一眼可辨
 	var strip := ColorRect.new()
 	strip.position = Vector2.ZERO
-	strip.size = Vector2(4, 130)
+	strip.size = Vector2(7, 217)
 	strip.color = Color(0.5, 0.5, 0.5)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(strip)
 
 	var name_l := Label.new()
-	name_l.position = Vector2(10, 6)
-	name_l.add_theme_font_size_override("font_size", 18)
+	name_l.position = Vector2(17, 10)
+	name_l.add_theme_font_size_override("font_size", UITheme.SPX(18))
 	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(name_l)
 
 	var stats_l := Label.new()
-	stats_l.position = Vector2(10, 34)
-	stats_l.add_theme_font_size_override("font_size", 14)
+	stats_l.position = Vector2(17, 57)
+	stats_l.add_theme_font_size_override("font_size", UITheme.SPX(14))
 	stats_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(stats_l)
 
 	var hp_text := Label.new()
-	hp_text.position = Vector2(10, 56)
-	hp_text.add_theme_font_size_override("font_size", 15)
+	hp_text.position = Vector2(17, 93)
+	hp_text.add_theme_font_size_override("font_size", UITheme.SPX(15))
 	hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(hp_text)
 
 	# HP 条：底色深灰，上面叠 预计剩余（绿）与 本次扣除（橙）两段 ColorRect
 	var bar := Control.new()
-	bar.position = Vector2(10, 82)
-	bar.size = Vector2(160, 14)
+	bar.position = Vector2(17, 137)
+	bar.size = Vector2(267, 23)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(bar)
 	var bg := ColorRect.new()
@@ -297,33 +349,33 @@ func _build_card() -> Dictionary:
 	dmg_seg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(dmg_seg)
 
-	# 伤害标签：HP 条下方一行 16px（"受到 X 点伤害/反击" / "无反击" / "恢复 X 点" / 击杀金色）
+	# 伤害标签：HP 条下方一行（"受到 X 点伤害/反击" / "无反击" / "恢复 X 点" / 击杀金色）
 	var dmg_label := Label.new()
-	dmg_label.position = Vector2(10, 102)
-	dmg_label.add_theme_font_size_override("font_size", 16)
+	dmg_label.position = Vector2(17, 170)
+	dmg_label.add_theme_font_size_override("font_size", UITheme.SPX(16))
 	dmg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(dmg_label)
 
-	# P2 头像位（右上角 28×28）：灰底首字兜底 Label 垫底，TextureRect 有图时盖在上面
+	# P2 头像位（右上角）：灰底首字兜底 Label 垫底，TextureRect 有图时盖在上面
 	var portrait_fb := Label.new()
-	portrait_fb.position = Vector2(226, 8)
-	portrait_fb.size = Vector2(28, 28)
-	portrait_fb.add_theme_font_size_override("font_size", 16)
+	portrait_fb.position = Vector2(377, 13)
+	portrait_fb.size = Vector2(47, 47)
+	portrait_fb.add_theme_font_size_override("font_size", UITheme.SPX(16))
 	portrait_fb.add_theme_color_override("font_color", Color(0.75, 0.78, 0.75))
 	portrait_fb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	portrait_fb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	portrait_fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fb_bg := ColorRect.new()  # 兜底灰底（压在文字下）
 	fb_bg.position = Vector2.ZERO
-	fb_bg.size = Vector2(28, 28)
+	fb_bg.size = Vector2(47, 47)
 	fb_bg.color = Color(0.16, 0.18, 0.16)
 	fb_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait_fb.add_child(fb_bg)
 	portrait_fb.move_child(fb_bg, 0)
 	card.add_child(portrait_fb)
 	var portrait := TextureRect.new()
-	portrait.position = Vector2(226, 8)
-	portrait.size = Vector2(28, 28)
+	portrait.position = Vector2(377, 13)
+	portrait.size = Vector2(47, 47)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -333,8 +385,8 @@ func _build_card() -> Dictionary:
 	# 击杀徽章：金色大字，默认隐藏，右上区（避让头像位：左移 + 缩一号）
 	var badge := Label.new()
 	badge.text = "击杀！"
-	badge.position = Vector2(148, 4)
-	badge.add_theme_font_size_override("font_size", 18)
+	badge.position = Vector2(247, 7)
+	badge.add_theme_font_size_override("font_size", UITheme.SPX(18))
 	badge.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.visible = false

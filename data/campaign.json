@@ -1,6 +1,7 @@
 {
-  "levels": [
-	"res://levels/level_01.json",
-    "res://levels/level_02.json"
-  ]
+ "levels": [
+  "res://levels/level_01.json",
+  "res://levels/level_02.json",
+  "res://levels/level_04.json"
+ ]
 }

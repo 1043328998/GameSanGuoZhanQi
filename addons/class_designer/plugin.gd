@@ -233,7 +233,7 @@ func _to_runtime(g: Dictionary) -> Dictionary:
 		base[k] = _convert(g[k], _table["stats"][k])
 	base["move"] = g["move"]
 	base["range"] = g["range"]["dist"]
-	return {
+	var entry := {
 		"id": g["id"],
 		"name": g["name"],
 		"base": base,
@@ -241,3 +241,6 @@ func _to_runtime(g: Dictionary) -> Dictionary:
 		"default_skills": [],
 		"range_pattern": g["range"]["pattern"],
 	}
+	if g.has("effects"):  # 触发类专属能力挂载点（表驱动, 见 ability_resolver；UI 暂不编辑, 原样保留）
+		entry["effects"] = g["effects"]
+	return entry

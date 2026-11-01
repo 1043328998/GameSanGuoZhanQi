@@ -12,6 +12,7 @@ signal attack_finished(attacker: Unit)  # 普攻结算编排收尾（main 接到
 
 var board: GridBoard
 var vfx: BattleVFX
+var abilities: AbilityResolver   # 注入（main._build_world）：兵种专属能力加成/护卫/追击的唯一入口
 
 # 命中/暴击公式常量（原 main.gd 常量区，随函数迁入；调平衡只改这里）
 # 命中概念对玩家隐藏：无命中博弈，HIT_BASE = 100% 必中。
@@ -23,30 +24,45 @@ const CRIT_MAX := 50
 const CRIT_MUL := 1.6
 
 
-## 伤害公式：max(0, 攻击方atk - 目标def - 目标所在格森林防御加成)
+## 伤害公式：max(0, 攻击方atk + 能力加成 - 目标def - 目标所在格森林防御加成)
 ## 森林加成仅对 1×1 单位生效（Stage 2.6 大单位免疫地貌正向加成；未来惩罚类效果全员生效）
 ## 纯减法无保底（兵种职业设定 v2）：atk≤def 时伤害为 0，仅在 攻击F vs 防御S+++ 时打不动
+## 能力加成 = abilities.attack_bonus（不动增幅/冲锋/反骑主动部分，预估与结算同走此函数）
+## 再行动（武术家）：re_action_pending 时本次伤害减半（出手后由 do_attack 清除标记）
 func calc_damage(attacker: Unit, target: Unit) -> int:
 	var forest_bonus := 4 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(0, attacker.eff_atk() - target.eff_def() - forest_bonus)
+	var bonus := abilities.attack_bonus(attacker, target) if abilities != null else 0
+	var dmg := maxi(0, attacker.eff_atk() + bonus - target.eff_def() - forest_bonus)
+	if attacker.re_action_pending:
+		dmg = int(floor(dmg * 0.5))
+	return dmg
 
 
 ## 技能伤害公式：max(0, 施法者atk + skill.power - 目标def - 森林加成4)
-## 普攻与技能共用森林加成与零保底，技能额外叠 power 作为爆发来源
+## 普攻与技能共用森林加成与零保底，技能额外叠 power 作为爆发来源；
+## 技能不吃普攻类能力增幅，但吃再行动减半
 func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 	var forest_bonus := 4 if (board.get_terrain_at(target.anchor_cell()) == GridBoard.Terrain.FOREST and target.size == 1) else 0
-	return maxi(0, caster.eff_atk() + int(def.get("power", 0)) - target.eff_def() - forest_bonus)
+	var dmg := maxi(0, caster.eff_atk() + int(def.get("power", 0)) - target.eff_def() - forest_bonus)
+	if caster.re_action_pending:
+		dmg = int(floor(dmg * 0.5))
+	return dmg
 
 
 ## 反击判定 + 反击伤害（预估面板与结算共用，保证两处逻辑一致）：
 ## defender = 受击方（潜在反击者），striker = 攻击方；
 ## 受击方存活且 striker 处于其攻击距离（footprint 矩形间隙，Stage 2.6）内才反击，返回反击伤害（≥1），否则返回 -1
+## 反击不走 attack_bonus（不动增幅/冲锋属主动攻击），只叠 abilities.counter_bonus（枪兵反骑）
 func calc_counter(defender: Unit, striker: Unit) -> int:
 	if defender.hp <= 0:
 		return -1
 	if Rules.unit_distance(defender, striker) > defender.range:
 		return -1
-	return calc_damage(defender, striker)
+	var forest_bonus := 4 if (board.get_terrain_at(striker.anchor_cell()) == GridBoard.Terrain.FOREST and striker.size == 1) else 0
+	var dmg := maxi(0, defender.eff_atk() - striker.eff_def() - forest_bonus)
+	if abilities != null:
+		dmg += abilities.counter_bonus(defender, striker)
+	return dmg
 
 
 ## 命中率(%)：无命中博弈，恒为 HIT_BASE = 100%（必中，无随机）。
@@ -92,15 +108,24 @@ func do_attack(attacker: Unit, target: Unit) -> void:
 	attacker.face_toward(board.world_to_grid(target.position))  # 攻击时面向目标
 	# ---- 正手攻击步 ----
 	var dmg := calc_damage(attacker, target)
-	var hit := strike(attacker, target, dmg, false)
+	# 护卫（轻步兵/重盾兵）：同队护卫在旁时代为承受；伤害数值不变（已对原目标算好），预估=结算
+	var victim := abilities.guard_for(target) if abilities != null else target
+	if victim != target:
+		vfx.spawn_buff_text(victim.position, "护卫", false)
+	var hit := strike(attacker, victim, dmg, false)
 	await get_tree().create_timer(0.5).timeout
 	# ---- 反击步：仅正手命中才触发；反击方作为攻方独立掷命中/暴击（判定与预估面板共用 calc_counter）----
-	if hit and is_instance_valid(target) and is_instance_valid(attacker):
-		target.face_toward(board.world_to_grid(attacker.position))  # 反击方转向攻击者
-		var cdmg := calc_counter(target, attacker)
+	if hit and is_instance_valid(victim) and is_instance_valid(attacker) and victim.hp > 0:
+		victim.face_toward(board.world_to_grid(attacker.position))  # 反击方转向攻击者
+		var cdmg := calc_counter(victim, attacker)
 		if cdmg >= 0:
-			strike(target, attacker, cdmg, true)  # 攻击方头顶略偏右
+			strike(victim, attacker, cdmg, true)  # 攻击方头顶略偏右
 			await get_tree().create_timer(0.4).timeout
+	# ---- 能力收尾：再行动标记出手即清除；追击/溅射/击退对原目标结算（ability_resolver）----
+	if attacker.re_action_pending:
+		attacker.re_action_pending = false
+	if abilities != null and is_instance_valid(attacker):
+		await abilities.on_attack_landed(attacker, target, victim, hit)
 	# ---- 阵亡处理与收尾（信号回 main）----
-	dead_cleanup.emit([target, attacker])
+	dead_cleanup.emit([target, victim, attacker])
 	attack_finished.emit(attacker)

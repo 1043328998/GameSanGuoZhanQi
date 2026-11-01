@@ -24,6 +24,10 @@ func _check(cond: bool, label: String) -> void:
 
 
 func _run() -> void:
+	# 关卡钉死 level_01：战役选关依赖本机通关进度（cleared_levels 全通关回第一关、
+	# 新关入役后直接选新关），前置"泰坦在 (8,0)"只成立于 level_01——
+	# campaign 加 level_04 后本测试曾选中 level_04 导致 4 项前置全红（2026-11-01 实报）
+	Main.pending_level_path = "res://levels/level_01.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame

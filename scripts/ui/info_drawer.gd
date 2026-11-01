@@ -2,16 +2,15 @@ class_name InfoDrawer
 extends Node
 ## 底部角色信息抽屉组件（P1：从 hud.gd 拆出）：横三段（身份│属性网格│技能/状态），
 ## 选中升起、点空地收起；无选中时不占屏幕空间。天地劫式信息区与操作区分层。
-## P1 新增：左段 48px 头像位（正式图 → 角色 down 帧派生空白资源 → 程序空白兜底）；
-## 选中单位在下半屏时抽屉自动上抬避让（保持可见，最多上抬视口高 35%）。
+## P1 新增：左段 48px 头像位（正式图 → 角色 down 帧派生空白资源 → 程序空白兜底）。
 ## 图标全经 icon_db（正式图 → 占位图 → 程序色块首字），buff 增益绿框/减益红框 + 剩余回合角标。
 
-const INFO_BAR_W := 110
+# 基准分辨率升级（2026-11-01）：648p→1080p，几何常量 ×5/3（原 110/780/150/48）
+const INFO_BAR_W := 183
 # 底部抽屉几何（固定宽；高为内容近似值——指令菜单钳制避让用，须与实际内容同量级）
-const DRAWER_W := 780
-const DRAWER_H := 150
-const PORTRAIT_BOX := 48        # 头像位边长（左段顶部）
-const DODGE_MAX_RATIO := 0.35   # 抽屉避让最大上抬 = 视口高 × 35%
+const DRAWER_W := 1300
+const DRAWER_H := 250
+const PORTRAIT_BOX := 80         # 头像位边长（左段顶部）
 
 # 语义色（与棋盘高亮/血条同族；HUD 门面层 re-export）
 const COLOR_BUFF := Color(0.35, 0.80, 0.35)    # 增益边框 / 修正上升
@@ -38,9 +37,11 @@ var info_passive_label: Label     # 被动行前缀（"被动" / "被动　无"�
 var info_chip_box: HBoxContainer  # 被动芯片盒（每被动一个独立 tooltip 芯片）
 var info_buff_row: HBoxContainer  # buff 状态行（前缀"状态" + 芯片盒；无 buff 整行隐藏）
 var info_buff_box: HBoxContainer  # buff 芯片盒
+var info_ability_row: HBoxContainer  # 兵种天赋行（前缀"天赋" + 芯片盒；无天赋整行隐藏）
+var info_ability_box: HBoxContainer  # 天赋芯片盒
+var _ability_popup: PanelContainer = null  # 天赋详情弹窗（点击芯片弹出，5 秒自动关闭）
 var info_status: Label            # 已行动（橙色，仅己方已行动显示）
 var info_unit: Unit = null        # 抽屉当前显示的单位
-var _base_offsets := {}           # 避让前的锚定 offset 备份（上抬后复位用）
 
 
 func build(ui_layer: CanvasLayer) -> void:
@@ -49,22 +50,20 @@ func build(ui_layer: CanvasLayer) -> void:
 	info_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	info_panel.offset_left = -DRAWER_W / 2.0
 	info_panel.offset_right = DRAWER_W / 2.0
-	info_panel.offset_top = -DRAWER_H - 8
-	info_panel.offset_bottom = -8
-	_base_offsets = {"left": info_panel.offset_left, "right": info_panel.offset_right,
-		"top": info_panel.offset_top, "bottom": info_panel.offset_bottom}
+	info_panel.offset_top = -DRAWER_H - 13
+	info_panel.offset_bottom = -13
 	info_panel.add_theme_stylebox_override("panel", UITheme.panel_style())
 	info_panel.visible = false  # 默认收起；view_unit_info 升起
 	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 抽屉整体不挡点击
 	var root := HBoxContainer.new()
-	root.add_theme_constant_override("separation", 10)
+	root.add_theme_constant_override("separation", 17)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_panel.add_child(root)
 
 	# 左段：身份（头像│名称/职业/血蓝条/已行动）
 	var identity := HBoxContainer.new()
-	identity.custom_minimum_size = Vector2(240, 0)
-	identity.add_theme_constant_override("separation", 8)
+	identity.custom_minimum_size = Vector2(400, 0)
+	identity.add_theme_constant_override("separation", 13)
 	identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(identity)
 	# 头像位（P1）：PanelContainer 底 + TextureRect 图 / 程序空白（首字）
@@ -81,7 +80,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	portrait_chip.add_child(info_portrait)
 	var id_body := VBoxContainer.new()
 	id_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	id_body.add_theme_constant_override("separation", 4)
+	id_body.add_theme_constant_override("separation", 7)
 	id_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	identity.add_child(id_body)
 	var name_row := HBoxContainer.new()
@@ -103,7 +102,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	info_class.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	id_body.add_child(info_class)
 	var hp_row := HBoxContainer.new()
-	hp_row.add_theme_constant_override("separation", 6)
+	hp_row.add_theme_constant_override("separation", 10)
 	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hp_bar := _make_mini_bar(INFO_BAR_W, Color(0.35, 0.80, 0.35))
 	info_hp_fill = hp_bar["fill"]
@@ -114,7 +113,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	hp_row.add_child(info_hp_text)
 	id_body.add_child(hp_row)
 	var mp_row := HBoxContainer.new()
-	mp_row.add_theme_constant_override("separation", 6)
+	mp_row.add_theme_constant_override("separation", 10)
 	mp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mp_bar := _make_mini_bar(INFO_BAR_W, Color(0.30, 0.55, 1.00))
 	info_mp_fill = mp_bar["fill"]
@@ -136,14 +135,14 @@ func build(ui_layer: CanvasLayer) -> void:
 
 	# 中段：属性网格 2列×3行（攻/防 · 技巧/移动 · 射程/(空)）；修正值变色 + 悬停 tooltip
 	var stats_box := VBoxContainer.new()
-	stats_box.custom_minimum_size = Vector2(230, 0)
-	stats_box.add_theme_constant_override("separation", 6)
+	stats_box.custom_minimum_size = Vector2(383, 0)
+	stats_box.add_theme_constant_override("separation", 10)
 	stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(stats_box)
 	var grid_rows: Array[Array] = [["atk", "def"], ["technique", "move"], ["range", ""]]
 	for row_ids: Array in grid_rows:
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 16)
+		row.add_theme_constant_override("separation", 27)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for sid: String in row_ids:
 			if sid == "":
@@ -158,27 +157,27 @@ func build(ui_layer: CanvasLayer) -> void:
 	# 右段：主动技能行 / 被动芯片 / buff 状态行（可伸展段）
 	var skills_box := VBoxContainer.new()
 	skills_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	skills_box.add_theme_constant_override("separation", 3)
+	skills_box.add_theme_constant_override("separation", 5)
 	skills_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(skills_box)
 	info_active_vbox = VBoxContainer.new()
-	info_active_vbox.add_theme_constant_override("separation", 2)
+	info_active_vbox.add_theme_constant_override("separation", 3)
 	info_active_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	skills_box.add_child(info_active_vbox)
 	var passive_row := HBoxContainer.new()
-	passive_row.add_theme_constant_override("separation", 6)
+	passive_row.add_theme_constant_override("separation", 10)
 	passive_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_passive_label = Label.new()
 	info_passive_label.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 	info_passive_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	passive_row.add_child(info_passive_label)
 	info_chip_box = HBoxContainer.new()
-	info_chip_box.add_theme_constant_override("separation", 4)
+	info_chip_box.add_theme_constant_override("separation", 7)
 	info_chip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	passive_row.add_child(info_chip_box)
 	skills_box.add_child(passive_row)
 	info_buff_row = HBoxContainer.new()
-	info_buff_row.add_theme_constant_override("separation", 6)
+	info_buff_row.add_theme_constant_override("separation", 10)
 	info_buff_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var buff_prefix := Label.new()
 	buff_prefix.text = "状态"
@@ -186,10 +185,24 @@ func build(ui_layer: CanvasLayer) -> void:
 	buff_prefix.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_buff_row.add_child(buff_prefix)
 	info_buff_box = HBoxContainer.new()
-	info_buff_box.add_theme_constant_override("separation", 4)
+	info_buff_box.add_theme_constant_override("separation", 7)
 	info_buff_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_buff_row.add_child(info_buff_box)
 	skills_box.add_child(info_buff_row)
+	# 兵种天赋行：前缀"天赋" + 芯片盒（芯片悬停/点击出详情 tooltip）
+	info_ability_row = HBoxContainer.new()
+	info_ability_row.add_theme_constant_override("separation", 10)
+	info_ability_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ability_prefix := Label.new()
+	ability_prefix.text = "天赋"
+	ability_prefix.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	ability_prefix.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_ability_row.add_child(ability_prefix)
+	info_ability_box = HBoxContainer.new()
+	info_ability_box.add_theme_constant_override("separation", 7)
+	info_ability_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_ability_row.add_child(info_ability_box)
+	skills_box.add_child(info_ability_row)
 
 	ui_layer.add_child(info_panel)
 
@@ -205,13 +218,13 @@ func view_unit_info(u: Unit) -> void:
 	u.set_info_highlighted(true)
 
 
-## 收起底部抽屉（点空地/取消选中时）：清白框 + 隐藏 + 复位避让；白框与抽屉生命周期一致
+## 收起底部抽屉（点空地/取消选中时）：清白框 + 隐藏；白框与抽屉生命周期一致
 func hide_info_panel() -> void:
 	if info_unit != null and is_instance_valid(info_unit):
 		info_unit.set_info_highlighted(false)
 	info_unit = null
 	info_panel.visible = false
-	_reset_dodge()
+	_free_ability_popup()
 
 
 ## 若底部抽屉正在显示该单位，则刷新其 HP/状态
@@ -247,11 +260,11 @@ func update_info_panel(u: Unit) -> void:
 	var team_name := "玩家" if u.team == main.TEAM_PLAYER else "敌人"
 	info_class.text = "%s · %s" % [u.cls_name, team_name] if u.cls_name != "" else team_name
 	# HP 迷你条：填充宽 = 条内宽 × 血量比例，数字贴条右端
-	info_hp_fill.size.x = (INFO_BAR_W - 2) * clampf(float(u.hp) / max(1, u.max_hp), 0.0, 1.0)
+	info_hp_fill.size.x = (INFO_BAR_W - 4) * clampf(float(u.hp) / max(1, u.max_hp), 0.0, 1.0)
 	info_hp_text.text = "%d/%d" % [u.hp, u.max_hp]
 	# MP 行：max_mp=0 的敌人显示"—"且条清空；否则填充 + 数字 + 回蓝提示
 	if u.max_mp > 0:
-		info_mp_fill.size.x = (INFO_BAR_W - 2) * clampf(float(u.mp) / max(1, u.max_mp), 0.0, 1.0)
+		info_mp_fill.size.x = (INFO_BAR_W - 4) * clampf(float(u.mp) / max(1, u.max_mp), 0.0, 1.0)
 		info_mp_text.text = "%d/%d · 回合+%d" % [u.mp, u.max_mp, main.ai.mp_regen_amount(u)]
 	else:
 		info_mp_fill.size.x = 0.0
@@ -260,37 +273,11 @@ func update_info_panel(u: Unit) -> void:
 	_update_skill_rows(u)
 	_update_passive_chips(u)
 	_update_buff_chips(u)
+	_update_ability_chips(u)
 	# 已行动状态：仅己方且已行动显示（橙色小字）
 	info_status.visible = (u.team == main.TEAM_PLAYER and u.moved)
 	info_status.text = "已行动"
-	_apply_dodge(u)  # 选中单位在下半屏时抽屉上抬避让（保持该单位可见）
-
-
-## 抽屉避让（P1）：显示单位被抽屉压住时，抽屉整体上抬至其头顶上方 8px；
-## 最大上抬 = 视口高 × 35%（再压就不如收起）；单位离开下半屏自动复位。
-func _apply_dodge(u: Unit) -> void:
-	_reset_dodge()
-	if main == null or main.camera == null:
-		return
-	var vp := main.get_viewport_rect().size
-	var unit_screen := (u.position - main.camera.position) * main.camera.zoom + vp / 2.0
-	var unit_top := unit_screen.y - main.board.cell_size * u.size * main.camera.zoom.y / 2.0 - 22.0  # 头顶含 buff 行余量
-	var lift := vp.y - 8.0 - unit_top  # 当前底缘（vp.y-8）抬到 unit_top-8 所需位移
-	lift = clampf(lift, 0.0, vp.y * DODGE_MAX_RATIO)
-	if lift <= 1.0:
-		return
-	info_panel.offset_top = _base_offsets["top"] - lift
-	info_panel.offset_bottom = _base_offsets["bottom"] - lift
-
-
-## 避让复位：offset 回基准值
-func _reset_dodge() -> void:
-	if info_panel == null or _base_offsets.is_empty():
-		return
-	info_panel.offset_left = _base_offsets["left"]
-	info_panel.offset_right = _base_offsets["right"]
-	info_panel.offset_top = _base_offsets["top"]
-	info_panel.offset_bottom = _base_offsets["bottom"]
+	# 抽屉恒定底部居中（锚定于 build），不做上抬避让——2026-10-31 决定：稳定放底部
 
 
 # ---------------- 内部构建 ----------------
@@ -299,9 +286,9 @@ func _reset_dodge() -> void:
 func _make_stat_cell(stat_id: String) -> Dictionary:
 	var cn := {"atk": "攻", "def": "防", "technique": "技巧", "move": "移动", "range": "射程"}
 	var cell := HBoxContainer.new()
-	cell.add_theme_constant_override("separation", 4)
+	cell.add_theme_constant_override("separation", 7)
 	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var chip := _make_icon_chip(IconDB.CATEGORY_STATS, stat_id, cn[stat_id], _stat_tooltip(stat_id), Color(0, 0, 0, 0), "", 18)
+	var chip := _make_icon_chip(IconDB.CATEGORY_STATS, stat_id, cn[stat_id], _stat_tooltip(stat_id), Color(0, 0, 0, 0), "", UITheme.SPX(18))
 	cell.add_child(chip)
 	var value := Label.new()
 	value.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
@@ -337,7 +324,7 @@ func _make_icon_chip(category: String, id: String, display_name: String, tooltip
 	else:
 		var ch := Label.new()
 		ch.text = icon_db.first_char(display_name) if icon_db != null else "?"
-		ch.add_theme_font_size_override("font_size", max(9, size - 7))
+		ch.add_theme_font_size_override("font_size", max(UITheme.SPX(9), size - UITheme.SPX(7)))
 		ch.add_theme_color_override("font_color", Color(0.12, 0.09, 0.04))
 		ch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ch.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -347,16 +334,129 @@ func _make_icon_chip(category: String, id: String, display_name: String, tooltip
 	if badge != "":
 		var badge_l := Label.new()
 		badge_l.text = badge
-		badge_l.add_theme_font_size_override("font_size", 9)
+		badge_l.add_theme_font_size_override("font_size", UITheme.SPX(9))
 		badge_l.add_theme_color_override("font_color", Color(1.0, 0.95, 0.75))
 		badge_l.set_anchors_preset(Control.PRESET_FULL_RECT)
-		badge_l.offset_right = -2  # 满铺芯片，文字右对齐贴右上角内侧（天地劫式回合角标）
+		badge_l.offset_right = -3  # 满铺芯片，文字右对齐贴右上角内侧（天地劫式回合角标）
 		badge_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		badge_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.add_child(badge_l)
 	chip.tooltip_text = tooltip
 	chip.mouse_filter = Control.MOUSE_FILTER_PASS
 	return chip
+
+
+## 兵种天赋芯片：abilities.json 条目（条件/行动类 + 触发类的显示条目）+ classes.json effects（触发类效果枚举）
+## 每个天赋一个芯片（琥珀边框，图标走 icon_db 三级回退），tooltip = 名称 + 效果说明（悬停即查看详情）
+func _update_ability_chips(u: Unit) -> void:
+	_free_ability_popup()  # 芯片重建，旧弹窗一并清理
+	for child: Node in info_ability_box.get_children():
+		child.queue_free()
+	var chips: Array = _collect_abilities(u)
+	info_ability_row.visible = not chips.is_empty()
+	for c: Dictionary in chips:
+		var cname := str(c["name"])
+		var cdesc := str(c["desc"])
+		var chip := _make_icon_chip(IconDB.CATEGORY_SKILLS, str(c.get("icon", u.class_id)),
+			cname, "%s（兵种天赋）\n%s" % [cname, cdesc], COLOR_SKILL, "", UITheme.SPX(18))
+		# 点击芯片 → 弹出详情（悬停 tooltip 之外的外显入口）
+		chip.mouse_filter = Control.MOUSE_FILTER_STOP
+		chip.gui_input.connect(_on_ability_chip_input.bind(cname, cdesc, chip))
+		info_ability_box.add_child(chip)
+
+
+## 收集单位的天赋列表：[{name, desc, icon}]——先 abilities.json 条目，后 classes.json effects 效果枚举；同名去重
+func _collect_abilities(u: Unit) -> Array:
+	var out: Array = []
+	var seen := {}
+	var adef: Dictionary = main.abilities.defs.get(u.class_id, {}) if main.abilities != null else {}
+	if not adef.is_empty():
+		var aname := str(adef.get("name", ""))
+		if aname == "":
+			aname = _ability_type_name(str(adef.get("type", "")))
+		out.append({"name": aname, "desc": str(adef.get("desc", "")), "icon": u.class_id})
+		seen[aname] = true
+	var cdef: Dictionary = main.class_defs.get(u.class_id, {})
+	for eff: Variant in cdef.get("effects", []):
+		if typeof(eff) != TYPE_DICTIONARY:
+			continue
+		var info: Array = _ability_effect_info(str(eff.get("func", "")), eff)
+		if info.is_empty() or seen.has(info[0]):
+			continue
+		seen[info[0]] = true
+		out.append({"name": info[0], "desc": info[1], "icon": u.class_id})
+	return out
+
+
+## 天赋芯片点击：左键弹出详情浮层（popup_layer，芯片上方居中、钳制视口内，5 秒自动关闭/点弹窗自身关闭）
+func _on_ability_chip_input(event: InputEvent, title: String, desc: String, chip: Control) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_show_ability_detail(title, desc, chip)
+
+
+func _show_ability_detail(title: String, desc: String, chip: Control) -> void:
+	_free_ability_popup()
+	if main == null or main.hud == null:
+		return
+	var pop := PanelContainer.new()
+	pop.add_theme_stylebox_override("panel", UITheme.panel_style())
+	pop.z_index = 100
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 7)
+	var title_l := Label.new()
+	title_l.text = "%s（兵种天赋）" % title
+	title_l.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
+	body.add_child(title_l)
+	var desc_l := Label.new()
+	desc_l.text = desc
+	desc_l.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_l.custom_minimum_size = Vector2(367, 0)
+	body.add_child(desc_l)
+	pop.add_child(body)
+	pop.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_free_ability_popup())
+	main.hud.popup_layer.add_child(pop)
+	_ability_popup = pop
+	# 等一帧取实际尺寸后定位：芯片上方居中，越界则钳回视口
+	await pop.get_tree().process_frame
+	if not is_instance_valid(pop):
+		return
+	var vp := main.get_viewport().get_visible_rect().size
+	var pos := chip.global_position + Vector2(chip.size.x / 2.0 - pop.size.x / 2.0, -pop.size.y - 13)
+	pos.x = clampf(pos.x, 7, max(7, vp.x - pop.size.x - 7))
+	pos.y = clampf(pos.y, 7, max(7, vp.y - pop.size.y - 7))
+	pop.position = pos
+	await pop.get_tree().create_timer(5.0).timeout
+	_free_ability_popup()
+
+
+func _free_ability_popup() -> void:
+	if _ability_popup != null and is_instance_valid(_ability_popup):
+		_ability_popup.queue_free()
+	_ability_popup = null
+
+
+## 条件/行动类能力 type → 显示名（abilities.json 无 name 字段时兜底）
+func _ability_type_name(t: String) -> String:
+	var cn := {"re_action": "再行动", "anti_cavalry": "反骑", "no_move_atk": "不动增幅",
+		"bonus_move": "再移动", "charge": "冲锋", "charge_per_step": "冲锋"}
+	return cn.get(t, t)
+
+
+## 触发类效果枚举 → [显示名, 效果说明]（语义与 ability_resolver.gd 注册表一致；未知 func 返回空数组）
+func _ability_effect_info(func_id: String, eff: Dictionary) -> Array:
+	match func_id:
+		"guard":
+			return ["护卫", "周围%d格内友军被普通攻击命中时代为承受伤害（伤害数值不变）" % int(eff.get("radius", 1))]
+		"followup_damage":
+			return ["追击", "普通攻击命中后追加%d点固定伤害" % int(eff.get("fixed", 0))]
+		"splash_damage":
+			return ["溅射", "命中后对目标周围%d格内所有单位追加%d点固定伤害（含敌我）" % [int(eff.get("radius", 1)), int(eff.get("fixed", 0))]]
+		"knockback":
+			return ["击退", "主动攻击前本回合移动≥%d格时，命中可将目标击退%d格（落点非法则无效）" % [int(eff.get("threshold", 0)), int(eff.get("distance", 1))]]
+	return []
 
 
 ## buff 效果文本（tooltip 用）：add → 攻+3（负值自带-号）；mul → 攻×1.2；顿号相连
@@ -416,10 +516,10 @@ func _update_skill_rows(u: Unit) -> void:
 		var prefix := "主动　" if active_count == 0 else "　　　"
 		active_count += 1
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 4)
+		row.add_theme_constant_override("separation", 7)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var chip := _make_icon_chip(IconDB.CATEGORY_SKILLS, str(sid), str(sdef.get("name", sid)),
-			str(sdef.get("desc", "")), COLOR_SKILL, "", 16)
+			str(sdef.get("desc", "")), COLOR_SKILL, "", UITheme.SPX(16))
 		row.add_child(chip)
 		var line := Label.new()
 		line.text = "%s%s　MP%d · %s" % [prefix, str(sdef.get("name", sid)), scost,
@@ -453,7 +553,7 @@ func _update_passive_chips(u: Unit) -> void:
 		# 每芯片独立 tooltip：名称 / 效果摘要 / desc 三行
 		var chip := _make_icon_chip(IconDB.CATEGORY_SKILLS, str(sid), sname,
 			"%s\n%s\n%s" % [sname, _skill_effect_summary(sdef), str(sdef.get("desc", ""))],
-			COLOR_SKILL, "", 18)
+			COLOR_SKILL, "", UITheme.SPX(18))
 		info_chip_box.add_child(chip)
 	info_passive_label.text = "被动" if passive_count > 0 else "被动　无"
 
@@ -470,7 +570,7 @@ func _update_buff_chips(u: Unit) -> void:
 		if str(b.def.get("desc", "")) != "":
 			tooltip += "\n" + str(b.def["desc"])
 		info_buff_box.add_child(_make_icon_chip(IconDB.CATEGORY_BUFFS, b.id, bname, tooltip,
-			border, str(b.remaining), 22))
+			border, str(b.remaining), UITheme.SPX(22)))
 
 
 ## 被动效果摘要：从 effects 数组自动生成内联文本（被动芯片 tooltip 用）
@@ -494,15 +594,15 @@ func _skill_effect_summary(sdef: Dictionary) -> String:
 
 # ---------------- 小控件工厂 ----------------
 
-## 迷你条（复用单位脚下条风格：深色底当 1px 黑边，内部 6px 彩色填充，总高 8）
+## 迷你条（复用单位脚下条风格：深色底当 2px 黑边，内部 10px 彩色填充，总高 13）
 func _make_mini_bar(width: int, fill_color: Color) -> Dictionary:
 	var bg := ColorRect.new()
-	bg.custom_minimum_size = Vector2(width, 8)
+	bg.custom_minimum_size = Vector2(width, 13)
 	bg.color = Color(0.06, 0.06, 0.08)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fill := ColorRect.new()
-	fill.position = Vector2(1, 1)
-	fill.size = Vector2(width - 2, 6)
+	fill.position = Vector2(2, 2)
+	fill.size = Vector2(width - 4, 10)
 	fill.color = fill_color
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(fill)

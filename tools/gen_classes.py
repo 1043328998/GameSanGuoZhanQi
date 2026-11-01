@@ -43,12 +43,15 @@ def main():
         base = {k: convert(g[k], stats[k]) for k in ('hp', 'mp', 'atk', 'def', 'tec')}
         base['move'] = g['move']
         base['range'] = g['range']['dist']          # 运行时先用曼哈顿距离, 模式见 range_pattern
-        out.append({
+        entry = {
             'id': g['id'], 'name': g['name'], 'base': base,
             'growth': {},                            # 晋升体系未定, 升级不加成
             'default_skills': [],
             'range_pattern': g['range']['pattern'],  # diamond/ring/cross/hollow_diamond(预留)
-        })
+        }
+        if 'effects' in g:                           # 触发类专属能力挂载点（表驱动, 见 ability_resolver）
+            entry['effects'] = g['effects']
+        out.append(entry)
 
     out.extend(keep)
     with open(CLASSES_PATH, 'w', encoding='utf-8') as f:

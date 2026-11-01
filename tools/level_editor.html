@@ -153,7 +153,9 @@
     { id: "shadow_burst", name: "暗影爆发", type: "active", mp_cost: 4, desc: "射程2十字范围暗影伤害，只伤玩家（Stage 2.4 敌方萨满 AOE，与 data/skills.json 手工同步）" },
     { id: "toughness", name: "坚韧", type: "passive", mp_cost: 0, desc: "被动：防御+2，常驻生效" },
     { id: "meditation", name: "冥想", type: "passive", mp_cost: 0, desc: "被动：每回合MP回复+2" },
-    { id: "curse_blade", name: "咒刃", type: "active", mp_cost: 2, desc: "近战单体：战前施加破甲（目标防御 -2，覆盖本次交战）→ atk+2 伤害并照常反击 → 战后遗留虚弱（目标攻击 -3，持续 2 回合，重复施加刷新）" }
+    { id: "curse_blade", name: "咒刃", type: "active", mp_cost: 2, desc: "近战单体：战前施加破甲（目标防御 -2，覆盖本次交战）→ atk+2 伤害并照常反击 → 战后遗留虚弱（目标攻击 -3，持续 2 回合，重复施加刷新）" },
+    { id: "curse", name: "诅咒", type: "active", mp_cost: 4, desc: "射程2单体：造成 atk+3-防御 的伤害，并附加2回合防御-2" },
+    { id: "heal_mass", name: "痊愈术", type: "active", mp_cost: 4, desc: "射程2治疗友方（含自己）10 点 HP，不超过上限，不触发反击" }
   ];
   // <<< CATALOG:skills
   // 职业目录：由 tools/sync_catalogs.py 从 data/classes.json 单向生成（锚点区内勿手改）

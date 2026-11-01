@@ -9,7 +9,7 @@ const HINT_IDLE := "左键：选择单位 · 右键：取消"
 const HINT_SELECTED := "点击蓝格移动 · 点击单位查看 · 右键：取消"
 const HINT_MOVING := "移动中…"
 const HINT_COMMAND := "选择指令 · 右键：撤销移动 · ↑↓+Enter 选择"
-const HELP_TEXT := "左键：选择 / 移动 / 攻击 / 施法目标\n右键：取消 / 返回上一级\n中键或空格+左键拖拽：平移视角 · 滚轮：缩放\nEnter：结束回合 · Esc：取消（同右键）\n指令菜单内 ↑↓ 移动焦点 + Enter 确认\nF9：GM 面板（调试用）"
+const HELP_TEXT := "左键：选择 / 移动 / 攻击 / 施法目标 · 按住拖拽：平移视角\n右键：取消 / 返回上一级\n中键或空格+左键拖拽也可平移 · 滚轮：缩放\nEnter：结束回合 · Esc：取消（同右键）\n指令菜单内 ↑↓ 移动焦点 + Enter 确认\nF9：GM 面板（调试用）"
 
 var main: Main
 
@@ -29,10 +29,10 @@ func build(ui_layer: CanvasLayer) -> void:
 	turn_label.text = "当前回合：玩家 · 第1回合"
 	turn_label.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
 	turn_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	turn_label.offset_left = 12
-	turn_label.offset_top = 12
-	turn_label.offset_right = 340
-	turn_label.offset_bottom = 36
+	turn_label.offset_left = 20
+	turn_label.offset_top = 20
+	turn_label.offset_right = 567
+	turn_label.offset_bottom = 60
 	turn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(turn_label)
 
@@ -40,10 +40,10 @@ func build(ui_layer: CanvasLayer) -> void:
 	hint_label = Label.new()
 	hint_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
 	hint_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hint_label.offset_left = -380
-	hint_label.offset_right = 380
-	hint_label.offset_top = 8
-	hint_label.offset_bottom = 32
+	hint_label.offset_left = -633
+	hint_label.offset_right = 633
+	hint_label.offset_top = 13
+	hint_label.offset_bottom = 53
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(hint_label)
@@ -60,10 +60,10 @@ func build(ui_layer: CanvasLayer) -> void:
 	end_turn_button.add_theme_stylebox_override("pressed", btn_styles["pressed"])
 	end_turn_button.add_theme_stylebox_override("disabled", btn_styles["disabled"])
 	end_turn_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	end_turn_button.offset_left = -166
-	end_turn_button.offset_top = -60
-	end_turn_button.offset_right = -16
-	end_turn_button.offset_bottom = -16
+	end_turn_button.offset_left = -277
+	end_turn_button.offset_top = -100
+	end_turn_button.offset_right = -27
+	end_turn_button.offset_bottom = -27
 	end_turn_button.tooltip_text = "结束玩家回合（Enter）"
 	end_turn_button.pressed.connect(main._on_end_turn_pressed)
 	ui_layer.add_child(end_turn_button)
@@ -72,10 +72,10 @@ func build(ui_layer: CanvasLayer) -> void:
 	help_button = Button.new()
 	help_button.text = "?"
 	help_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	help_button.offset_left = -104
-	help_button.offset_top = 8
-	help_button.offset_right = -72
-	help_button.offset_bottom = 38
+	help_button.offset_left = -173
+	help_button.offset_top = 13
+	help_button.offset_right = -120
+	help_button.offset_bottom = 63
 	help_button.tooltip_text = "完整操作帮助"
 	help_button.pressed.connect(_on_help_button_pressed)
 	ui_layer.add_child(help_button)
@@ -83,10 +83,10 @@ func build(ui_layer: CanvasLayer) -> void:
 	menu_button = Button.new()
 	menu_button.text = "菜单"
 	menu_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	menu_button.offset_left = -64
-	menu_button.offset_top = 8
-	menu_button.offset_right = -8
-	menu_button.offset_bottom = 38
+	menu_button.offset_left = -107
+	menu_button.offset_top = 13
+	menu_button.offset_right = -13
+	menu_button.offset_bottom = 63
 	menu_button.tooltip_text = "保存 / 读取 / GM 面板"
 	menu_button.pressed.connect(_on_menu_button_pressed)
 	ui_layer.add_child(menu_button)
@@ -112,7 +112,7 @@ func build(ui_layer: CanvasLayer) -> void:
 ## ⚙ 按钮：在按钮下方弹出系统菜单
 func _on_menu_button_pressed() -> void:
 	var gp := menu_button.get_global_rect()
-	system_menu.popup(Rect2i(int(gp.position.x), int(gp.position.y + gp.size.y + 4), 0, 0))
+	system_menu.popup(Rect2i(int(gp.position.x), int(gp.position.y + gp.size.y + 7), 0, 0))
 
 
 ## 系统菜单分派：保存 / 读取 / GM 面板

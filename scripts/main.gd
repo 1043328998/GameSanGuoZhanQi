@@ -18,6 +18,7 @@ var game_manager: GameManager
 var targeting: Targeting
 var vfx: BattleVFX
 var resolver: CombatResolver
+var abilities: AbilityResolver   # 兵种专属能力结算器（兵种职业设定 v2）：表 = data/abilities.json
 var ai: AIController
 var saver: SaveSystem
 var catalog: CatalogDB
@@ -32,6 +33,8 @@ var skill_defs: Dictionary = {}    # 技能 id -> 定义字典
 var buff_defs: Dictionary = {}     # buff 目录（data/buffs.json，阶段 B）：id -> 定义字典
 # 职业系统（data/classes.json，Stage 2.2）：id -> 职业定义（base/growth/default_skills）
 var class_defs: Dictionary = {}
+# 兵种专属能力目录（data/abilities.json，兵种职业设定 v2）：class_id -> 能力定义
+var ability_defs: Dictionary = {}
 # AI 性格目录（data/ai_profiles.json，阶段 6）：性格 id -> 权重字典；按关卡 "ai_profile" 字段选
 var ai_profiles: Dictionary = {}
 var ai_profile_id := "standard"  # 当前关卡生效的 AI 性格 id（存档 battle 段记录，读档还原）
@@ -52,7 +55,9 @@ var _targeting_weak_cells: Array[Vector2i] = []
 enum State { IDLE, SELECTED, MOVING, COMMAND, TARGETING }
 var state: State = State.IDLE
 var move_from_cell := Vector2i(-1, -1)  # 移动前的格子备份（右键撤销用）
+var move_from_moved_cells := 0           # 撤销时的已移动格数备份（冲锋/不动增幅能力依赖本回合累计）
 var _last_preview_cell := Vector2i(-1, -1)  # 移动路径预览去重：上次悬停格（变化才重绘）
+var _last_target_cell := Vector2i(-1, -1)  # 目标/落点预估去重：上次悬停格（变化才重算预估与避让，防闪动）
 var _legend_selected_shown := false    # 图例气泡一次性标记：进入过 SELECTED（每局一次）
 var _legend_targeting_shown := false   # 图例气泡一次性标记：进入过 TARGETING（每局一次）
 
@@ -76,6 +81,14 @@ var panning := false
 var space_panning := false
 var space_held := false
 var last_mouse := Vector2.ZERO
+# 左键拖拽平移（2026-11-01，对齐市面产品习惯）：按下先记点，移动超过阈值判为拖拽；
+# 未过阈值则松开时走原 _handle_left_click 点选（选择/移动/攻击不受影响）
+const LEFT_DRAG_THRESHOLD := 8.0     # 视口像素；低于此位移视为点选而非拖图
+var _left_press_pos := Vector2.ZERO  # 左键按下位置（Vector2.ZERO 表示当前无待决左键）
+var _left_panning := false           # 本次按下已越过阈值、进入拖拽平移
+# 选中避让（2026-11-01）：底部抽屉遮挡区高度（虚拟像素；抽屉 250 + 边距 13 + 少量余量）
+const DRAWER_BLOCK_H := 267.0  # 兜底下限（原 160 ×5/3，2026-11-01 基准分辨率升级）
+var _focus_tween: Tween = null   # 避让平移补间（手动拖拽可随时打断接管）
 
 # HUD（顶栏/信息面板/指令菜单）与预估面板（Step 2.6 后半迁出 ui/）：
 # 部件与文本助手本体在各自文件，main 不再留薄包装，调用点直指 hud.*/forecast.*
@@ -120,6 +133,7 @@ func _ready() -> void:
 	skill_defs = catalog.load_skills()
 	buff_defs = catalog.load_buffs()
 	class_defs = catalog.load_classes()
+	ability_defs = catalog.load_abilities()
 	ai_profiles = catalog.load_ai_profiles()
 	gm_panel.build()  # 职业/战役目录加载完后装配（职业下拉需要 class_defs）
 	# 选关（阶段 5a）：读档场景下关卡由存档 battle.level_path 决定（load_battle_from_save 后填），
@@ -155,6 +169,8 @@ func _ready() -> void:
 			if repick["all_cleared"]:
 				_hint_extra += " · 已全部通关"
 				hud.compose_hint(_hint_extra)
+	# GM 面板选关下拉与当前关卡同步（build 时 level_path 尚为空，此时才确定）
+	gm_panel.sync_level_selection()
 	if not from_save:
 		var res: Dictionary = catalog.load_level(level_path)
 		if res.has("error"):
@@ -207,6 +223,17 @@ func _build_world(data: Dictionary) -> void:
 	resolver.dead_cleanup.connect(_remove_dead)
 	resolver.attack_finished.connect(_finish_action)
 	add_child(resolver)
+	# 兵种专属能力结算器（兵种职业设定 v2）：注入 resolver——公式层统一从这里取加成/护卫/反击加成
+	abilities = AbilityResolver.new()
+	abilities.board = board
+	abilities.units = units
+	abilities.vfx = vfx
+	abilities.class_defs = class_defs   # 触发类能力挂载点（classes.json "effects" 字段）
+	abilities.defs = ability_defs
+	abilities.hp_changed.connect(hud.refresh_panel_if_showing)
+	abilities.dead_cleanup.connect(_remove_dead)
+	add_child(abilities)
+	resolver.abilities = abilities
 	# 技能效果执行器（阶段 A 接线）：效果注册表（技能功能枚举）与结算编排，表驱动；
 	# dead_cleanup/hp_changed 与 resolver 同出口（_remove_dead / hud.refresh_panel_if_showing）
 	executor = SkillExecutor.new()
@@ -259,6 +286,7 @@ func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
 	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, from_save)
 	if u == null:
 		return null
+	u.icon_db = icon_db  # P3：职业图标芯片解析服务（_ready 建视觉时经此取 skills/<class_id> 图标）
 	add_child(u)
 	units.append(u)
 	return u
@@ -289,6 +317,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_MIDDLE:
 				panning = event.pressed
 				last_mouse = event.position
+				if event.pressed:
+					_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
 					# 右键按当前状态分派：取消选中 / 撤销移动 / 返回菜单
@@ -300,18 +330,41 @@ func _unhandled_input(event: InputEvent) -> void:
 						space_panning = true
 						panning = true
 						last_mouse = event.position
+						_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
 					elif not panning:
-						_handle_left_click()
+						# 不立即点选：先记按下位置，由阈值区分点选与拖拽平移
+						_left_press_pos = event.position
+						_left_panning = false
 				else:
 					if space_panning:
 						space_panning = false
 						panning = false
+					elif _left_press_pos != Vector2.ZERO:
+						# 未构成拖拽：本次按下按点选处理（选择/移动/攻击/GM 落子）；
+						# 但中键等其他来源正在平移时松开左键不触发点选，也不打断对方平移
+						var suppress_click := panning and not _left_panning
+						var click_pos := _left_press_pos
+						_left_press_pos = Vector2.ZERO
+						var was_left_pan := _left_panning
+						_left_panning = false
+						if not was_left_pan and not suppress_click:
+							_handle_left_click(click_pos)
+						elif was_left_pan and panning:
+							panning = false  # 左键拖拽平移结束
 	elif event is InputEventMouseMotion:
 		if panning:
 			camera.position -= (event.position - last_mouse) / camera.zoom
 			last_mouse = event.position
-		else:
-			# 非拖拽平移时处理悬停（TARGETING 状态的战斗预感预览）
+		elif _left_press_pos != Vector2.ZERO \
+				and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 \
+				and event.position.distance_to(_left_press_pos) > LEFT_DRAG_THRESHOLD:
+			# 左键按住移动超过阈值：转为拖拽平移，松开不再触发点选
+			_left_panning = true
+			panning = true
+			last_mouse = event.position
+			_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
+		elif _left_press_pos == Vector2.ZERO:
+			# 非拖拽平移且无待决左键时处理悬停（TARGETING 状态的战斗预感预览）
 			_handle_hover()
 	elif event is InputEventKey and event.keycode == KEY_F9 and event.pressed and not event.echo:
 		gm_panel.toggle()
@@ -334,6 +387,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _zoom(factor: float) -> void:
 	if camera == null:
 		return
+	_kill_focus_tween()  # 缩放改变视口-世界换算，进行中的避让目标失效，直接接管
 	var before := get_global_mouse_position()
 	camera.zoom = (camera.zoom * factor).clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
 	var after := get_global_mouse_position()
@@ -345,6 +399,67 @@ func _setup_camera() -> void:
 	camera.position = Vector2(12 * 64 / 2.0, 10 * 64 / 2.0)
 	add_child(camera)
 	camera.make_current()
+
+
+## 打断避让平移补间（手动拖拽/缩放接管镜头时调用；对已结束的补间 kill 无副作用）
+func _kill_focus_tween() -> void:
+	if _focus_tween != null:
+		_focus_tween.kill()
+		_focus_tween = null
+
+
+## 选中避让（2026-11-01 评审方案，同日二次修订）：单位"视觉下缘"（不是锚点）压住底部抽屉上缘时，
+## 镜头按最小必要距离垂直平移，把单位抬到抽屉上方——不强制居中；抽屉上方可见区域的单位完全不动。
+## 两个关键点：
+## ① 遮挡判定的对象 = 视觉下缘：Sprite2D 以锚点（格中心）居中，身体+脚下血条组向锚点下方延伸约半格
+##    （世界 48px），只判锚点会漏掉"锚点在抽屉上方、下半身已被压"的情形（选中态抽屉已升起时常见）。
+## ② 抽屉高度取实测：DRAWER_H=150 是近似值（info_drawer 头注释），用 get_combined_minimum_size
+##    量面板实际最小高（隐藏时也可算，含 StyleBox 边距），160 仅作兜底下限。
+## 坐标口径与 command_menu 同一公式（世界→屏幕：单位相对相机的偏移 × 缩放 + 视口半宽）；
+## 总抬升 = 压线深度 + 16px 呼吸距，刚好压线时偏移约半格。0.2s QUAD 补间。
+## 返回 true = 启动了平移（_enter_command 需等补间完成再弹指令菜单，避免菜单定位落在滑行途中）
+func _ensure_unit_visible(u: Unit) -> bool:
+	if camera == null or u == null or not is_instance_valid(u):
+		return false
+	var vp := get_viewport_rect().size
+	var screen_pos := (u.position - camera.position) * camera.zoom + vp / 2.0
+	var drawer_h := DRAWER_BLOCK_H  # 兜底下限；抽屉真实高度量面板最小尺寸（比 DRAWER_H 近似值可靠）
+	if hud != null and hud.drawer != null and hud.drawer.info_panel != null:
+		drawer_h = maxf(drawer_h, hud.drawer.info_panel.get_combined_minimum_size().y + 13.0)
+	var block_top := vp.y - drawer_h  # 抽屉上缘（屏幕坐标，y 向下）
+	# 视觉下缘 = 锚点 + 锚点下方延伸（世界 48px：半格贴图 + 脚下血条组）× zoom；压住上缘才算被遮挡
+	var below := 48.0 * camera.zoom.y
+	if screen_pos.y + below <= block_top:
+		return false  # 整个单位（含下半身）都在抽屉上方，不动镜头
+	var delta := (screen_pos.y + below - block_top) + 27.0  # 抬出抽屉 + 呼吸距（原 16px ×5/3）
+	var target := camera.position + Vector2(0, delta / camera.zoom.y)
+	_kill_focus_tween()
+	_focus_tween = create_tween()
+	_focus_tween.tween_property(camera, "position", target, 0.2) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	return true
+
+
+## 敌方回合镜头跟随（2026-11-01）：每个敌人行动前把镜头平移到该敌人（屏幕居中），
+## 已在视野安全区内的敌人不动镜头（相邻敌人连动不晃屏）。敌人常在屏幕外，不适用最小避让，直接居中。
+## 平移时长按距离伸缩（0.2~0.45s），跨屏长移动不瞬移、近距短平移不拖沓。
+## 等待用同长定时器而非 tween.finished：补间可被滚轮/拖拽 kill，killed 补间不发 finished 会挂死协程
+func focus_camera_on(u: Unit) -> void:
+	if camera == null or u == null or not is_instance_valid(u):
+		return
+	var vp := get_viewport_rect().size
+	var screen_pos := (u.position - camera.position) * camera.zoom + vp / 2.0
+	var margin := 160.0  # 视野安全区边距：单位在屏幕内且离边 160px（原 96 ×5/3）以上就不动镜头
+	var rect := Rect2(Vector2(margin, margin), vp - Vector2(margin, margin) * 2.0)
+	if rect.has_point(screen_pos):
+		return
+	var target := camera.position + (screen_pos - vp / 2.0) / camera.zoom
+	var duration := clampf((target - camera.position).length() / 2000.0, 0.2, 0.45)
+	_kill_focus_tween()
+	_focus_tween = create_tween()
+	_focus_tween.tween_property(camera, "position", target, duration) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await get_tree().create_timer(duration + 0.01).timeout
 
 
 # ---------------- 玩家交互（火纹式指令流状态机） ----------------
@@ -412,7 +527,7 @@ func _on_right_click() -> void:
 				hud.show_command_menu()
 
 
-func _handle_left_click() -> void:
+func _handle_left_click(at_pos: Vector2) -> void:
 	if game_manager == null or game_manager.game_over or busy:
 		return
 	if game_manager.current != GameManager.Turn.PLAYER:
@@ -421,7 +536,8 @@ func _handle_left_click() -> void:
 	if gm_panel != null and gm_panel.placing:
 		gm_panel.place_at_mouse()
 		return
-	var cell := board.world_to_grid(get_global_mouse_position())
+	# 用按下锚点而非实时鼠标位置：点选落在按下处，按住后微小漂移不误触
+	var cell := board.world_to_grid(get_canvas_transform().affine_inverse() * at_pos)
 	if not board.is_in_bounds(cell):
 		# 点在棋盘外等同点空白：按状态取消
 		_on_right_click()
@@ -436,6 +552,7 @@ func _handle_left_click() -> void:
 			elif target != null:
 				# 已行动单位或敌人：仅查看信息（白框转移到该单位，底部抽屉升起）
 				hud.view_unit_info(target)
+				_ensure_unit_visible(target)  # 被抽屉遮住的单位点击后镜头抬出，否则看不见自己选了谁
 			else:
 				# 点空地：收起底部抽屉（与"点任意单位升起"对称）
 				hud.hide_info_panel()
@@ -449,6 +566,7 @@ func _handle_left_click() -> void:
 			elif target != null:
 				# 已行动单位或敌人：仅查看信息（白框转移到该单位），保持当前选中
 				hud.view_unit_info(target)
+				_ensure_unit_visible(target)  # 同样做抽屉遮挡避让（移动范围高亮保持，镜头只抬自己）
 			elif reachable.has(cell):
 				# 点蓝格：播放移动，到位后弹指令菜单
 				_start_move(selected, cell)
@@ -493,6 +611,7 @@ func _handle_left_click() -> void:
 			elif target != null:
 				# 落点 aoe 模式下点单位：仅查看信息（白框转移到该单位）
 				hud.view_unit_info(target)
+				_ensure_unit_visible(target)  # 同上：仅查看也做抽屉遮挡避让
 
 
 func _select_unit(u: Unit) -> void:
@@ -510,6 +629,7 @@ func _select_unit(u: Unit) -> void:
 	# 蓝区铺"可达锚点的 footprint 并集"（大单位显示与实体一致；1×1 时并集==锚点集，行为等价）
 	board.highlight_cells(targeting.move_display_cells(reach, u), GridBoard.HL_MOVE)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
+	_ensure_unit_visible(u)  # 选中避让：单位在抽屉遮挡带时镜头最小平移抬出（已可见不动）
 
 
 func _deselect() -> void:
@@ -527,16 +647,22 @@ func _deselect() -> void:
 func _start_move(u: Unit, dest: Vector2i) -> void:
 	busy = true
 	move_from_cell = board.world_to_grid(u.position)
+	move_from_moved_cells = u.moved_cells  # 撤销时回滚冲锋/不动增幅的步数累计
 	_set_state(State.MOVING)
 	# 寻路占位 = 敌方 footprint（友军格可穿越，只禁落点）
 	var path := board.find_path(board.world_to_grid(u.position), dest, u.size, Rules.path_blocked(u, units))
 	if not path.is_empty():
+		u.moved_cells += path.size()  # 每段一格：本回合累计移动格数（能力用）
 		var tw := create_tween()
 		for p in path:
 			# 每个路径段按移动方向更新朝向（tween_callback 在段起点触发，贴图存在时有转向视觉效果）
 			tw.tween_callback(Callable(u, "face_toward").bind(p))
 			tw.tween_property(u, "position", board.grid_to_world(p), 0.12)
 		await tw.finished
+		if u.canto:
+			# 弓骑兵突击移动完成后即行动完毕（置灰），防止"取消再移动"刷移动力
+			u.moved = true
+			u.refresh_tint()
 	busy = false
 	_enter_command()
 
@@ -553,7 +679,15 @@ func _enter_command() -> void:
 	hud.skill_button.disabled = selected.skills.is_empty()
 	hud.update_info_panel(selected)
 	hud.switch_menu_content("command")
+	var needs_pan := _ensure_unit_visible(selected)  # 移动落点可能走进抽屉遮挡带，到位后补一次避让
 	_set_state(State.COMMAND)
+	if needs_pan:
+		# 等避让补间时长再弹菜单：指令菜单按相机当前位置一次性定位（command_menu.show），
+		# 滑行途中弹出会永久错位。用定时器而非 tween.finished——补间可被拖拽/缩放 kill，
+		# killed 补间不发 finished，协程会挂死；定时器到点按当前相机位置定位，天然正确
+		await get_tree().create_timer(0.21).timeout
+		if state != State.COMMAND or selected == null or not is_instance_valid(selected):
+			return  # 等待期间被右键撤销/改选，菜单不再弹出
 	hud.show_command_menu()
 
 
@@ -563,11 +697,14 @@ func _undo_move() -> void:
 	if selected == null or not is_instance_valid(selected):
 		_reset_interaction()
 		return
+	if selected.canto:
+		return  # 弓骑兵突击移动不可撤销（防刷移动力）
 	hud.hide_command_menu()  # 撤销滑动期间先收起菜单
 	busy = true
 	# 撤销寻路同样绕开敌方占位（与正向移动同规则）
 	var path := board.find_path(board.world_to_grid(selected.position), move_from_cell, selected.size, Rules.path_blocked(selected, units))
 	if not path.is_empty():
+		selected.moved_cells = move_from_moved_cells  # 回滚步数累计
 		var tw := create_tween()
 		for p in path:
 			# 撤销移动同样逐段更新朝向（与正向移动一致）
@@ -593,6 +730,9 @@ func _back_to_command() -> void:
 func _on_attack_command_pressed() -> void:
 	if state != State.COMMAND or selected == null:
 		return
+	if selected.canto:
+		hud.compose_hint("突击移动后不能再攻击，只能待机")
+		return
 	targeting_mode = "attack"
 	targeting_range = selected.range
 	active_skill = {}
@@ -611,6 +751,9 @@ func _on_attack_command_pressed() -> void:
 ## 指令菜单：技能按钮 -> 切换到技能子菜单（列出本单位已装备技能与冷却状态）
 func _on_skill_menu_pressed() -> void:
 	if state != State.COMMAND or selected == null:
+		return
+	if selected.canto:
+		hud.compose_hint("突击移动后不能使用技能，只能待机")
 		return
 	hud.switch_menu_content("skill")
 	hud.show_command_menu()
@@ -666,7 +809,7 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			var own := board.world_to_grid(selected.position)
 			board.highlight_cells(targeting.aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
 			forecast.update_aoe_forecast(own, selected, active_skill)
-			forecast.show()
+			_show_forecast_avoiding(own, selected.position)
 		"unit_enemy_cell":
 			# 单位中心（逐格射程判定）：敌方单位每个 footprint 格单独判"施法者边缘距离→该格 ≤ 射程"，
 			# 只有射程内的格子可点（大单位可能只有边缘格可点）；面积中心 = 实际点击的那格，不再是目标锚点
@@ -723,7 +866,17 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	# 冷却从释放当回合开始计
 	if is_instance_valid(caster):
 		caster.cooldowns[sid] = int(def.get("cooldown", 1))
+	# 武术家再行动：用技能后本回合可再次行动（伤害-50%，每回合1次）
+	# 授予在 _finish_action 之前：收尾会把 moved 置 true，再行动单位随后复位可重新点选
+	var re_action := abilities != null and is_instance_valid(caster) and abilities.grants_re_action(caster)
+	if re_action:
+		caster.re_action_used = true
+		caster.re_action_pending = true
 	_finish_action(caster)
+	if re_action and is_instance_valid(caster):
+		caster.moved = false
+		caster.refresh_tint()
+		hud.compose_hint("武术家再行动：可再次移动/攻击（本次伤害-50%）")
 
 
 ## 阵亡清理：列表中 hp<=0 的单位延迟移除，移除前刷新面板（显示 HP 0）
@@ -737,11 +890,18 @@ func _remove_dead(list: Array) -> void:
 
 ## 行动完毕收尾（普攻与技能共用，避免两处漂移）：
 ## moved=true + 置灰 → 清 attackable/aoe_landing → 清高亮 → 回 IDLE → 复位 busy → 胜负判定
+## 弓骑兵：行动后若仍有剩余移动力 → 进入突击移动态（moved 复位 + canto 标记，可移动但不可攻击/技能）
 func _finish_action(u: Unit) -> void:
 	if is_instance_valid(u):
 		u.moved = true
 		u.refresh_tint()
 		hud.refresh_panel_if_showing(u)  # 面板状态更新为"已行动"
+	if abilities != null and is_instance_valid(u) and u.hp > 0 and u.team == TEAM_PLAYER \
+			and abilities.bonus_move_remaining(u) > 0:
+		u.moved = false
+		u.canto = true
+		u.refresh_tint()
+		hud.compose_hint("弓骑兵可继续移动 %d 格（不能再攻击，待机结束）" % abilities.bonus_move_remaining(u))
 	attackable = {}
 	aoe_landing = {}
 	if board != null:
@@ -755,6 +915,8 @@ func _finish_action(u: Unit) -> void:
 func _on_wait_pressed() -> void:
 	if state != State.COMMAND or selected == null:
 		return
+	selected.canto = false                # 弓骑兵突击移动态结束
+	selected.re_action_pending = false    # 待机放弃再行动的减伤窗口
 	selected.moved = true
 	selected.refresh_tint()
 	hud.update_info_panel(selected)
@@ -787,7 +949,7 @@ func _handle_hover() -> void:
 		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		if attackable.has(cell):
 			forecast.update_aoe_forecast(cell, selected, active_skill)
-			forecast.show()
+			_show_forecast_avoiding(cell, board.grid_to_world(cell))
 		else:
 			forecast.hide()
 		return
@@ -801,7 +963,7 @@ func _handle_hover() -> void:
 		board.highlight_cells(aoe_landing.keys(), GridBoard.HL_HEAL)
 		if aoe_landing.has(cell):
 			forecast.update_aoe_forecast(cell, selected, active_skill)
-			forecast.show()
+			_show_forecast_avoiding(cell, board.grid_to_world(cell))
 		else:
 			forecast.hide()
 		return
@@ -810,9 +972,29 @@ func _handle_hover() -> void:
 	var skill_arg: Dictionary = {} if targeting_mode == "attack" else active_skill
 	if attackable.has(cell):
 		forecast.update_battle_forecast(selected, attackable[cell], skill_arg)
-		forecast.show()
+		_show_forecast_avoiding(cell, attackable[cell].position)
 	else:
 		forecast.hide()
+
+
+## 预估面板统一出口（2026-11-01 修闪动+遮挡）：去重 + 避让定位 + 幂等淡入。
+## 调用方先完成内容更新（update_*）再进本函数；同一悬停格且面板已可见时直接跳过
+## （鼠标在目标 footprint 内微动不再重播 120ms 淡入——这是原"闪动"的根源）。
+## 目标屏幕坐标换算与 main._ensure_unit_visible 同公式；避让上下沿与底部抽屉同口径。
+func _show_forecast_avoiding(cell: Vector2i, target_world: Vector2) -> void:
+	if camera == null:
+		forecast.show()
+		return
+	if cell == _last_target_cell and forecast.panel != null and forecast.panel.visible:
+		return
+	_last_target_cell = cell
+	var vp := get_viewport_rect().size
+	var target_screen := (target_world - camera.position) * camera.zoom + vp / 2.0
+	var drawer_h := DRAWER_BLOCK_H  # 底部避让：兜底下限；抽屉实测最小高（含 13px 底边距）
+	if hud != null and hud.drawer != null and hud.drawer.info_panel != null:
+		drawer_h = maxf(drawer_h, hud.drawer.info_panel.get_combined_minimum_size().y + 13.0)
+	forecast.place_avoid(target_screen, vp, drawer_h, 56.0 * camera.zoom.y)
+	forecast.show()
 
 
 ## 移动路径预览（Stage 2.6）：SELECTED 悬停可达格时，用 HL_PATH（深色底+白点）铺——
@@ -869,6 +1051,10 @@ func _run_enemy_turn() -> void:
 	# 敌方回合开始：冷却推进 1 回合（最低 0）+ buff 衰减（与冷却同边界）+ 按玩家同款公式回蓝（含被动加成）——与玩家回合完全对称
 	for e in units:
 		if is_instance_valid(e) and e.team == TEAM_ENEMY:
+			e.moved_cells = 0            # 敌方回合开始：能力支撑标记复位（冲锋步数/再行动/突击移动）
+			e.re_action_used = false
+			e.re_action_pending = false
+			e.canto = false
 			for sid: Variant in e.cooldowns:
 				e.cooldowns[sid] = maxi(0, int(e.cooldowns[sid]) - 1)
 			e.tick_buffs()
@@ -887,6 +1073,10 @@ func _run_enemy_turn() -> void:
 	for u in units:
 		if is_instance_valid(u) and u.team == TEAM_PLAYER:
 			u.moved = false
+			u.moved_cells = 0            # 玩家回合开始：能力支撑标记复位（冲锋步数/再行动/突击移动）
+			u.re_action_used = false
+			u.re_action_pending = false
+			u.canto = false
 			u.refresh_tint()
 			# 玩家回合开始：所有技能冷却推进 1 回合（最低为 0）+ buff 衰减（与冷却同一边界定义）
 			for sid: Variant in u.cooldowns:

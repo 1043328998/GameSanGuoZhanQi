@@ -19,6 +19,7 @@ var place_button: Button
 
 var _level_paths: Array[String] = []
 var _class_ids: Array[String] = []
+var switch_button: Button       # 「切换关卡」按钮：标签随下拉选择动态显示目标关卡
 const TEAMS: Array[String] = ["player", "enemy"]
 
 
@@ -28,31 +29,31 @@ func build() -> void:
 	main.add_child(ui_layer)
 
 	panel = PanelContainer.new()
-	panel.position = Vector2(12, 160)  # 左列按钮（结束回合/保存/读取）之下
-	panel.custom_minimum_size = Vector2(236, 0)
+	panel.position = Vector2(20, 267)  # 左列按钮（结束回合/保存/读取）之下
+	panel.custom_minimum_size = Vector2(393, 0)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.10, 0.12, 0.10, 0.92)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
+	style.content_margin_left = 17
+	style.content_margin_right = 17
+	style.content_margin_top = 13
+	style.content_margin_bottom = 13
 	panel.add_theme_stylebox_override("panel", style)
 	panel.visible = false
 	ui_layer.add_child(panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
+	vbox.add_theme_constant_override("separation", 7)
 	panel.add_child(vbox)
 
 	var title := Label.new()
 	title.text = "GM 面板（F9）"
-	title.add_theme_font_size_override("font_size", 15)
+	title.add_theme_font_size_override("font_size", UITheme.SPX(15))
 	vbox.add_child(title)
 
 	# ---- 选关 ----
 	var sec1 := Label.new()
 	sec1.text = "— 选关（重开战场） —"
-	sec1.add_theme_font_size_override("font_size", 12)
+	sec1.add_theme_font_size_override("font_size", UITheme.SPX(12))
 	sec1.add_theme_color_override("font_color", Color(0.7, 0.75, 0.7))
 	vbox.add_child(sec1)
 
@@ -60,12 +61,11 @@ func build() -> void:
 	_level_paths.assign(main.catalog.load_campaign())  # 无类型 Array → Array[String] 需显式转换
 	for p: String in _level_paths:
 		level_option.add_item(p.get_file().get_basename())
-	var cur := _level_paths.find(main.level_path)
-	if cur >= 0:
-		level_option.select(cur)
+	# 初始选中推迟到 level_path 确定后由 main 调 sync_level_selection（build 时 level_path 尚为空）
+	level_option.item_selected.connect(func(_i): _refresh_switch_label())
 	vbox.add_child(level_option)
 
-	var switch_button := Button.new()
+	switch_button = Button.new()
 	switch_button.text = "切换关卡"
 	switch_button.pressed.connect(_on_switch_level)
 	vbox.add_child(switch_button)
@@ -73,7 +73,7 @@ func build() -> void:
 	# ---- 战场加角色 ----
 	var sec2 := Label.new()
 	sec2.text = "— 战场临时加角色 —"
-	sec2.add_theme_font_size_override("font_size", 12)
+	sec2.add_theme_font_size_override("font_size", UITheme.SPX(12))
 	sec2.add_theme_color_override("font_color", Color(0.7, 0.75, 0.7))
 	vbox.add_child(sec2)
 
@@ -113,7 +113,7 @@ func build() -> void:
 
 	msg_label = Label.new()
 	msg_label.text = ""
-	msg_label.add_theme_font_size_override("font_size", 12)
+	msg_label.add_theme_font_size_override("font_size", UITheme.SPX(12))
 	msg_label.add_theme_color_override("font_color", Color(0.75, 0.9, 0.75))
 	msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(msg_label)
@@ -123,6 +123,26 @@ func toggle() -> void:
 	panel.visible = not panel.visible
 	if not panel.visible:
 		cancel_placing()
+
+
+## 选中项与当前关卡同步 + 按钮标签刷新（main 在 level_path 确定后调用；
+## 同时供下拉选择变化时联动，避免"选的就是当前关却看起来像没反应"）
+func sync_level_selection() -> void:
+	var cur := _level_paths.find(main.level_path)
+	if cur >= 0:
+		level_option.select(cur)
+	_refresh_switch_label()
+
+
+## 切换按钮标签 = 明确显示目标关卡；选中当前关时给出"已在当前关卡"反馈
+func _refresh_switch_label() -> void:
+	if switch_button == null or level_option.selected < 0:
+		return
+	var target := _level_paths[level_option.selected]
+	if target == main.level_path:
+		switch_button.text = "已在当前关卡（重开）"
+	else:
+		switch_button.text = "切换到 %s" % target.get_file().get_basename()
 
 
 ## GM 放置模式的棋盘左键入口（main._handle_left_click 分派进来）：

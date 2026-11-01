@@ -72,12 +72,12 @@ func build() -> void:
 
 	# 屏幕中央信息（胜利/失败/错误）：浮层，压过一切 HUD 元素
 	message_label = Label.new()
-	message_label.add_theme_font_size_override("font_size", 40)
+	message_label.add_theme_font_size_override("font_size", UITheme.SPX(40))
 	message_label.set_anchors_preset(Control.PRESET_CENTER)
-	message_label.offset_left = -140
-	message_label.offset_top = -40
-	message_label.offset_right = 220
-	message_label.offset_bottom = 40
+	message_label.offset_left = -233
+	message_label.offset_top = -67
+	message_label.offset_right = 367
+	message_label.offset_bottom = 67
 	message_label.visible = false
 	message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	popup_layer.add_child(message_label)
@@ -85,10 +85,10 @@ func build() -> void:
 	# 图例气泡（浮层，右下贴抽屉上方）：默认隐藏，show_legend 驱动
 	_legend_panel = PanelContainer.new()
 	_legend_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_legend_panel.offset_left = -300
-	_legend_panel.offset_right = -16
-	_legend_panel.offset_top = -DRAWER_H - 44
-	_legend_panel.offset_bottom = -DRAWER_H - 12
+	_legend_panel.offset_left = -500
+	_legend_panel.offset_right = -27
+	_legend_panel.offset_top = -DRAWER_H - UITheme.SPX(44)
+	_legend_panel.offset_bottom = -DRAWER_H - UITheme.SPX(12)
 	_legend_panel.add_theme_stylebox_override("panel", UITheme.panel_style())
 	_legend_panel.visible = false
 	_legend_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE

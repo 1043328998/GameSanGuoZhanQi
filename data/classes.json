@@ -13,7 +13,13 @@
   },
   "growth": {},
   "default_skills": [],
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "effects": [
+   {
+	"func": "guard",
+	"radius": 1
+   }
+  ]
  },
  {
   "id": "heavy_guard",
@@ -29,7 +35,13 @@
   },
   "growth": {},
   "default_skills": [],
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "effects": [
+   {
+	"func": "guard",
+	"radius": 2
+   }
+  ]
  },
  {
   "id": "sword_warden",
@@ -45,7 +57,13 @@
   },
   "growth": {},
   "default_skills": [],
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "effects": [
+   {
+	"func": "followup_damage",
+	"fixed": 2
+   }
+  ]
  },
  {
   "id": "pugilist",
@@ -141,7 +159,14 @@
   },
   "growth": {},
   "default_skills": [],
-  "range_pattern": "hollow_diamond"
+  "range_pattern": "hollow_diamond",
+  "effects": [
+   {
+	"func": "splash_damage",
+	"fixed": 1,
+	"radius": 1
+   }
+  ]
  },
  {
   "id": "counselor",
@@ -253,7 +278,14 @@
   },
   "growth": {},
   "default_skills": [],
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "effects": [
+   {
+	"func": "knockback",
+	"distance": 1,
+	"threshold": 4
+   }
+  ]
  },
  {
   "id": "sword",

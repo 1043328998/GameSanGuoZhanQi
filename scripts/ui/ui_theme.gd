@@ -5,11 +5,22 @@ extends RefCounted
 ## 全部程序绘制（StyleBoxFlat），后续美术 9-patch 贴图到位后在对应工厂函数里切换 StyleBoxTexture，
 ## 显示端调用点不用动。HUD/预估面板/GM 面板一律经本类取样式，禁止再散落内联 StyleBoxFlat。
 
-# ---- 字号体系（12 注记 / 14 正文 / 18 强调 / 24 标题）----
-const FONT_NOTE := 12
-const FONT_BODY := 14
-const FONT_EMPH := 18
-const FONT_TITLE := 24
+# ---- 基准分辨率升级（2026-11-01）：648p → 1080p，UI 常量统一 ×5/3 ----
+## 内联尺寸一律经 SPX()/S() 换算（保留原 648p 数值作参数，换算集中在一处）；
+## const 定义处无法调用函数，故命名为预换算字面量，改动时与 SPX 口径保持一致。
+const UI_SCALE := 5.0 / 3.0
+
+static func S(v: float) -> float:
+	return v * UI_SCALE
+
+static func SPX(v: float) -> int:
+	return int(round(v * UI_SCALE))
+
+# ---- 字号体系（原 648p：12 注记 / 14 正文 / 18 强调 / 24 标题 → ×5/3）----
+const FONT_NOTE := 20
+const FONT_BODY := 23
+const FONT_EMPH := 30
+const FONT_TITLE := 40
 
 # ---- 语义色（与棋盘高亮/血条同族，不新增色相）----
 const COLOR_PANEL_BG := Color(0.05, 0.06, 0.05, 0.93)    # 浮层面板底（方案：rgba(13,16,13,.93)）
@@ -22,17 +33,17 @@ const COLOR_PRIMARY_HOVER := Color(0.95, 0.72, 0.28)
 const COLOR_PRIMARY_TEXT := Color(0.12, 0.09, 0.04)      # 琥珀底上的深字
 const COLOR_DISABLED := Color(0.35, 0.37, 0.35)
 
-# 圆角规范：面板 6 / 按钮 4 / 徽章 2
-const RADIUS_PANEL := 6
-const RADIUS_BUTTON := 4
-const RADIUS_BADGE := 2
+# 圆角规范：面板 10 / 按钮 7 / 徽章 3（原 6/4/2 ×5/3）
+const RADIUS_PANEL := 10
+const RADIUS_BUTTON := 7
+const RADIUS_BADGE := 3
 
 # P2 贴图替换接入（chrome 钩子）：美术把 9-patch PNG 放进 res://assets/ui/chrome/<name>.png
 # 即自动接管对应样式（同路径替换，调用点零改动）；缺图时一律回退程序 StyleBoxFlat。
 const CHROME_ROOT := "res://assets/ui/chrome"
-# 贴图 9-patch 边距（content margin，按视觉规范：面板 12/8、按钮 18/8）
-const CHROME_MARGIN_PANEL := Vector4(12, 8, 12, 8)   # 左 上 右 下
-const CHROME_MARGIN_PRIMARY := Vector4(18, 8, 18, 8)
+# 贴图 9-patch 边距（content margin，按视觉规范：面板 20/13、按钮 30/13，原 12/8、18/8 ×5/3）
+const CHROME_MARGIN_PANEL := Vector4(20, 13, 20, 13)   # 左 上 右 下
+const CHROME_MARGIN_PRIMARY := Vector4(30, 13, 30, 13)
 
 
 ## chrome 贴图探活：存在返回 Texture2D，缺失返回 null（缓存结论，同会话不重复探盘）
@@ -74,17 +85,17 @@ static func panel_style(bg: Color = COLOR_PANEL_BG, border: Color = COLOR_PANEL_
 		return _chrome_style("panel", CHROME_MARGIN_PANEL)
 	var st := StyleBoxFlat.new()
 	st.bg_color = bg
-	st.set_border_width_all(2)
+	st.set_border_width_all(3)
 	st.border_color = border
 	st.set_corner_radius_all(RADIUS_PANEL)
-	# P2 浮层投影：8px 柔和黑影向下 3px——"这是浮层"的层次提示，全体浮层面板统一
-	st.shadow_size = 8
-	st.shadow_offset = Vector2(0, 3)
+	# P2 浮层投影：13px 柔和黑影向下 5px——"这是浮层"的层次提示，全体浮层面板统一
+	st.shadow_size = 13
+	st.shadow_offset = Vector2(0, 5)
 	st.shadow_color = Color(0, 0, 0, 0.40)
-	st.content_margin_left = 12
-	st.content_margin_right = 12
-	st.content_margin_top = 8
-	st.content_margin_bottom = 8
+	st.content_margin_left = 20
+	st.content_margin_right = 20
+	st.content_margin_top = 13
+	st.content_margin_bottom = 13
 	return st
 
 
@@ -96,10 +107,10 @@ static func menu_panel_style() -> StyleBox:
 	var st := StyleBoxFlat.new()
 	st.bg_color = COLOR_MENU_BG
 	st.set_corner_radius_all(RADIUS_PANEL)
-	st.content_margin_left = 8
-	st.content_margin_right = 8
-	st.content_margin_top = 6
-	st.content_margin_bottom = 6
+	st.content_margin_left = 13
+	st.content_margin_right = 13
+	st.content_margin_top = 10
+	st.content_margin_bottom = 10
 	return st
 
 
@@ -121,31 +132,31 @@ static func primary_button_styles() -> Dictionary:
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = COLOR_PRIMARY
 	normal.set_corner_radius_all(RADIUS_BUTTON)
-	normal.content_margin_left = 18
-	normal.content_margin_right = 18
-	normal.content_margin_top = 8
-	normal.content_margin_bottom = 8
+	normal.content_margin_left = 30
+	normal.content_margin_right = 30
+	normal.content_margin_top = 13
+	normal.content_margin_bottom = 13
 	var hover := StyleBoxFlat.new()
 	hover.bg_color = COLOR_PRIMARY_HOVER
 	hover.set_corner_radius_all(RADIUS_BUTTON)
-	hover.content_margin_left = 18
-	hover.content_margin_right = 18
-	hover.content_margin_top = 8
-	hover.content_margin_bottom = 8
+	hover.content_margin_left = 30
+	hover.content_margin_right = 30
+	hover.content_margin_top = 13
+	hover.content_margin_bottom = 13
 	var pressed := StyleBoxFlat.new()
 	pressed.bg_color = COLOR_PRIMARY * 0.85
 	pressed.set_corner_radius_all(RADIUS_BUTTON)
-	pressed.content_margin_left = 18
-	pressed.content_margin_right = 18
-	pressed.content_margin_top = 8
-	pressed.content_margin_bottom = 8
+	pressed.content_margin_left = 30
+	pressed.content_margin_right = 30
+	pressed.content_margin_top = 13
+	pressed.content_margin_bottom = 13
 	var disabled := StyleBoxFlat.new()
 	disabled.bg_color = COLOR_DISABLED
 	disabled.set_corner_radius_all(RADIUS_BUTTON)
-	disabled.content_margin_left = 18
-	disabled.content_margin_right = 18
-	disabled.content_margin_top = 8
-	disabled.content_margin_bottom = 8
+	disabled.content_margin_left = 30
+	disabled.content_margin_right = 30
+	disabled.content_margin_top = 13
+	disabled.content_margin_bottom = 13
 	return {"normal": normal, "hover": hover, "pressed": pressed, "disabled": disabled}
 
 

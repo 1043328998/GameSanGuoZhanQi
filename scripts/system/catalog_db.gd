@@ -8,6 +8,7 @@ extends RefCounted
 const SKILLS_PATH := "res://data/skills.json"
 const BUFFS_PATH := "res://data/buffs.json"  # buff 目录（阶段 B）
 const CLASSES_PATH := "res://data/classes.json"
+const ABILITIES_PATH := "res://data/abilities.json"  # 兵种专属能力目录（兵种职业设定 v2）
 const AI_PROFILES_PATH := "res://data/ai_profiles.json"  # AI 性格目录（阶段 6）
 const CAMPAIGN_PATH := "res://data/campaign.json"
 
@@ -63,6 +64,24 @@ func load_classes() -> Dictionary:
 	for item: Variant in data:
 		if typeof(item) == TYPE_DICTIONARY and item.has("id"):
 			result[item["id"]] = item
+	return result
+
+
+## 读取兵种专属能力目录（兵种职业设定 v2；对象格式 { class_id: 能力定义 }）
+## 缺文件/解析失败仅 push_warning：单位只是没有能力加成，不影响战斗
+func load_abilities() -> Dictionary:
+	var result := {}
+	if not FileAccess.file_exists(ABILITIES_PATH):
+		push_warning("能力文件不存在，兵种专属能力不生效: " + ABILITIES_PATH)
+		return result
+	var f := FileAccess.open(ABILITIES_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		push_warning("能力 JSON 解析失败: " + ABILITIES_PATH)
+		return result
+	for cid: Variant in data:
+		if typeof(data[cid]) == TYPE_DICTIONARY:
+			result[str(cid)] = data[cid]
 	return result
 
 

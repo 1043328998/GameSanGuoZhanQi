@@ -34,6 +34,7 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.technique = int(udata.get("technique", u.technique))
 		u.level = int(udata.get("level", 1))
 		u.cls_name = str(udata.get("class", ""))
+		u.class_id = str(udata.get("class", ""))  # 能力表 key 一并还原（旧档无 class 则为空，能力不生效）
 		u.sprite_id = str(udata["sprite_id"])  # 贴图基名一并存档还原（读档后朝向贴图不丢；v1 旧档缺省在迁移钩子补 ""，见 save_system.gd）
 		u.size = clampi(int(udata["size"]), 1, 3)  # 体型（v1 旧档缺省在迁移钩子补 1）
 		u.moved = bool(udata.get("moved", false))
@@ -67,7 +68,8 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 				eff["skills"] = cdef["default_skills"]
 			u.cls_name = str(cdef.get("name", cid))
 			u.level = lv
-			u.sprite_id = cid  # 贴图基名 = 职业 id（assets/characters/<cid>_*.png）
+			u.class_id = cid  # 能力表 key（abilities.json）
+			u.sprite_id = str(udata.get("sprite", cid))  # 贴图基名 = 职业 id；关卡 JSON 可 "sprite" 覆盖复用旧美术
 		else:
 			push_warning("未知职业 %s，退回显式数值: %s" % [cid, str(udata)])
 		u.setup(eff, board.cell_size)
