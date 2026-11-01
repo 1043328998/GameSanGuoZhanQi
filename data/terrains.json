@@ -1,0 +1,25 @@
+{
+	"plain": {
+		"pass": true,
+		"stay": true,
+		"cross": true
+	},
+	"obstacle": {
+		"pass": false,
+		"stay": false,
+		"cross": false
+	},
+	"forest": {
+		"pass": true,
+		"stay": true,
+		"cross": true,
+		"defense_bonus": 4,
+		"badge": "forest"
+	},
+	"cliff": {
+		"pass": false,
+		"stay": false,
+		"cross": true,
+		"badge": "cliff"
+	}
+}

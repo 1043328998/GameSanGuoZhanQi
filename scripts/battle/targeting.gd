@@ -60,10 +60,13 @@ func area_cells_of(def: Dictionary, center: Vector2i) -> Array[Vector2i]:
 
 
 ## 计算单位从"当前位置 + 可达格"出发能攻击到的敌人：Vector2i -> Unit
-func compute_attackable(u: Unit, reach: Dictionary) -> Dictionary:
+## rng < 0（缺省）= 用普攻 u.range；传 eff_range 等覆盖值 = 威胁口径（threat_map 的敌人范围/危险区显示，
+## 与 AI 机会攻击"普攻 or 可用单体技"的同一威胁距离，显示与 AI 行为一致）
+func compute_attackable(u: Unit, reach: Dictionary, rng: int = -1) -> Dictionary:
 	var result := {}
 	var from_cells := reach.duplicate()
 	from_cells[board.world_to_grid(u.position)] = true
+	var used_rng: int = u.range if rng < 0 else rng
 	var enemy_team := "enemy" if u.team == "player" else "player"
 	for cell in from_cells:
 		for other: Unit in units:
@@ -72,7 +75,7 @@ func compute_attackable(u: Unit, reach: Dictionary) -> Dictionary:
 			# 口径与 Rules.unit_distance 一致：施法者在该锚点的 footprint 矩形 → 目标 footprint 矩形的边缘距离
 			# （旧版把攻击者锚点当 1×1 算 Rules.cell_unit_distance，大体型施法者距离被高估，贴身大目标点不到）
 			var oa := other.anchor_cell()
-			if Rules.rect_gap(cell.x, cell.y, u.size, oa.x, oa.y, other.size) <= u.range:
+			if Rules.rect_gap(cell.x, cell.y, u.size, oa.x, oa.y, other.size) <= used_rng:
 				# 目标登记全部 footprint 格：点大单位任意一格都算点中（键 -> 单位）
 				for f: Vector2i in other.footprint_cells():
 					result[f] = other
@@ -122,7 +125,7 @@ func heal_targets_in_range(caster: Unit, rng: int) -> Dictionary:
 	return result
 
 
-## aoe 合法落点：界内 + 可通过（非障碍且高度 ≤ 施法者体型）+ 射程内 + 无单位占位，Vector2i -> true
+## aoe 合法落点：界内 + 可通过（配置表 pass=true 且高度 ≤ 施法者体型）+ 射程内 + 无单位占位，Vector2i -> true
 ## 射程判定：从施法者 footprint **最近边缘格**算（Rules.rect_gap(cell 视为 1×1)），
 ## 大单位施法者不按锚点格而按边缘——与 Rules.unit_distance / Rules.cell_unit_distance 判定一致
 func aoe_landing_cells(from_cell: Vector2i, rng: int, unit_size: int) -> Dictionary:
@@ -132,7 +135,7 @@ func aoe_landing_cells(from_cell: Vector2i, rng: int, unit_size: int) -> Diction
 			var c := Vector2i(x, y)
 			if Rules.rect_gap(from_cell.x, from_cell.y, unit_size, c.x, c.y, 1) > rng:
 				continue
-			if not board.is_passable(c, unit_size):
+			if not board.can_pass(c, unit_size):
 				continue
 			if Rules.unit_at(c, units) != null:
 				continue
@@ -203,8 +206,26 @@ func aoe_area_cells(caster: Unit, def: Dictionary, click_cell: Vector2i) -> Dict
 ## aoe 命中单位集合：敌方单位 footprint 与 aoe_area_cells 面积集**相交即命中**（仍按单位去重一次，
 ## footprint 多格同落面积只中一次）。预览/结算/预估/AI 统一走此函数（#18 教训：展示与结算必须同一口径）
 func aoe_victims(caster: Unit, def: Dictionary, click_cell: Vector2i, team: String) -> Array[Unit]:
+	return aoe_victims_of_area(aoe_area_cells(caster, def, click_cell), team)
+
+
+## self 中心模式按"假设锚点在 anchor"预计算面积集（AI 走位评估专用）：
+## aoe_area_cells 的 self 分支读施法者**当前** footprint、忽略传入格——玩家侧悬停/结算时施法者就在原地，
+## 口径正确；但 AI 评估"移动到候选格 sc 后放 self-AOE"时必须按 sc 构造 footprint 面积，
+## 否则所有候选格评估的都是当前站位（命中数与选位全错）
+func aoe_self_area_at(anchor: Vector2i, unit_size: int, def: Dictionary) -> Dictionary:
+	var result := {}
+	for dy in range(unit_size):
+		for dx in range(unit_size):
+			for c: Vector2i in area_cells_of(def, Vector2i(anchor.x + dx, anchor.y + dy)):
+				result[c] = true
+	return result
+
+
+## aoe 命中单位集合（面积集显式传入版）：aoe_victims 的底层；AI 走位评估配合 aoe_self_area_at 使用，
+## 命中口径（footprint 相交、按单位去重）与结算完全同一函数
+func aoe_victims_of_area(area: Dictionary, team: String) -> Array[Unit]:
 	var result: Array[Unit] = []
-	var area := aoe_area_cells(caster, def, click_cell)
 	for u: Unit in units:
 		if not is_instance_valid(u) or u.team != team:
 			continue

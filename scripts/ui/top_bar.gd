@@ -19,6 +19,7 @@ var turn_label: Label
 var end_turn_button: Button    # 主按钮（琥珀大色块，右下锚定，Enter 快捷）
 var menu_button: Button        # ⚙ 系统菜单入口（右上角）
 var help_button: Button        # 「?」完整操作帮助弹层入口
+var threat_button: Button      # 危险区开关（toggle：全体敌人移动∪攻击威胁并集，仅手动开关控制）
 var system_menu: PopupMenu     # 保存 / 读取 / GM 面板
 var help_popup: PopupPanel
 var _hint_extra := ""          # 追加段：已保存时间 / 通关标记 / 读档失败提示（compose_hint 存入）
@@ -72,6 +73,20 @@ func build(ui_layer: CanvasLayer) -> void:
 	ui_layer.add_child(end_turn_button)
 
 	# 「?」帮助 + ⚙ 系统菜单：右上锚定，相邻排布（帮助在内侧，菜单贴边）
+	# 危险区开关：帮助按钮左侧（toggle 态 = 威胁并集常驻显示；敌人回合按钮禁用，不再自动铺）
+	threat_button = Button.new()
+	threat_button.text = tr.plain("ui.top_bar.threat_zone")
+	threat_button.toggle_mode = true
+	threat_button.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	threat_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	threat_button.offset_left = -269
+	threat_button.offset_top = 13
+	threat_button.offset_right = -185
+	threat_button.offset_bottom = 63
+	threat_button.tooltip_text = tr.plain("ui.top_bar.threat_zone.tooltip")
+	threat_button.toggled.connect(main._on_threat_zone_toggled)
+	ui_layer.add_child(threat_button)
+
 	help_button = Button.new()
 	help_button.text = "?"
 	help_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -118,13 +133,13 @@ func _on_menu_button_pressed() -> void:
 	system_menu.popup(Rect2i(int(gp.position.x), int(gp.position.y + gp.size.y + 7), 0, 0))
 
 
-## 系统菜单分派：保存 / 读取 / GM 面板
+## 系统菜单分派：保存 / 读取 / GM 面板（保存与读取打开存档槽面板的对应模式）
 func _on_system_menu_id_pressed(id: int) -> void:
 	match id:
 		0:
-			main.saver.on_save_pressed()
+			main.slots_panel.open_save()
 		1:
-			main.saver.on_load_pressed()
+			main.slots_panel.open_load()
 		2:
 			main.gm_panel.toggle()
 
@@ -142,6 +157,12 @@ func set_save_enabled(on: bool) -> void:
 	if system_menu == null:
 		return
 	system_menu.set_item_disabled(0, not on)
+
+
+## 危险区开关按钮置位（main 重算使能后同步按压态：只反映手动开关，不随回合变）
+func sync_threat_button(on: bool) -> void:
+	if threat_button != null and threat_button.button_pressed != on:
+		threat_button.set_pressed_no_signal(on)
 
 
 ## 读取项禁用开关（敌人回合禁用，终局允许读档重开）

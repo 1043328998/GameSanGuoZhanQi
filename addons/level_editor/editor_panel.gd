@@ -46,6 +46,7 @@ var _mode_opt: OptionButton
 var _type_opt: OptionButton
 var _h_opt: OptionButton
 var _palette: VBoxContainer          # 单位笔刷面板（place 模式可见）
+var _bg_tools: HBoxContainer         # 背景取景工具行（bg 模式可见）
 var _class_opt: OptionButton
 var _class_preview: Label
 var _team_opt: OptionButton
@@ -271,7 +272,8 @@ func _build_ui() -> void:
 	var mode_row := HBoxContainer.new()
 	mode_row.add_child(_mk_label("模式"))
 	_mode_opt = OptionButton.new()
-	for spec: Array in [["paint", "地形笔刷"], ["place", "单位放置"], ["select", "选择/迁移"]]:
+	for spec: Array in [["paint", "地形笔刷"], ["place", "单位放置"], ["select", "选择/迁移"],
+			["bg", "背景取景"]]:
 		_mode_opt.add_item(spec[1])
 		_mode_opt.set_item_metadata(_mode_opt.item_count - 1, spec[0])
 	_mode_opt.item_selected.connect(_on_mode_selected)
@@ -306,6 +308,23 @@ func _build_ui() -> void:
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
 	brush_row.add_child(hint)
 	add_child(brush_row)
+	# 背景取景工具行（bg 模式可见）：取景框重置/比例适配 + 操作提示
+	_bg_tools = HBoxContainer.new()
+	_bg_tools.name = "BgToolsRow"
+	_bg_tools.add_child(_mk_label("取景"))
+	var bg_reset := Button.new()
+	bg_reset.text = "重置整图"
+	bg_reset.pressed.connect(func() -> void: canvas.reset_bg_region())
+	_bg_tools.add_child(bg_reset)
+	var bg_fit := Button.new()
+	bg_fit.text = "适配棋盘比例"
+	bg_fit.pressed.connect(func() -> void: canvas.fit_bg_region_to_grid())
+	_bg_tools.add_child(bg_fit)
+	var bg_hint := _mk_label("  拖动平移·滚轮缩放·Ctrl+滚轮画布缩放")
+	bg_hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
+	_bg_tools.add_child(bg_hint)
+	_bg_tools.visible = false
+	add_child(_bg_tools)
 	_build_palette()
 	_build_inspector()
 	# 画布
@@ -316,6 +335,7 @@ func _build_ui() -> void:
 	canvas.hover_changed.connect(_on_canvas_hover)
 	canvas.selection_changed.connect(_on_selection_changed)
 	canvas.unit_move_requested.connect(_on_unit_move)
+	canvas.bg_region_changed.connect(_on_bg_region_changed)
 	add_child(canvas)
 	# 尺寸行
 	var size_row := HBoxContainer.new()
@@ -537,6 +557,12 @@ func _on_mode_selected(i: int) -> void:
 	canvas.editor_mode = editor_mode
 	canvas.place_size = u_size
 	_palette.visible = editor_mode == "place"
+	_bg_tools.visible = editor_mode == "bg"
+	if editor_mode == "bg":
+		if data != null and data.get_background().is_empty():
+			_set_msg("⚠ 先在「背景」行选择图片，再取景")
+		else:
+			_set_msg("")
 	if editor_mode != "select":
 		_on_selection_changed(-1)
 	else:
@@ -806,6 +832,24 @@ func _on_background_changed(text: String) -> void:
 	if data != null:
 		data.set_background(text.strip_edges())
 		_mark_dirty()
+
+
+## 取景框变更（bg 模式拖动/滚轮/工具按钮，画布信号）：写回数据并提示比例失配
+func _on_bg_region_changed(region: Rect2i) -> void:
+	if data == null:
+		return
+	data.set_background(data.get_background(), region)
+	_mark_dirty()
+	_update_status()
+	if data == null or data.get_grid_height() <= 0:
+		return
+	var grid_ar: float = data.get_grid_width() / float(data.get_grid_height())
+	var reg_ar := region.size.x / float(region.size.y)
+	if absf(reg_ar - grid_ar) / grid_ar > 0.02:
+		_set_msg("⚠ 取景 %.0f×%.0f 比例 %0.2f ≠ 棋盘 %0.2f，铺满会拉伸（可点「适配棋盘比例」）" % [
+			region.size.x, region.size.y, reg_ar, grid_ar])
+	else:
+		_set_msg("")
 
 
 # ---------------- 目标字段（批次④）：objectives 段编辑回调 ----------------

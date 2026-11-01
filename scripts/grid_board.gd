@@ -1,29 +1,16 @@
 class_name GridBoard
 extends Node2D
-## 棋盘逻辑：地形+地貌高度数据、BFS 移动范围与寻路（多体型泛化）、TileMap 双层渲染
-## 说明：寻路用 BFS（astar 仅作地形障碍查询），保证可达格集合与实际路径的单位占位判定一致
-## Stage 2.6：地貌与高度正交（"forest"=Ⅰ级森林，"forest#3"=Ⅲ级森林，高度 Ⅰ~Ⅳ），
-## 通过规则：单位可通过某格 ⟺ 界内 ∧ 非 obstacle ∧ 高度 ≤ 体型（1×1 仅Ⅰ、2×2 到Ⅱ、3×3 到Ⅲ）
+## 棋盘逻辑（2026-11-01 地块纯逻辑层重构，表现层整体拆除）：
+## 地块 = 配置表（data/terrains.json）驱动的纯逻辑属性——
+##   pass 通过 / stay 停留 / cross 翻越 / height 高度级（Ⅰ~Ⅳ，高度 ≤ 体型为内置通过规则）
+## 表现全部交给关卡美术底图（background 字段）；格子本身只保留：
+##   交互高亮层（移动蓝/攻击红等，交互反馈非地块表现）+ CellBadge 信息角标层（高度/特殊地块，可开关）。
+## 说明：寻路用 BFS，保证可达格集合与实际路径的单位占位判定一致（astar 已随逻辑化移除）。
 
-# 地形枚举（source 分配基准：type*4 + (h-1)）
-enum Terrain { PLAIN, OBSTACLE, FOREST }
+# 高度级数（Ⅰ~Ⅳ）
+const HEIGHT_COUNT := 4
 
-# JSON 字符串到地形的映射（"#高度" 后缀在 setup 里拆，不进此表）
-const TERRAIN_PARSE := {
-	"plain": Terrain.PLAIN,
-	"obstacle": Terrain.OBSTACLE,
-	"forest": Terrain.FOREST,
-}
-
-# 地形枚举 -> 贴图基名 / 序列化名（正反向共用）
-const TERRAIN_NAMES := {
-	Terrain.PLAIN: "plain",
-	Terrain.OBSTACLE: "obstacle",
-	Terrain.FOREST: "forest",
-}
-
-# 地形展示名/效果文案已迁 texts.json（批次⓪：terrain.*，tile_tip 经 main.text_db 查询）；
-# 本文件只留 TERRAIN_NAMES（序列化 id，非展示文本）。高度级数字（Ⅰ~Ⅳ）
+# 高度级数字（Ⅰ~Ⅳ；展示文本用，角标层用阿拉伯数字绘制保证字体回退可靠）
 const HEIGHT_NUMERALS := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ"]
 
 # 格子光标语义色（批次①：天地劫/梦战式棋盘光标——白=悬停，黄=行动选中锚点）
@@ -31,10 +18,8 @@ const COLOR_CURSOR := Color(0.95, 0.96, 0.98, 0.90)
 const COLOR_ANCHOR := Color(1.00, 0.85, 0.30, 0.95)
 const CURSOR_OFF := Vector2i(-1, -1)   # 光标关闭哨兵（界外值）
 
-# 高度级数（Ⅰ~Ⅳ）
-const HEIGHT_COUNT := 4
-
 # 高亮图块在图集中的坐标（图集 3 列 × 4 行，坐标即图集格子位置，绘制与 create_tile 一一对应）
+const HL_THREAT := Vector2i(0, 0)      # 暗紫：危险区（全体敌人移动∪攻击威胁并集；手动开关 / 敌人回合自动）
 const HL_MOVE := Vector2i(0, 1)        # 半透明蓝：移动范围
 const HL_ATTACK := Vector2i(1, 1)      # 半透明红：攻击目标
 const HL_HEAL := Vector2i(2, 1)        # 半透明绿：治疗目标 / aoe 落点
@@ -44,69 +29,92 @@ const HL_PATH := Vector2i(0, 3)        # 深色底+白点：路径预览 / 落�
 const HL_AOE := Vector2i(1, 3)         # 半透明紫：aoe 悬停十字波及预览（不可点，区别于红色合法目标）
 const HL_ENEMY_WEAK := Vector2i(2, 3)  # 暗红棕：射程外敌人占格（"有敌人但打不到/不能选"，纯展示）
 
-# 高度色阶表（Stage 2.6，程序色块回退用；外部贴图优先，此表仅兜底）
-# h1 = 现行配色；h2 偏暖 +10%；h3 橙棕感；h4 深岩色（具体值见三表）
-const COLOR_PLAIN_H: Array[Color] = [
-	Color(0.62, 0.78, 0.47),   # Ⅰ 浅绿
-	Color(0.70, 0.77, 0.42),   # Ⅱ 暖绿偏黄
-	Color(0.78, 0.70, 0.36),   # Ⅲ 橙黄
-	Color(0.45, 0.44, 0.42),   # Ⅳ 深岩灰
-]
-const COLOR_OBSTACLE_H: Array[Color] = [
-	Color(0.32, 0.32, 0.35),   # Ⅰ 深灰
-	Color(0.38, 0.34, 0.31),   # Ⅱ 暖灰
-	Color(0.46, 0.36, 0.29),   # Ⅲ 棕岩
-	Color(0.26, 0.25, 0.25),   # Ⅳ 深岩
-]
-const COLOR_FOREST_H: Array[Color] = [
-	Color(0.30, 0.55, 0.32),   # Ⅰ 中绿
-	Color(0.37, 0.55, 0.29),   # Ⅱ 暖绿
-	Color(0.47, 0.51, 0.26),   # Ⅲ 橄榄橙
-	Color(0.24, 0.33, 0.23),   # Ⅳ 暗岩绿
-]
 const COLOR_MOVE := Color(0.30, 0.55, 1.00, 0.40)        # 移动高亮：半透明蓝
 const COLOR_ATTACK := Color(1.00, 0.30, 0.30, 0.40)      # 攻击高亮：半透明红
 const COLOR_HEAL := Color(0.30, 0.90, 0.40, 0.45)        # 治疗高亮：半透明绿
 const COLOR_RANGE_ATK := Color(0.95, 0.42, 0.22, 0.45)   # 攻击范围地砖：饱和橙红
 const COLOR_RANGE_HEAL := Color(0.30, 0.85, 0.45, 0.40)  # 治疗范围地砖：饱和绿
-const COLOR_LINE := Color(0.20, 0.25, 0.20, 0.35)        # 网格线
 const COLOR_AOE := Color(0.72, 0.38, 0.92, 0.45)         # aoe 悬停十字波及预览：半透明紫（不可点）
-const COLOR_ENEMY_WEAK := Color(0.55, 0.20, 0.20, 0.35)  # 射程外敌人占格：暗红棕（纯展示，描边同 COLOR_LINE）
+const COLOR_ENEMY_WEAK := Color(0.55, 0.20, 0.20, 0.35)  # 射程外敌人占格：暗红棕（纯展示，描边同高亮语义色）
+const COLOR_THREAT := Color(0.58, 0.24, 0.62, 0.34)      # 危险区：暗紫（移动∪攻击威胁并集；区别于 aoe 亮紫）
 
-# Stage 2.5/2.6 美术与地貌：地形贴图目录与 TileSet source 分配
-# source 0~11 = 3 地貌 × 4 高度（type*4 + (h-1)）：贴图链 <type>_<h>.png → <type>.png → 程序色块（高度色阶）
-# source 12 = 高亮程序图集（移动/攻击/治疗/两种范围地砖/路径预览）
-const TILES_DIR := "res://assets/tiles/"
+# 高亮程序图集在 TileSet 中的 source id（地块纯逻辑化后图集只剩这一个 source）
 const SRC_HIGHLIGHT := 12
 
+# 地块配置表（data/terrains.json）：地貌 id -> {pass, stay, cross, defense_bonus?, badge?}
+const TERRAINS_TABLE_PATH := "res://data/terrains.json"
+const DEFAULT_TERRAIN := "plain"
 
-## 地形 source_id：type*4 + (h-1)，plain 0~3 / obstacle 4~7 / forest 8~11
-func terrain_source_id(t: int, h: int) -> int:
-	return int(t) * HEIGHT_COUNT + (clampi(h, 1, HEIGHT_COUNT) - 1)
+# 角标样式：terrains.json "badge" 字段 -> 形状/颜色（未知 key 回退圆点；无 badge 字段不画）
+const BADGE_DEFS := {
+	"forest": {"color": Color(0.30, 0.55, 0.32), "shape": "tree"},
+	"obstacle": {"color": Color(0.42, 0.42, 0.46), "shape": "rock"},
+	"cliff": {"color": Color(0.58, 0.48, 0.36), "shape": "cliff"},
+}
+const BADGE_FALLBACK := {"color": Color(0.60, 0.60, 0.62), "shape": "dot"}
+# 高度角标颜色（Ⅱ~Ⅳ，沿用原高度色阶语义：绿→橙→深岩灰）
+const BADGE_HEIGHT_COLORS: Array[Color] = [
+	Color(0.62, 0.78, 0.47),
+	Color(0.78, 0.70, 0.36),
+	Color(0.45, 0.44, 0.42),
+]
+
+# 地貌配置表静态缓存（GridBoard 自加载：编辑器纯数据模式/测试无 CatalogDB 也可用）
+static var _terrain_table: Dictionary = {}
+static var _terrain_table_loaded := false
+
+
+## 加载 data/terrains.json（静态缓存，只载一次；缺文件/解析失败回退空表——查询侧均有默认值兜底）
+static func _load_terrain_table() -> void:
+	if _terrain_table_loaded:
+		return
+	_terrain_table_loaded = true
+	if not FileAccess.file_exists(TERRAINS_TABLE_PATH):
+		push_warning("地块配置表缺失: " + TERRAINS_TABLE_PATH)
+		return
+	var f := FileAccess.open(TERRAINS_TABLE_PATH, FileAccess.READ)
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY:
+		push_warning("地块配置表解析失败: " + TERRAINS_TABLE_PATH)
+		return
+	_terrain_table = data
+
+
+## 地貌 id 的配置条目（未知 id 回退 plain 并告警，保证旧关卡/坏数据不崩）
+static func terrain_entry(tid: String) -> Dictionary:
+	_load_terrain_table()
+	if not _terrain_table.has(tid):
+		if tid != DEFAULT_TERRAIN:
+			push_warning("未知地貌类型 %s，已按 %s 处理" % [tid, DEFAULT_TERRAIN])
+		return _terrain_table.get(DEFAULT_TERRAIN, {})
+	return _terrain_table[tid]
 
 
 var grid_width := 12
 var grid_height := 10
 var cell_size := 64
 
-var terrains: Dictionary = {}       # Vector2i -> Terrain，只记录非平地格子
-var heights: Dictionary = {}        # Vector2i -> int(2~4)，只记录高于Ⅰ级的格（Stage 2.6）
-var astar := AStarGrid2D.new()      # 寻路网格（仅障碍查询）
+var terrains: Dictionary = {}       # Vector2i -> 地貌 id（String，terrains.json key）
+var heights: Dictionary = {}        # Vector2i -> int(2~4)，只记录高于Ⅰ级的格
+var overrides: Dictionary = {}      # Vector2i -> {pass?, stay?, cross?} 格级属性覆盖（关卡 JSON 对象形式）
 
-var terrain_layer: TileMapLayer     # 地形层
-var highlight_layer: TileMapLayer   # 范围高亮层（绘制在地形层之上）
-var _scaled_tex_cache := {}         # path@cell_size -> 放大后的 Texture2D（贴图 32→cell_size 缓存）
+var highlight_layer: TileMapLayer   # 范围高亮层（交互反馈；绘制在底图之上）
+var badges_visible := true          # 信息角标层开关（GM/热键切换；截图可关，画面=纯净美术地图）
+var _badge_node: CellBadge = null   # 信息角标层（高度级 + 特殊地块角标，_build_tileset 挂载）
 var _cursor_node: CellCursor = null # 格子光标层（批次①：悬停白框 + 选中黄锚标，_build_tileset 挂载）
+var _bg_sprite: Sprite2D = null     # 关卡美术底图（background 字段；等比 contain 居中，铺高亮层之下）
 
 
 ## 根据关卡 JSON 字典初始化棋盘
-## terrains 值支持 "forest"（=Ⅰ级）或 "forest#3"（Ⅲ级）：# 后 1~4，非法值防御按 Ⅰ 级并告警
+## terrains 值两种形式（格级覆盖见 _parse_cell_terrain）：
+##   字符串 "forest"（=Ⅰ级）或 "forest#3"（Ⅲ级）：# 后 1~4，非法值防御按 Ⅰ 级并告警
+##   对象 {"terrain": "forest", "height": 3, "pass": false, "cross": true}：对象内键均可缺省
 func setup(data: Dictionary) -> void:
 	grid_width = int(data.get("grid_width", 12))
 	grid_height = int(data.get("grid_height", 10))
 	cell_size = int(data.get("cell_size", 64))
 
-	# 解析地形（越界 key 忽略）：拆 type + height 两段
+	# 解析地形（越界 key 忽略）：字符串/对象两种形式统一进 _parse_cell_terrain
 	for key in data.get("terrains", {}):
 		var parts := String(key).split(",")
 		if parts.size() != 2:
@@ -115,27 +123,46 @@ func setup(data: Dictionary) -> void:
 		if not is_in_bounds(cell):
 			push_warning("地形坐标越界，已忽略: %s" % key)
 			continue
-		var raw := str(data["terrains"][key])
-		var type_str := raw
-		var h := 1
-		var hash_i := raw.find("#")
-		if hash_i >= 0:
-			type_str = raw.substr(0, hash_i)
-			h = raw.substr(hash_i + 1).to_int()
-			if h < 1 or h > HEIGHT_COUNT:
-				push_warning("地形高度非法（%s），已按 Ⅰ 级处理: %s" % [raw, key])
-				h = 1
-		terrains[cell] = TERRAIN_PARSE.get(type_str, Terrain.PLAIN)
-		if h > 1:
-			heights[cell] = h
+		_parse_cell_terrain(cell, data["terrains"][key])
 
-	_build_astar()
 	_build_tileset()
-	_render_terrain()
+	_setup_background(data.get("background", ""))
+	if _badge_node != null:
+		_badge_node.queue_redraw()
 
 
-## 编辑器工具用（关卡配置插件 3A-2）：纯数据装载，不构建 TileMap/astar/渲染。
-## 只填数据成员，供 is_in_bounds / is_passable / get_height_at 等纯数据查询——
+## 解析单格地形值（字符串 "forest#3" / 对象覆盖两种形式共用；行为见 setup 注释）
+func _parse_cell_terrain(cell: Vector2i, raw: Variant) -> void:
+	if typeof(raw) == TYPE_DICTIONARY:
+		var tid := str(raw.get("terrain", DEFAULT_TERRAIN))
+		terrains[cell] = tid
+		var oh := clampi(int(raw.get("height", 1)), 1, HEIGHT_COUNT)
+		if oh > 1:
+			heights[cell] = oh
+		var ov := {}
+		for k: String in ["pass", "stay", "cross"]:
+			if raw.has(k):
+				ov[k] = bool(raw[k])
+		if not ov.is_empty():
+			overrides[cell] = ov
+		return
+	var raw_s := str(raw)
+	var type_str := raw_s
+	var h := 1
+	var hash_i := raw_s.find("#")
+	if hash_i >= 0:
+		type_str = raw_s.substr(0, hash_i)
+		h = raw_s.substr(hash_i + 1).to_int()
+		if h < 1 or h > HEIGHT_COUNT:
+			push_warning("地形高度非法（%s），已按 Ⅰ 级处理: %d,%d" % [raw_s, cell.x, cell.y])
+			h = 1
+	terrains[cell] = type_str
+	if h > 1:
+		heights[cell] = h
+
+
+## 编辑器工具用（关卡配置插件 3A-2）：纯数据装载，不构建 TileMap/渲染。
+## 只填数据成员，供 is_in_bounds / can_pass / can_stay / get_flags 等纯数据查询——
 ## 关卡编辑器的出生校验因此与运行时 Rules.birth_valid 走同一行真身代码（杜绝双实现漂移）。
 ## 用法：不 add_child，仅作数据容器（无 _ready 副作用）。
 func load_data_only(w: int, h: int, terrain_serial: Dictionary) -> void:
@@ -143,6 +170,7 @@ func load_data_only(w: int, h: int, terrain_serial: Dictionary) -> void:
 	grid_height = maxi(1, h)
 	terrains = {}
 	heights = {}
+	overrides = {}
 	for key: String in terrain_serial:
 		var parts := key.split(",")
 		if parts.size() != 2:
@@ -150,16 +178,7 @@ func load_data_only(w: int, h: int, terrain_serial: Dictionary) -> void:
 		var cell := Vector2i(parts[0].to_int(), parts[1].to_int())
 		if not is_in_bounds(cell):
 			continue
-		var raw := str(terrain_serial[key])
-		var type_str := raw
-		var hh := 1
-		var hash_i := raw.find("#")
-		if hash_i >= 0:
-			type_str = raw.substr(0, hash_i)
-			hh = clampi(raw.substr(hash_i + 1).to_int(), 1, HEIGHT_COUNT)
-		terrains[cell] = TERRAIN_PARSE.get(type_str, Terrain.PLAIN)
-		if hh > 1:
-			heights[cell] = hh
+		_parse_cell_terrain(cell, terrain_serial[key])
 
 
 ## 格子是否在棋盘范围内
@@ -177,9 +196,9 @@ func grid_to_world(cell: Vector2i) -> Vector2:
 	return Vector2(cell.x * cell_size + cell_size / 2.0, cell.y * cell_size + cell_size / 2.0)
 
 
-## 查询某格地形
-func get_terrain_at(cell: Vector2i) -> Terrain:
-	return terrains.get(cell, Terrain.PLAIN)
+## 查询某格地貌 id（缺省 plain）
+func get_terrain_at(cell: Vector2i) -> String:
+	return str(terrains.get(cell, DEFAULT_TERRAIN))
 
 
 ## 查询某格地貌高度（Ⅰ~Ⅳ，缺省 Ⅰ）
@@ -187,7 +206,58 @@ func get_height_at(cell: Vector2i) -> int:
 	return int(heights.get(cell, 1))
 
 
-## 序列化 terrains（供存档）：key "x,y" -> "type"（Ⅰ级）或 "type#h"（Ⅱ级以上）
+## 格子的逻辑属性全集（配置表 + 格级覆盖合并）：
+## {terrain: String, pass: bool, stay: bool, cross: bool, height: int}
+## pass 通过 / stay 停留 / cross 翻越（翻越预留：仅具备翻越能力的单位可通过，当前无单位具备）/ height 高度级
+func get_flags(cell: Vector2i) -> Dictionary:
+	var tid := get_terrain_at(cell)
+	var entry := terrain_entry(tid)
+	var f := {
+		"terrain": tid,
+		"pass": bool(entry.get("pass", true)),
+		"stay": bool(entry.get("stay", true)),
+		"cross": bool(entry.get("cross", true)),
+		"height": get_height_at(cell),
+	}
+	if overrides.has(cell):
+		for k: String in ["pass", "stay", "cross"]:
+			if overrides[cell].has(k):
+				f[k] = overrides[cell][k]
+	return f
+
+
+## 查配置表地貌属性（defense_bonus / badge / 自定义键）：
+## 格 -> 地貌 id -> terrains.json 条目 -> key，缺省返回 default
+func get_terrain_prop(cell: Vector2i, key: String, default: Variant = null) -> Variant:
+	return terrain_entry(get_terrain_at(cell)).get(key, default)
+
+
+## 单位所在格的地貌防御加成（data/terrains.json defense_bonus 字段，缺省 0）
+## 体型限制（大单位免疫正向加成）由调用方按结算层规则处理，本函数只做"格 -> 表"查询
+func terrain_defense(u: Unit) -> int:
+	return int(get_terrain_prop(u.anchor_cell(), "defense_bonus", 0))
+
+
+## 单位能否通过某格（穿越判定）：
+## 配置表 pass=true 且 高度 ≤ 体型（内置规则：1×1 仅Ⅰ级、2×2 到Ⅱ、3×3 到Ⅲ，Ⅳ 级天然谁也上不去）；
+## pass=false 时仅当格子 cross=true 且单位具备翻越能力（unit_can_cross，预留接口）时可通过。
+## 与旧 is_passable 语义完全对齐（旧"非 obstacle ∧ 高度≤体型"= 表中 obstacle pass=false 的特例）
+func can_pass(cell: Vector2i, unit_size: int, unit_can_cross := false) -> bool:
+	if not is_in_bounds(cell):
+		return false
+	var f := get_flags(cell)
+	if not bool(f["pass"]):
+		return bool(f["cross"]) and unit_can_cross
+	return int(f["height"]) <= unit_size
+
+
+## 单位能否在某格停留（落点判定）：先满足通过，再要求配置表 stay=true
+func can_stay(cell: Vector2i, unit_size: int, unit_can_cross := false) -> bool:
+	return can_pass(cell, unit_size, unit_can_cross) and bool(get_flags(cell)["stay"])
+
+
+## 序列化 terrains（供存档）：
+## 普通格输出 "type"（Ⅰ级）或 "type#h"（Ⅱ级以上）；有格级覆盖的格输出对象形式（roundtrip 无损）
 func serialize_terrains() -> Dictionary:
 	var result := {}
 	var cells := {}
@@ -196,36 +266,41 @@ func serialize_terrains() -> Dictionary:
 	for c: Vector2i in heights:
 		cells[c] = true  # 只设高度未设地貌的格也保留（防御，正常解析不会出現）
 	for cell: Vector2i in cells:
-		var t: int = get_terrain_at(cell)
+		var tid := get_terrain_at(cell)
 		var h := get_height_at(cell)
-		var base: String = TERRAIN_NAMES.get(t, "plain")
-		result["%d,%d" % [cell.x, cell.y]] = base if h <= 1 else "%s#%d" % [base, h]
+		if overrides.has(cell):
+			var obj: Dictionary = {"terrain": tid}
+			if h > 1:
+				obj["height"] = h
+			for k: String in ["pass", "stay", "cross"]:
+				if overrides[cell].has(k):
+					obj[k] = overrides[cell][k]
+			result["%d,%d" % [cell.x, cell.y]] = obj
+		else:
+			result["%d,%d" % [cell.x, cell.y]] = tid if h <= 1 else "%s#%d" % [tid, h]
 	return result
 
 
-## 格子是否可通行（无障碍物且在界内）——aoe 落点等"格级"判定用，不涉及高度
-func is_walkable(cell: Vector2i) -> bool:
-	return is_in_bounds(cell) and not astar.is_point_solid(cell)
+## 信息角标层开关（GM 面板/热键调用）：关闭后画面 = 纯净美术底图 + 交互高亮
+func set_badges_visible(v: bool) -> void:
+	badges_visible = v
+	if _badge_node != null:
+		_badge_node.visible = v
 
 
-## 体型通过规则（Stage 2.6）：单位可通过某格 ⟺ 界内 ∧ 非 obstacle ∧ 高度 ≤ 体型
-## 即 1×1 仅Ⅰ级、2×2 到Ⅱ、3×3 到Ⅲ；向下永远可行（低高度恒 ≤ size）
-func is_passable(cell: Vector2i, unit_size: int) -> bool:
-	return is_in_bounds(cell) and get_terrain_at(cell) != Terrain.OBSTACLE \
-		and get_height_at(cell) <= unit_size
+# ---------------- 寻路（BFS） ----------------
 
-
-## 整 footprint 可进入性：每个占用格 可通过 ∧ 不在 blocked
-func _footprint_enterable(anchor: Vector2i, unit_size: int, blocked: Dictionary) -> bool:
+## 整 footprint 可进入性（穿越判定）：每个占用格 可通过 ∧ 不在 blocked
+func _footprint_enterable(anchor: Vector2i, unit_size: int, blocked: Dictionary, unit_can_cross := false) -> bool:
 	for dy: int in range(unit_size):
 		for dx: int in range(unit_size):
 			var c := Vector2i(anchor.x + dx, anchor.y + dy)
-			if not is_passable(c, unit_size) or blocked.has(c):
+			if not can_pass(c, unit_size, unit_can_cross) or blocked.has(c):
 				return false
 	return true
 
 
-## 整 footprint 是否压到 blocked 中任意格（落点校验用）
+## 整 footprint 是否压到 blocked 中任意格（落点占位校验用）
 func _footprint_blocked(anchor: Vector2i, unit_size: int, blocked: Dictionary) -> bool:
 	for dy: int in range(unit_size):
 		for dx: int in range(unit_size):
@@ -234,11 +309,21 @@ func _footprint_blocked(anchor: Vector2i, unit_size: int, blocked: Dictionary) -
 	return false
 
 
+## 整 footprint 可停留性（落点判定）：每个占用格 可停留 ∧ 不在 blocked
+func _footprint_stayable(anchor: Vector2i, unit_size: int, blocked: Dictionary, unit_can_cross := false) -> bool:
+	for dy: int in range(unit_size):
+		for dx: int in range(unit_size):
+			var c := Vector2i(anchor.x + dx, anchor.y + dy)
+			if not can_stay(c, unit_size, unit_can_cross) or blocked.has(c):
+				return false
+	return true
+
+
 ## BFS 行走表统一出口（2026-10-29 与 ai_controller.bfs_distances 合并，两处同一实现）：
 ## 返回 可落点锚点 -> 步数（含起点 = 0）。穿越校验/落点语义与 get_reachable 完全一致：
 ## 锚点可进入 ⟺ 整个 footprint 格全部"可通过 ∧ 不在 path_blocked"；
-## 可落点额外要求整 footprint 不压 land_blocked 中任何格（友军格可穿越、不可停靠）
-func bfs_landing_map(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary) -> Dictionary:
+## 可落点额外要求整 footprint 可停留且不压 land_blocked 中任何格（友军格可穿越、不可停靠）
+func bfs_landing_map(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
 	var visited := {from: 0}   # BFS 访问标记（含可穿越的友军格，仅用于扩展前沿）
 	var dist := {from: 0}      # 结果：仅"可落点"格 -> 步数（调用方遍历这个）
 	var frontier: Array[Vector2i] = [from]
@@ -250,38 +335,66 @@ func bfs_landing_map(from: Vector2i, move_points: int, unit_size: int, path_bloc
 			continue
 		for dir: Vector2i in dirs:
 			var nxt: Vector2i = cur + dir
-			if visited.has(nxt) or not _footprint_enterable(nxt, unit_size, path_blocked):
+			if visited.has(nxt) or not _footprint_enterable(nxt, unit_size, path_blocked, unit_can_cross):
 				continue
 			visited[nxt] = d + 1
 			frontier.append(nxt)  # 友军占位格可穿越，照常扩展前沿
-			if not _footprint_blocked(nxt, unit_size, land_blocked):
-				dist[nxt] = d + 1  # 整 footprint 无占位才记入落点候选
+			if not _footprint_blocked(nxt, unit_size, land_blocked) \
+					and _footprint_stayable(nxt, unit_size, {}, unit_can_cross):
+				dist[nxt] = d + 1  # 整 footprint 可停留且无占位才记入落点候选
 	return dist
 
 
-## BFS 计算移动范围（Stage 2.6 泛化）：返回可落点的锚点集合 Vector2i -> true（不含起点）
+## BFS 计算移动范围：返回可落点的锚点集合 Vector2i -> true（不含起点）
 ## 口径与 bfs_landing_map 完全一致（本函数即其布尔化包装：值为 true、剔除起点）
 ## 双占位集语义（main.gd 提供）：path_blocked=敌方占格（穿越禁止）、land_blocked=全部单位占格（仅禁落点）
 ## → 友军可穿越但不可停靠；selected 自己的占格由调用方排除在两个集合之外
-func get_reachable(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary) -> Dictionary:
+func get_reachable(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
 	var result := {}
-	for c: Vector2i in bfs_landing_map(from, move_points, unit_size, path_blocked, land_blocked):
+	for c: Vector2i in bfs_landing_map(from, move_points, unit_size, path_blocked, land_blocked, unit_can_cross):
 		if c != from:
 			result[c] = true
 	return result
 
 
-## BFS 寻路（Stage 2.6 泛化）：返回从 from 到 to 的锚点序列（不含起点，含终点）；不可达返回空数组
-## 每步做整 footprint 校验（可通过 ∧ 不在 path_blocked）；path_blocked 语义同 get_reachable
-## 方案取舍：弃用 AStarGrid2D 寻路（astar 只标记了地形障碍，单位从未标记，路径会穿过单位），
-## 改用 BFS——棋盘最大约 40×40 完全够用，且与 get_reachable 共用同一套占位/障碍判定，
-## 保证"可达格集合"与"实际路径"严格一致。astar 仍保留作地形障碍查询。
-func find_path(from: Vector2i, to: Vector2i, unit_size: int, path_blocked: Dictionary) -> Array[Vector2i]:
+## 多源 BFS 步数场（2026-11-01 AI 追击寻路用）：
+## 返回 格 -> 距 sources 任意格的纯地形最短步数（sources 各格 = 0，四邻扩张）。
+## 只看地形可通过性（can_pass，单位体型决定高度规则），**无视单位占位**——
+## 用作"向目标逼近"的引导场：与 bfs_landing_map（本回合可达集，含占位约束）配合，
+## 在可达集中取场距最小者即为沿真最短路尽量推进，不会被曼哈顿贪心卡死在必经绕路的口袋
+## （Map1001 验证：敌人在仅容绕行的障碍迷宫里原地不动、永不接敌的问题）。
+## 每回合每敌人一次全图 BFS（≤40×40），成本可忽略。
+func bfs_distance_field(sources: Array, unit_size: int, unit_can_cross := false) -> Dictionary:
+	var dist := {}
+	var frontier: Array[Vector2i] = []
+	for s: Variant in sources:
+		var c: Vector2i = s
+		if not dist.has(c):
+			dist[c] = 0
+			frontier.append(c)
+	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	while not frontier.is_empty():
+		var cur: Vector2i = frontier.pop_front()
+		var d: int = dist[cur]
+		for dir: Vector2i in dirs:
+			var nxt: Vector2i = cur + dir
+			if dist.has(nxt) or not can_pass(nxt, unit_size, unit_can_cross):
+				continue
+			dist[nxt] = d + 1
+			frontier.append(nxt)
+	return dist
+
+
+## BFS 寻路：返回从 from 到 to 的锚点序列（不含起点，含终点）；不可达返回空数组
+## 每步做整 footprint 穿越校验（可通过 ∧ 不在 path_blocked）；path_blocked 语义同 get_reachable
+## 方案取舍：不用 AStarGrid2D（单位从未标记进寻路网格，路径会穿过单位），BFS 与 get_reachable
+## 共用同一套占位/障碍判定，保证"可达格集合"与"实际路径"严格一致。棋盘最大约 40×40 完全够用。
+func find_path(from: Vector2i, to: Vector2i, unit_size: int, path_blocked: Dictionary, unit_can_cross := false) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	# 防御：起点/终点越界、终点整 footprint 不可进入（地形/高度不允许或压敌方占格）时返回空路径
+	# 防御：起点/终点越界、终点整 footprint 不可进入（属性/高度不允许或压敌方占格）时返回空路径
 	if not is_in_bounds(from) or not is_in_bounds(to):
 		return result
-	if not _footprint_enterable(to, unit_size, path_blocked):
+	if not _footprint_enterable(to, unit_size, path_blocked, unit_can_cross):
 		return result
 	var parent := {from: Vector2i(-1, -1)}  # Vector2i -> 父格，用于回溯路径
 	var frontier: Array[Vector2i] = [from]
@@ -294,7 +407,7 @@ func find_path(from: Vector2i, to: Vector2i, unit_size: int, path_blocked: Dicti
 			var nxt: Vector2i = cur + dir
 			if parent.has(nxt):
 				continue
-			if not _footprint_enterable(nxt, unit_size, path_blocked):
+			if not _footprint_enterable(nxt, unit_size, path_blocked, unit_can_cross):
 				continue
 			parent[nxt] = cur
 			frontier.append(nxt)
@@ -308,7 +421,7 @@ func find_path(from: Vector2i, to: Vector2i, unit_size: int, path_blocked: Dicti
 	return result
 
 
-## 高亮一组格子（kind 取 HL_MOVE / HL_ATTACK；统一走 source 3 程序图集）
+## 高亮一组格子（atlas 取 HL_*；统一走高亮程序图集 source）
 func highlight_cells(cells: Array, atlas: Vector2i) -> void:
 	for c in cells:
 		highlight_layer.set_cell(c, SRC_HIGHLIGHT, atlas)
@@ -354,27 +467,13 @@ func play_click_ripple(cell: Vector2i) -> void:
 	tw.tween_callback(rip.queue_free)
 
 
-## 构建 AStarGrid2D：范围、四方向、障碍点标记
-func _build_astar() -> void:
-	astar.region = Rect2i(0, 0, grid_width, grid_height)
-	astar.cell_size = Vector2(1, 1)
-	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
-	astar.update()
-	# 障碍物格子在寻路网格中设为 solid，禁止通行
-	for cell in terrains:
-		if terrains[cell] == Terrain.OBSTACLE:
-			astar.set_point_solid(cell, true)
-
-
-## 构建 TileSet（Stage 2.5/2.6 结构）：
-## source 0~11 = 3 地貌 × 4 高度（type*4 + (h-1)），贴图链：
-##   assets/tiles/<type>_<h>.png（如 forest_3.png）→ <type>.png → 程序色块（按高度色阶表着色）
-##   逐 source 独立判断可混合；source 12 = 高亮程序图集（移动/攻击/治疗/范围地砖/路径预览）
-## 贴图 32×32 在 _add_terrain_source 里最近邻放大到 cell_size，region = tile_size = cell_size
-## （像素 nearest 过滤由 project.godot 的 default_texture_filter=0 全局保证）
+## 构建高亮图集 TileSet（地块纯逻辑化后只剩高亮程序图集一个 source）：
+## 高亮 source = 程序生成图集（3 列 × 4 行，atlas 坐标与常量 HL_* 一一对应）
+## 同步挂载：高亮层 / 信息角标层 / 格子光标层（层间 z：底图 -1 < 高亮 0 < 角标 2 < 光标 3 < 光圈 4）
 func _build_tileset() -> void:
 	# 注意：_draw_tile 直接用图集坐标绘制，与下方 create_tile 一一对应，不用 col 序号换算
 	var hl_img := Image.create(cell_size * 3, cell_size * 4, false, Image.FORMAT_RGBA8)
+	_draw_tile(hl_img, GridBoard.HL_THREAT, COLOR_THREAT)
 	_draw_tile(hl_img, Vector2i(0, 1), COLOR_MOVE)
 	_draw_tile(hl_img, Vector2i(1, 1), COLOR_ATTACK)
 	_draw_tile(hl_img, Vector2i(2, 1), COLOR_HEAL)
@@ -386,15 +485,11 @@ func _build_tileset() -> void:
 
 	var ts := TileSet.new()
 	ts.tile_size = Vector2i(cell_size, cell_size)
-	var tex_cache := {}  # path -> Texture2D/null，同一张底图在多高度间复用
-	for t: int in [Terrain.PLAIN, Terrain.OBSTACLE, Terrain.FOREST]:
-		for h: int in range(1, HEIGHT_COUNT + 1):
-			_add_terrain_source(ts, terrain_source_id(t, h), TERRAIN_NAMES[t], t, h, tex_cache)
-
 	# 高亮 source：程序生成图集（3 列 × 4 行，atlas 坐标与常量 HL_* 一一对应）
 	var hl_source := TileSetAtlasSource.new()
 	hl_source.texture = ImageTexture.create_from_image(hl_img)
 	hl_source.texture_region_size = Vector2i(cell_size, cell_size)
+	hl_source.create_tile(GridBoard.HL_THREAT)  # 危险区（全体敌人威胁并集）
 	hl_source.create_tile(Vector2i(0, 1))  # 移动高亮
 	hl_source.create_tile(Vector2i(1, 1))  # 攻击高亮
 	hl_source.create_tile(Vector2i(2, 1))  # 治疗高亮 / aoe 落点
@@ -405,75 +500,24 @@ func _build_tileset() -> void:
 	hl_source.create_tile(Vector2i(2, 3))  # 射程外敌人占格（暗红棕弱高亮，纯展示）
 	ts.add_source(hl_source, SRC_HIGHLIGHT)
 
-	terrain_layer = TileMapLayer.new()
-	terrain_layer.tile_set = ts
-	add_child(terrain_layer)
-
 	highlight_layer = TileMapLayer.new()
 	highlight_layer.tile_set = ts
 	add_child(highlight_layer)
 
-	# 格子光标层（批次①）：压地形/高亮层之上；CellCursor 内部按 hover/anchor 状态绘制
+	# 信息角标层（2026-11-01 地块逻辑化）：高度 ≥ Ⅱ 的格画左上角级别角标，
+	# 配置表 badge 字段的地貌画右上角符号角标；开关见 set_badges_visible
+	_badge_node = CellBadge.new()
+	_badge_node.cell_size = cell_size
+	_badge_node.board = self
+	_badge_node.z_index = 2
+	_badge_node.visible = badges_visible
+	add_child(_badge_node)
+
+	# 格子光标层（批次①）：压高亮/角标层之上；CellCursor 内部按 hover/anchor 状态绘制
 	_cursor_node = CellCursor.new()
 	_cursor_node.cell_size = cell_size
 	_cursor_node.z_index = 3
 	add_child(_cursor_node)
-
-
-## 给 TileSet 加一个（地貌,高度）source：
-## 贴图链 <type>_<h>.png → <type>.png → 程序色块（高度色阶）；美术基准 32×32，
-## 运行时最近邻放大到 cell_size×cell_size（Stage 2.6 实测修复：引擎按 region 原始像素绘制、不做拉伸，
-## region 与 tile_size 不一致时地砖只画 32px 留出网格空隙——故 region 统一 cell_size，贴图载入时放大）
-func _add_terrain_source(ts: TileSet, src_id: int, name: String, t: int, h: int, cache: Dictionary) -> void:
-	var tex: Texture2D = _load_tile_tex(TILES_DIR + name + "_" + str(h) + ".png", cache)
-	if tex == null:
-		tex = _load_tile_tex(TILES_DIR + name + ".png", cache)
-	if tex == null:
-		var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
-		img.fill(_terrain_color(t, h))
-		tex = ImageTexture.create_from_image(img)
-	tex = _scale_to_cell(tex)  # 32 → cell_size 最近邻放大（region 与 tile_size 对齐，消除格间空隙）
-	var source := TileSetAtlasSource.new()
-	source.texture = tex
-	source.texture_region_size = Vector2i(cell_size, cell_size)
-	source.create_tile(Vector2i(0, 0))
-	ts.add_source(source, src_id)
-
-
-## 把 32×32 贴图最近邻放大到 cell_size×cell_size（缓存按路径+尺寸键）
-func _scale_to_cell(tex: Texture2D) -> Texture2D:
-	var key := "%s@%d" % [tex.resource_path, cell_size]
-	if _scaled_tex_cache.has(key):
-		return _scaled_tex_cache[key]
-	var img := tex.get_image()
-	img.resize(cell_size, cell_size, Image.INTERPOLATE_NEAREST)
-	var out := ImageTexture.create_from_image(img)
-	_scaled_tex_cache[key] = out
-	return out
-
-
-## 地形贴图加载（带缓存）：FileAccess 探真实文件 + ResourceLoader 查可加载性（含 .import 重映射），
-## 不存在返回 null（ResourceLoader.exists 对已加载路径走缓存，单独用会误判，见手册台账 #14）
-func _load_tile_tex(path: String, cache: Dictionary) -> Texture2D:
-	if cache.has(path):
-		return cache[path]
-	var tex: Texture2D = null
-	if FileAccess.file_exists(path) and ResourceLoader.exists(path):
-		tex = load(path) as Texture2D
-	cache[path] = tex
-	return tex
-
-
-## 高度色阶取色（h ∈ 1~4，程序色块回退用）
-func _terrain_color(t: int, h: int) -> Color:
-	var idx := clampi(h, 1, HEIGHT_COUNT) - 1
-	match t:
-		Terrain.OBSTACLE:
-			return COLOR_OBSTACLE_H[idx]
-		Terrain.FOREST:
-			return COLOR_FOREST_H[idx]
-		_:
-			return COLOR_PLAIN_H[idx]
 
 
 ## 在图集指定坐标格绘制「描边 + 淡填充」高亮块（at 为图集格子坐标，与 create_tile 一一对应）
@@ -505,13 +549,104 @@ func _draw_path_tile(img: Image, at: Vector2i) -> void:
 				img.set_pixel(ox + c + x, oy + c + y, Color(1.0, 1.0, 1.0, 0.9))
 
 
-## 把全部地形渲染到地形层（平地缺省铺浅绿；source = 地貌×高度组合 id，atlas 恒 (0,0)）
-func _render_terrain() -> void:
-	for y in grid_height:
-		for x in grid_width:
-			var cell := Vector2i(x, y)
-			var src := terrain_source_id(int(get_terrain_at(cell)), get_height_at(cell))
-			terrain_layer.set_cell(cell, src, Vector2i(0, 0))
+## 关卡美术底图（background 字段，可缺省；兼容字符串整图 / {"path","region":[x,y,w,h]} 取景框）：
+## 取景内容铺满棋盘矩形（region 缺省 = 整图），z 压高亮层之下；
+## 地块表现 100% 由本图承担（地块格自身无任何贴图渲染，逻辑/表现分离，见文件头）
+## 比例与棋盘不一致时拉伸变形（取景由编辑器/策划负责配平，见手册 §5.3）
+func _setup_background(raw: Variant) -> void:
+	if _bg_sprite != null:
+		_bg_sprite.queue_free()
+		_bg_sprite = null
+	var path := ""
+	var region := Rect2i()
+	if typeof(raw) == TYPE_DICTIONARY:
+		path = str(raw.get("path", ""))
+		var r: Variant = raw.get("region", [])
+		if typeof(r) == TYPE_ARRAY and r.size() == 4:
+			region = Rect2i(int(r[0]), int(r[1]), int(r[2]), int(r[3]))
+	else:
+		path = str(raw)
+	if path.is_empty():
+		return
+	if not FileAccess.file_exists(path) or not ResourceLoader.exists(path):
+		push_warning("关卡底图缺失，已忽略: " + path)
+		return
+	var tex: Texture2D = load(path)
+	if tex == null:
+		push_warning("关卡底图加载失败: " + path)
+		return
+	region = region.intersection(Rect2i(0, 0, tex.get_width(), tex.get_height()))
+	if region.size.x <= 0 or region.size.y <= 0:
+		region = Rect2i(0, 0, tex.get_width(), tex.get_height())
+	_bg_sprite = Sprite2D.new()
+	_bg_sprite.texture = tex
+	_bg_sprite.centered = false
+	_bg_sprite.region_enabled = true
+	_bg_sprite.region_rect = region
+	_bg_sprite.position = Vector2.ZERO
+	_bg_sprite.scale = Vector2(grid_width * cell_size, grid_height * cell_size) / Vector2(region.size)
+	_bg_sprite.z_index = -1
+	add_child(_bg_sprite)
+
+
+# ---------------- 信息角标内部类（2026-11-01 地块逻辑化：格子唯一外显） ----------------
+
+## 地块信息角标层：高度 ≥ Ⅱ 的格左上角画"级别角标"（色三角 + 数字），
+## 配置表带 badge 字段的地貌（forest/obstacle/cliff…）右上角画"符号角标"（程序图形，样式见 BADGE_DEFS）。
+## 纯 _draw 绘制（Node2D），不进 TileSet；数据全查 board（逻辑层），样式全查配置表（角标可开关）
+class CellBadge:
+	extends Node2D
+
+	var cell_size := 64
+	var board: GridBoard = null
+
+	func _draw() -> void:
+		if board == null:
+			return
+		for y: int in board.grid_height:
+			for x: int in board.grid_width:
+				var cell := Vector2i(x, y)
+				var h := board.get_height_at(cell)
+				if h >= 2:
+					_draw_height_badge(cell, h)
+				var badge_key: Variant = board.get_terrain_prop(cell, "badge", null)
+				if badge_key != null and str(badge_key) != "":
+					_draw_symbol_badge(cell, str(badge_key))
+
+	## 高度角标（左上角）：直角三角底 + 数字（Ⅱ~Ⅳ 配色见 BADGE_HEIGHT_COLORS，语义沿用高度色阶）
+	func _draw_height_badge(cell: Vector2i, h: int) -> void:
+		var o := Vector2(cell * cell_size)
+		var leg := cell_size * 0.30
+		var col: Color = BADGE_HEIGHT_COLORS[clampi(h - 2, 0, BADGE_HEIGHT_COLORS.size() - 1)]
+		draw_colored_polygon(PackedVector2Array([
+			o, o + Vector2(leg, 0), o + Vector2(0, leg),
+		]), Color(col, 0.85))
+		var font := ThemeDB.fallback_font
+		var fs := maxi(10, int(cell_size * 0.22))
+		draw_string(font, o + Vector2(1, leg - 2), str(h), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.12, 0.12, 0.12, 0.9))
+
+	## 符号角标（右上角）：badge key -> BADGE_DEFS 形状（tree 三角 / rock 方块 / cliff 菱形 / 回退圆点）
+	func _draw_symbol_badge(cell: Vector2i, key: String) -> void:
+		var def: Dictionary = BADGE_DEFS.get(key, BADGE_FALLBACK)
+		var col: Color = def.get("color", Color.WHITE)
+		var o := Vector2(cell * cell_size)
+		var s := cell_size * 0.13   # 符号半尺寸
+		var cx := o.x + cell_size - s - 3.0
+		var cy := o.y + s + 3.0
+		var c := Vector2(cx, cy)
+		match str(def.get("shape", "dot")):
+			"tree":
+				draw_colored_polygon(PackedVector2Array([
+					c + Vector2(0, -s), c + Vector2(s, s), c + Vector2(-s, s),
+				]), Color(col, 0.9))
+			"rock":
+				draw_rect(Rect2(c - Vector2(s, s), Vector2(s * 2, s * 2)), Color(col, 0.9))
+			"cliff":
+				draw_colored_polygon(PackedVector2Array([
+					c + Vector2(0, -s), c + Vector2(s, 0), c + Vector2(0, s), c + Vector2(-s, 0),
+				]), Color(col, 0.9))
+			_:
+				draw_circle(c, s, Color(col, 0.9))
 
 
 # ---------------- 格子光标内部类（批次①） ----------------

@@ -41,6 +41,7 @@ func _run() -> void:
 	_test_objectives()
 	_test_size_tiers()
 	await _test_board_background()
+	await _test_cell_flags()
 	await _test_canvas_input_path()  # 协程必须 await：否则 _run 不等它，quit() 先跑，用例停在首个 await 之后
 	# 清理临时文件
 	if FileAccess.file_exists(TMP):
@@ -97,18 +98,36 @@ func _test_level01_roundtrip() -> void:
 	_check(r != null and r.doc == d.doc, "level_01 roundtrip 语义相等")
 
 
-## 背景底图（美术资源）：level_01 已挂底图；set/clear roundtrip，无图关卡 JSON 不出现该键
+## 背景底图（美术资源）：level_01 已挂底图+取景框；字典/字符串两格式读写、set/clear roundtrip
 func _test_background() -> void:
 	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
 	_check(d != null and d.get_background() == "res://assets/maps/level01_world.png",
 		"level_01 底图字段读出")
+	_check(d != null and d.get_background_region() == Rect2i(909, 0, 3686, 3072),
+		"level_01 取景框读出（字典格式）")
 	var s: RefCounted = LevelData.create("无底图", 4, 4)
 	_check(s.get_background() == "" and not s.doc.has("background"), "无底图 = 无键")
+	_check(s.get_background_region() == Rect2i(), "无底图 = 取景框为空 Rect2i")
 	s.set_background("res://assets/maps/level01_world.png")
-	_check(s.doc.get("background") == "res://assets/maps/level01_world.png", "set_background 写入")
+	_check(s.doc.get("background") == "res://assets/maps/level01_world.png", "整图模式写字符串（旧格式兼容）")
 	s.save_to_file(TMP)
 	var r: RefCounted = LevelData.load_from_file(TMP)
-	_check(r != null and r.get_background() == "res://assets/maps/level01_world.png", "底图 roundtrip")
+	_check(r != null and r.get_background() == "res://assets/maps/level01_world.png"
+		and r.get_background_region() == Rect2i(), "整图 roundtrip，取景框按整图处理")
+	# 取景框模式：写字典 {path, region}，roundtrip 保真
+	s.set_background("res://assets/maps/level01_world.png", Rect2i(100, 50, 800, 600))
+	_check(s.get_background_region() == Rect2i(100, 50, 800, 600), "取景框写入/读出")
+	s.save_to_file(TMP)
+	r = LevelData.load_from_file(TMP)
+	_check(r != null and r.get_background_region() == Rect2i(100, 50, 800, 600), "取景框 roundtrip")
+	_check(r != null and typeof(r.doc["background"]) == TYPE_DICTIONARY, "取景模式存字典格式")
+	# 旧字符串 JSON 直读兼容（历史关卡）：无 region 键，取景框返回空（= 整图）
+	var f := FileAccess.open(TMP, FileAccess.WRITE)
+	f.store_string('{"name": "旧档", "background": "res://assets/maps/level01_world.png"}')
+	f.close()
+	r = LevelData.load_from_file(TMP)
+	_check(r != null and r.get_background() == "res://assets/maps/level01_world.png"
+		and r.get_background_region() == Rect2i(), "旧字符串格式直读 = 整图")
 	r.set_background("")
 	_check(not r.doc.has("background"), "清除 = 键移除")
 
@@ -308,21 +327,85 @@ func _test_class_catalog_sync() -> void:
 	_check(LevelData.class_stats_text({}) == "Lv1：", "空定义预览为空表")
 
 
-## 运行时底图渲染（GridBoard）：level_01 有底图 → 底图节点挂载、平地格让位美术、非平地格照常铺贴图
+## 运行时棋盘（GridBoard，2026-11-01 地块纯逻辑化重构）：
+## level_01 有底图 → 底图节点挂载且取景框生效；地块无贴图渲染（逻辑/表现分离）；
+## 查询语义不变：平地可停留、障碍不可通过；flags 接口（配置表 + 格级覆盖）行为正确
 func _test_board_background() -> void:
 	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
 	if d == null:
-		_check(false, "运行时底图：level_01 读入")
+		_check(false, "运行时棋盘：level_01 读入")
 		return
 	var board := GridBoard.new()
 	root.add_child(board)
 	board.setup(d.doc)
-	_check(board._bg_sprite != null, "运行时底图：底图节点挂载（texture 可加载）")
-	_check(board.terrain_layer.get_cell_source_id(Vector2i(0, 0)) == -1, "运行时底图：平地格跳过程序贴图")
-	_check(board.terrain_layer.get_cell_source_id(Vector2i(3, 2)) >= 0, "运行时底图：障碍格照常铺贴图")
-	_check(board.get_terrain_at(Vector2i(0, 0)) == GridBoard.Terrain.PLAIN
-		and board.is_walkable(Vector2i(0, 0)), "运行时底图：跳过渲染不改查询语义（仍平地可走）")
+	_check(board._bg_sprite != null, "运行时棋盘：底图节点挂载（texture 可加载）")
+	_check(board._bg_sprite.region_enabled
+		and Rect2i(board._bg_sprite.region_rect) == Rect2i(909, 0, 3686, 3072),
+		"运行时棋盘：取景框 region 生效（非整图拉伸）")
+	_check(board.get_flags(Vector2i(0, 0))["pass"] == true
+		and board.can_stay(Vector2i(0, 0), 1), "运行时棋盘：平地格 flags.pass=true 可停留")
+	var obstacle_cell := Vector2i(3, 2)
+	if not str(d.doc["terrains"].get("3,2", "")).begins_with("obstacle"):
+		obstacle_cell = Vector2i(0, 0)  # 防御：找不到障碍格时用左上角（测试图边界必为障碍）
+	_check(board.can_pass(obstacle_cell, 1) == false
+		and board.get_flags(obstacle_cell)["pass"] == false, "运行时棋盘：障碍格 flags.pass=false 不可通过")
 	board.queue_free()
+	await process_frame
+
+
+## 地块 flags 逻辑层（data/terrains.json 配置表驱动 + 关卡 JSON 对象覆盖形式）：
+## 字符串形式/对象形式解析、can_pass 高度≤体型内置规则、cross 翻越预留、serialize roundtrip
+func _test_cell_flags() -> void:
+	var board := GridBoard.new()
+	root.add_child(board)
+	var data := {
+		"grid_width": 8, "grid_height": 6, "cell_size": 64,
+		"terrains": {
+			"1,1": "forest#2",
+			"2,1": "cliff",
+			"3,1": {"terrain": "forest", "height": 3, "pass": false, "cross": true},
+			"4,1": {"terrain": "obstacle", "pass": true},
+		},
+	}
+	board.setup(data)
+	# 字符串形式 + 高度内置规则：forest#2 → 1×1 不可通过（高度>体型），2×2 可通过
+	_check(board.get_terrain_at(Vector2i(1, 1)) == "forest" and board.get_height_at(Vector2i(1, 1)) == 2,
+		"flags：forest#2 解析为森林 Ⅱ级")
+	_check(not board.can_pass(Vector2i(1, 1), 1) and board.can_pass(Vector2i(1, 1), 2),
+		"flags：高度 ≤ 体型内置规则（1×1 上不去 Ⅱ级森林，2×2 可以）")
+	# 配置表 cliff：pass=false/cross=true（翻越预留：无翻越能力单位仍不可过）
+	_check(not board.can_pass(Vector2i(2, 1), 3),
+		"flags：cliff 普通单位不可通过")
+	_check(board.can_pass(Vector2i(2, 1), 3, true), "flags：cliff 具备翻越能力单位可通过（预留接口生效）")
+	_check(not board.can_stay(Vector2i(2, 1), 3, true), "flags：cliff 不可停留")
+	# 对象覆盖形式：覆盖 pass/cross，height 与表无关（forest 表 height 语义不受影响）
+	var f: Dictionary = board.get_flags(Vector2i(3, 1))
+	_check(f["terrain"] == "forest" and f["height"] == 3
+		and f["pass"] == false and f["cross"] == true, "flags：对象形式格级覆盖解析")
+	_check(board.can_pass(Vector2i(3, 1), 3, true) and not board.can_pass(Vector2i(3, 1), 3),
+		"flags：格级覆盖改变通过性")
+	# 覆盖 pass=true 的 obstacle：可通过但 stay 仍 false（表中 stay=false 未被覆盖）
+	_check(board.can_pass(Vector2i(4, 1), 1) and not board.can_stay(Vector2i(4, 1), 1),
+		"flags：覆盖 pass 后仍需表内 stay（不可停留）")
+	# 表驱动属性：forest 防御加成、未知地貌回退 plain
+	_check(int(board.get_terrain_prop(Vector2i(1, 1), "defense_bonus", 0)) == 4
+		and int(board.get_terrain_prop(Vector2i(0, 0), "defense_bonus", 0)) == 0,
+		"flags：defense_bonus 表驱动（森林 4 / 平地 0）")
+	board.terrains[Vector2i(5, 1)] = "volcano"
+	_check(bool(board.get_flags(Vector2i(5, 1))["pass"]), "flags：未知地貌回退 plain 默认可通过")
+	# 序列化 roundtrip：字符串形式原样、对象覆盖形式无损
+	var serial: Dictionary = board.serialize_terrains()
+	_check(str(serial["1,1"]) == "forest#2", "flags：序列化字符串形式 roundtrip")
+	_check(typeof(serial["3,1"]) == TYPE_DICTIONARY
+		and serial["3,1"].get("cross") == true and serial["3,1"].get("height") == 3,
+		"flags：序列化对象覆盖形式无损")
+	var board2 := GridBoard.new()
+	root.add_child(board2)
+	board2.load_data_only(8, 6, serial)
+	_check(bool(board2.get_flags(Vector2i(3, 1))["cross"]) and board2.get_height_at(Vector2i(3, 1)) == 3,
+		"flags：load_data_only 回灌后覆盖与高度保留")
+	board.queue_free()
+	board2.queue_free()
 	await process_frame
 
 
@@ -367,5 +450,29 @@ func _test_canvas_input_path() -> void:
 	_check(p.canvas.selected_unit == 0, "select 模式点击选中已放单位")
 	ev.pressed = false
 	p.canvas._gui_input(ev)
+	# bg 模式：滚轮缩放取景框、拖动平移取景框（画布完整 UI 路径 → 信号 → 数据）
+	p.editor_mode = "bg"
+	p.canvas.editor_mode = "bg"
+	p.data.set_background("res://assets/maps/level01_world.png", Rect2i(100, 100, 1000, 800))
+	var region0: Rect2i = p.data.get_background_region()
+	var evw := InputEventMouseButton.new()
+	evw.button_index = MOUSE_BUTTON_WHEEL_UP
+	evw.pressed = true
+	evw.position = Vector2(60, 60)
+	p.canvas._gui_input(evw)
+	_check(p.data.get_background_region().size.x < region0.size.x, "bg 模式滚轮缩小取景框")
+	var region1: Rect2i = p.data.get_background_region()
+	var evd := InputEventMouseButton.new()
+	evd.button_index = MOUSE_BUTTON_LEFT
+	evd.pressed = true
+	evd.position = Vector2(60, 60)
+	p.canvas._gui_input(evd)
+	var evm := InputEventMouseMotion.new()
+	evm.position = Vector2(90, 60)  # 向右拖 30px：抓地图语义，取景框左移取右侧内容
+	p.canvas._gui_input(evm)
+	evd.pressed = false
+	p.canvas._gui_input(evd)
+	_check(p.data.get_background_region().position.x < region1.position.x,
+		"bg 模式拖动平移取景框（grab 语义）")
 	p.queue_free()
 	await process_frame

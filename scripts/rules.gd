@@ -94,13 +94,13 @@ static func unit_at(cell: Vector2i, units: Array[Unit]) -> Unit:
 	return null
 
 
-## 出生校验：anchor 起 size×size 整 footprint 界内 + 全格可通过 + 无占用
+## 出生校验：anchor 起 size×size 整 footprint 界内 + 全格可停留 + 无占用
 static func birth_valid(anchor: Vector2i, usz: int, board: GridBoard, units: Array[Unit]) -> bool:
 	if not board.is_in_bounds(anchor):
 		return false
 	for dy in range(usz):
 		for dx in range(usz):
 			var c := Vector2i(anchor.x + dx, anchor.y + dy)
-			if not board.is_in_bounds(c) or not board.is_passable(c, usz) or unit_at(c, units) != null:
+			if not board.is_in_bounds(c) or not board.can_stay(c, usz) or unit_at(c, units) != null:
 				return false
 	return true

@@ -193,6 +193,16 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 	vs.text = "VS" if skill.is_empty() else _skill_title(skill)
 	_show_crit(attacker, target)
 	_update_card(def_card, target, dmg, "damage")
+	# P2 护卫预告：普攻将被同队护卫拦截时，中栏补充行蓝白提示实际承伤者——
+	# 判定与结算同走 abilities.guard_for（数值不变，伤害仍按原目标算好显示在右卡）；
+	# 技能不吃护卫不显示。悬停入口处 show_cards() 先隐藏补充行，此处按需点亮，无冲突。
+	info.visible = false
+	if skill.is_empty() and main.abilities != null:
+		var guard: Unit = main.abilities.guard_for(target)
+		if guard != target:
+			info.text = main.text_db.plain("forecast.dmg.guarded", {"name": guard.unit_name})
+			info.add_theme_color_override("font_color", Color(0.55, 0.75, 1.0))
+			info.visible = true
 	# 反击：右 -> 左，左卡标注受到的反击；无反击时伤害为 0，标签显示灰色"无反击"
 	var cdmg := resolver.calc_counter(target, attacker)
 	if cdmg >= 0:

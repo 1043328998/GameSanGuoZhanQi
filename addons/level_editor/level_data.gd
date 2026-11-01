@@ -9,7 +9,9 @@ extends RefCounted
 ##   name / grid_width / grid_height / cell_size(恒 64) /
 ##   terrains { "x,y": "type#h" }（只记非平地；type=plain|forest|obstacle；h=1~4 可缺省）/
 ##   units [ ... ]（3A-2 起经本类操作）/ ai_profile（阶段 6，可缺省）
-##   background（可缺省）：res:// 图片路径，关卡美术底图；画布与运行时等比 contain 铺于格子层之下
+##   background（可缺省）：关卡美术底图。两种写法——
+##     字符串 "res://..x.png"（旧，整图）；字典 {"path": "...", "region": [x,y,w,h]}：
+##     region 为源图像素取景框，取景内容铺满棋盘（可只取原图局部作战场），缺省 = 整图
 
 signal changed  # 任何 command 修改后发出，视图层据此重绘
 
@@ -121,17 +123,42 @@ func get_grid_height() -> int:
 
 
 # ---------------- 背景底图（美术资源） ----------------
-## 底图路径（res:// 图片；空串 = 无底图）。不写入 create 缺省——关卡没有底图时 JSON 不出现该键
+## 底图路径（res:// 图片；空串 = 无底图）。兼容两种存储：字符串（旧，整图）/
+## 字典 {"path", "region"}（取景框模式）。不写入 create 缺省——无底图时 JSON 不出现该键
 func get_background() -> String:
-	return str(doc.get("background", ""))
+	var bg: Variant = doc.get("background", "")
+	if typeof(bg) == TYPE_DICTIONARY:
+		return str(bg.get("path", ""))
+	return str(bg)
 
 
-## 设置/清除底图（空串 = 清除，键从 JSON 移除）
-func set_background(path: String) -> void:
+## 取景框（源图像素，Rect2i）；无背景或旧字符串写法返回空 Rect2i（调用方按整图处理）。
+## 不钳图片边界——数据层不加载纹理，画布/运行时持图后再钳（防御手写 JSON 越界）
+func get_background_region() -> Rect2i:
+	var bg: Variant = doc.get("background", "")
+	if typeof(bg) == TYPE_DICTIONARY:
+		var r: Variant = bg.get("region", [])
+		if typeof(r) == TYPE_ARRAY and r.size() == 4:
+			var rect := Rect2i(int(r[0]), int(r[1]), int(r[2]), int(r[3]))
+			if rect.size.x > 0 and rect.size.y > 0:
+				return rect
+	return Rect2i()
+
+
+## 设置/清除底图（空串 = 清除，键从 JSON 移除）。
+## region 非空时存字典取景模式（铺满棋盘）；空 Rect2i 时存字符串（整图，旧格式）
+func set_background(path: String, region: Rect2i = Rect2i()) -> void:
 	if path.is_empty():
 		if not doc.has("background"):
 			return
 		doc.erase("background")
+	elif region.size.x > 0 and region.size.y > 0:
+		var dict_form := {"path": path, "region": [
+			region.position.x, region.position.y, region.size.x, region.size.y]}
+		# 注意：String == Dictionary 在 Godot 4 是运行时非法操作数，先判类型再比
+		if typeof(doc.get("background")) == TYPE_DICTIONARY and doc["background"] == dict_form:
+			return
+		doc["background"] = dict_form
 	else:
 		if str(doc.get("background", "")) == path:
 			return
@@ -185,14 +212,17 @@ func erase_terrain(x: int, y: int) -> bool:
 	return set_terrain(x, y, "plain", 1)
 
 
-## 查询地形（未记录 = plain#1）
+## 查询地形（未记录 = plain#1；对象覆盖形式取 terrain/height 两键展示，覆盖标志由运行时解析）
 func get_terrain(x: int, y: int) -> Dictionary:
-	var v: String = str(doc["terrains"].get("%d,%d" % [x, y], ""))
+	var raw: Variant = doc["terrains"].get("%d,%d" % [x, y], "")
+	if typeof(raw) == TYPE_DICTIONARY:
+		return {"type": str(raw.get("terrain", "plain")), "h": clampi(int(raw.get("height", 1)), 1, 4)}
+	var v := str(raw)
 	return parse_terrain_value(v) if not v.is_empty() else {"type": "plain", "h": 1}
 
 
 # ---------------- 出生校验（3A-2：与运行时同源） ----------------
-## "界内 + 可通过（非障碍 ∧ 高度≤体型）"调 GridBoard.is_passable 运行时真身；
+## "界内 + 可停留（配置表 pass/stay ∧ 高度≤体型）"调 GridBoard.can_stay 运行时真身；
 ## "不与已有单位重叠"为 footprint 矩形相交（唯一数学口径）。
 ## ignore_index：校验/迁移已放置单位自身时跳过它（编辑器拖动、属性微调用）
 func placement_valid(anchor: Vector2i, usz: int, ignore_index: int = -1) -> bool:
@@ -202,7 +232,7 @@ func placement_valid(anchor: Vector2i, usz: int, ignore_index: int = -1) -> bool
 	for dy: int in range(usz):
 		for dx: int in range(usz):
 			var c := Vector2i(anchor.x + dx, anchor.y + dy)
-			if not in_bounds(c.x, c.y) or not _board.is_passable(c, usz):
+			if not in_bounds(c.x, c.y) or not _board.can_stay(c, usz):
 				return false
 	var units: Array = doc["units"]
 	for i: int in units.size():

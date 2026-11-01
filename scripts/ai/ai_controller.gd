@@ -157,14 +157,7 @@ func enemy_act(enemy: Unit) -> void:
 	# 若本回合无论如何移动都够不着 best_target（如远处可击杀残血），而射程内有其他玩家单位，
 	# 则改打够得着的最优者；否则会出现"贴身敌人不打、全程追远处残血"的呆滞感（泰坦类慢速大单位尤其明显）。
 	# 若 best_target 本回合可达（含移动后），不干预——保留追杀优先级
-	var eff_range := enemy.range
-	for sid: Variant in enemy.skills:
-		if not skill_defs.has(sid):
-			continue
-		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) == "active" and str(sdef.get("target", "")) == "unit_enemy" \
-				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(sdef.get("mp_cost", 0)):
-			eff_range = maxi(eff_range, int(sdef.get("range", 1)))
+	var eff_range: int = main.threat_map.eff_range_of(enemy)  # 公式本体在 battle/threat_map.gd（与危险区显示同源）
 	var dist_map := board.bfs_landing_map(enemy_cell, enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_reach := eff_range + 1  # best_target 本回合可达的最近边缘距离（> eff_range = 够不着）
 	for c: Vector2i in dist_map:
@@ -197,26 +190,58 @@ func enemy_act(enemy: Unit) -> void:
 		if can_hit:
 			score += can_hit_bonus
 			any_can_hit = true
-		if board.get_terrain_at(c) == GridBoard.Terrain.FOREST:
+		# 防御地貌偏好（表驱动：terrains.json defense_bonus，原"森林偏好"语义泛化）
+		if board.get_terrain_prop(c, "defense_bonus", 0) != 0:
 			score += forest_bonus
 		if score > best_cell_score:
 			best_cell_score = score
 			best_cell = c
-	# 没有任何可达格够得着目标 → 本回合放弃攻击，沿 BFS 向目标尽量靠近（旧逻辑）
+	# 没有任何可达格够得着目标 → 本回合放弃攻击，沿**真最短路**向目标尽量推进：
+	# 以目标 footprint 为多源做纯地形 BFS 步数场（无视占位，引导场），在可达集中取场距最小者
+	# （同场距取步数少者）——曼哈顿贪心只看单回合直线逼近，在必须绕行的障碍迷宫里会判
+	# "所有可达格都更远"而原地不动永卡死（Map1001 实测）；场距是全局最短步数，绕路也能持续逼近。
+	# 场不可达（目标被封闭地形围住等极端）时回退旧曼哈顿逻辑。
 	if not any_can_hit:
 		best_cell = enemy_cell
-		var best_dist := Rules.unit_distance(enemy, best_target)
+		var field := board.bfs_distance_field(best_target.footprint_cells(), enemy.size)
+		var best_field := 1 << 30
 		for c: Vector2i in dist_map:
-			var d := Rules.anchor_unit_distance(c, enemy.size, best_target)
-			if d < best_dist:
-				best_dist = d
+			var fd: int = int(field.get(c, 1 << 30))
+			if fd < best_field or (fd == best_field and dist_map[c] < dist_map.get(best_cell, 1 << 30)):
+				best_field = fd
 				best_cell = c
+		if best_field >= 1 << 30:
+			best_cell = enemy_cell
+			var best_dist := Rules.unit_distance(enemy, best_target)
+			for c: Vector2i in dist_map:
+				var d := Rules.anchor_unit_distance(c, enemy.size, best_target)
+				if d < best_dist:
+					best_dist = d
+					best_cell = c
 	# ---- ⑤ 移动（BFS 寻路 + Tween 平滑移动；玩家单位同样阻挡路径，敌人不能穿过我方） ----
 	await enemy_move_to(enemy, best_cell)
 	if main.game_manager.game_over or not is_instance_valid(best_target):
 		return
 	# ---- ⑥ 到点决策：普攻 / 单体伤害技，拆到 enemy_pick_attack ----
-	await enemy_pick_attack(enemy, best_target)
+	var picked: bool = await enemy_pick_attack(enemy, best_target)
+	if picked:
+		return
+	# ---- ⑥.5 到点机会攻击（2026-11-01 Map1001 实报②）：主目标本回合够不着、移动后贴身了
+	# 其他玩家单位时，改打当前射程内最优者——②.5 只看移动前站位，敌人沿绕路最短路贴近路过的
+	# 玩家单位会被全程无视（"路过不打、站桩才打"的呆滞感）；此分支按移动后站位补一刀
+	var alt: Unit = null
+	var alt_score := -1e9
+	for u: Unit in main.units:
+		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
+			continue
+		if Rules.unit_distance(enemy, u) > eff_range:
+			continue  # 只考虑移动后站位够得着的目标
+		var s: float = enemy_target_score(enemy, u)
+		if s > alt_score:
+			alt_score = s
+			alt = u
+	if alt != null:
+		await enemy_pick_attack(enemy, alt)
 
 
 ## 敌人移动执行：目标格 != 当前格时 BFS 寻路 + Tween 平滑移动 + 节奏停顿；返回是否发生了移动
@@ -287,7 +312,8 @@ func enemy_try_heal(enemy: Unit) -> bool:
 			continue
 		var score: float = -float(dist_map[c]) * step_cost \
 			- float(adjacent_player_count(c)) * adj_penalty
-		if board.get_terrain_at(c) == GridBoard.Terrain.FOREST:
+		# 防御地貌偏好（表驱动：terrains.json defense_bonus，原"森林偏好"语义泛化）
+		if board.get_terrain_prop(c, "defense_bonus", 0) != 0:
 			score += forest_bonus
 		if score > best_score:
 			best_score = score
@@ -339,9 +365,11 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 	var best_unit: Unit = null  # unit 模式的施法目标
 	if center_mode == "self":
 		# 自身中心：评估每个可达格作为移动后的自身格（含原地）；
-		# 命中面积 = footprint 各格十字并集（targeting.aoe_area_cells 统一出口，与玩家侧结算同口径）
+		# 命中面积按"假设锚点在 sc"预计算（aoe_self_area_at——aoe_area_cells 的 self 分支读当前站位，
+		# 直接调用会把所有候选格都评估成当前位置），与移动到 sc 后的实际结算同口径
 		for sc: Vector2i in dist_map:
-			var victims := targeting.aoe_victims(enemy, sdef, sc, TEAM_PLAYER)
+			var area := targeting.aoe_self_area_at(sc, enemy.size, sdef)
+			var victims := targeting.aoe_victims_of_area(area, TEAM_PLAYER)
 			if victims.is_empty():
 				continue
 			var st := enemy_aoe_score(enemy, victims, sdef)
@@ -376,7 +404,7 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		for y in board.grid_height:
 			for x in board.grid_width:
 				var c := Vector2i(x, y)
-				if not board.is_passable(c, enemy.size) or Rules.unit_at(c, main.units) != null:
+				if not board.can_pass(c, enemy.size) or Rules.unit_at(c, main.units) != null:
 					continue
 				var victims := targeting.aoe_victims(enemy, sdef, c, TEAM_PLAYER)
 				if victims.is_empty():
@@ -446,7 +474,7 @@ func enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, cen
 			continue
 		var s: float = -float(dist_map[sc]) * step_cost \
 			- float(adjacent_player_count(sc)) * adj_penalty
-		if board.get_terrain_at(sc) == GridBoard.Terrain.FOREST:
+		if board.get_terrain_prop(sc, "defense_bonus", 0) != 0:
 			s += forest_bonus
 		if s > stage_score:
 			stage_score = s

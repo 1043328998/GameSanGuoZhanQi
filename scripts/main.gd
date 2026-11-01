@@ -36,6 +36,8 @@ var buff_defs: Dictionary = {}     # buff 目录（data/buffs.json，阶段 B）
 var class_defs: Dictionary = {}
 # 兵种专属能力目录（data/abilities.json，兵种职业设定 v2）：class_id -> 能力定义
 var ability_defs: Dictionary = {}
+# 可解锁天赋目录（data/talents.json，等级成长 level_kit 引用）：talent_id -> 天赋定义
+var talent_defs: Dictionary = {}
 # AI 性格目录（data/ai_profiles.json，阶段 6）：性格 id -> 权重字典；按关卡 "ai_profile" 字段选
 var ai_profiles: Dictionary = {}
 var ai_profile_id := "standard"  # 当前关卡生效的 AI 性格 id（存档 battle 段记录，读档还原）
@@ -49,6 +51,21 @@ var executor: SkillExecutor        # 技能效果执行器（阶段 A 接线）�
 var _targeting_range_cells: Array[Vector2i] = []
 # 当前 TARGETING 的射程外敌人占格（HL_ENEMY_WEAK，纯展示，与可点集天然互斥）；悬停重绘时补回
 var _targeting_weak_cells: Array[Vector2i] = []
+
+# 敌情可视化（2026-11-01）：threat_map = 计算层（battle/threat_map.gd，口径与 AI 决策同源）；
+# threat_zone_on = 顶栏危险区手动开关（玩家回合常驻铺设，敌人回合由 turn_changed 自动接铺）；
+# _threat_cells = 当前危险区格缓存（悬停重绘 clear 后补回用，重算走 _update_threat_cells）
+var threat_map: ThreatMap
+var threat_zone_on := false
+var _threat_cells: Array[Vector2i] = []
+# 查看敌人子态（IDLE/SELECTED 点敌人）：与 selected 正交的查看层，不改状态机枚举——
+# 进入时视觉替换玩家选中高亮，右键 / 再点同一敌人 / 点空地 / 选中己方式退出并恢复；
+# 三层数据存实例变量，悬停重绘 clear 后按 _paint_enemy_view 补回
+var _enemy_view: Unit = null
+var _enemy_view_landing: Array[Vector2i] = []
+var _enemy_view_attack: Array[Vector2i] = []
+var _enemy_view_targets: Array[Vector2i] = []
+var _legend_enemy_view_shown := false   # 图例气泡一次性标记：首次进入查看敌人
 
 # 玩家回合交互状态机（火纹式指令流）
 # IDLE 空闲 → SELECTED 已选（显示移动范围）→ MOVING 移动补间中
@@ -71,6 +88,10 @@ var level_path := ""   # 当前关卡路径（阶段 5a：战役选关结果或 
 # 必须用 static：重载场景会重建 Main 实例，普通实例变量跨场景传递不了。
 # 也因为是 static，访问必须写 Main.pending_load（实例内直接写 pending_load 会创建实例遮蔽副本）
 static var pending_load := false
+
+# 读档槽位路径（static 同理）：存读档列表化（2026-11-01）后，读取按钮经 SlotsPanel 选定槽位，
+# 路径在此传入读档构建分支；为空 = 兼容旧入口（读 savegame.json，仅迁移场景用）
+static var pending_load_path := ""
 
 # GM 面板选关注入（调试）：非空则跳过战役自动选关直接用它；
 # reload_current_scene 后由新实例在 _ready 里消费并复位（与 pending_load 同套路）
@@ -98,6 +119,9 @@ var _hint_extra := ""      # 顶部提示追加段：已保存时间 / 本关已
 
 # GM 调试面板（选关重开 + 战场临时加角色）：本体在 ui/gm_panel.gd，F9 开关
 var gm_panel: GMPanel
+
+# 存档槽面板（存读档列表化 2026-11-01）：⚙ 菜单「保存/读取」打开，本体在 ui/slots_panel.gd
+var slots_panel: SlotsPanel
 
 # 敌方回合集火目标：Step 2.5 起归 ai/ai_controller.gd 自有（focus_target），main 不再持有
 
@@ -144,8 +168,15 @@ func _ready() -> void:
 	buff_defs = catalog.load_buffs()
 	class_defs = catalog.load_classes()
 	ability_defs = catalog.load_abilities()
+	talent_defs = catalog.load_talents()
 	ai_profiles = catalog.load_ai_profiles()
 	gm_panel.build()  # 职业/战役目录加载完后装配（职业下拉需要 class_defs）
+	# 存档槽面板（存读档列表化 2026-11-01）：⚙ 菜单「保存/读取」入口；text_db/saver 已就绪，
+	# 数据层全在 saver（list_slots/save_game/delete_slot），面板本体只管行渲染与确认弹窗
+	slots_panel = SlotsPanel.new()
+	slots_panel.main = self
+	add_child(slots_panel)
+	slots_panel.build()
 	# 选关（阶段 5a）：读档场景下关卡由存档 battle.level_path 决定（load_battle_from_save 后填），
 	# 正常开局走战役选关；LEVEL_PATH 非空时为调试覆盖，直接跳过选关
 	if Main.pending_load:
@@ -157,28 +188,32 @@ func _ready() -> void:
 		_hint_extra += text_db.plain("ui.main.hint.gm_level", {"path": level_path.get_file()})
 		hud.compose_hint(_hint_extra)
 	else:
-		var picked: Dictionary = catalog.pick_level_path(LEVEL_PATH, saver.read_progress().get("cleared_levels", []))
+		var picked: Dictionary = _pick_start_level()
 		level_path = picked["path"]
 		if picked["all_cleared"]:
 			_hint_extra += text_db.plain("ui.main.hint.all_cleared")
-			hud.compose_hint(_hint_extra)
+		if _hint_extra != "":
+			hud.compose_hint(_hint_extra)  # GM 默认关卡标记在 _pick_start_level 内追加，此处一并渲染
 	# 读档分派（Stage 2.4）：读取按钮先置 Main.pending_load 再 reload_current_scene，
 	# 新实例在这里检测到标志后改从存档构建；读档失败（无文件/版本不符/解析失败）回退正常开局
 	var data: Dictionary = {}
 	var from_save := false
 	if Main.pending_load:
-		data = saver.load_battle_from_save()
+		# 槽位路径（static）非空 = 从指定槽位读；为空 = 兼容旧入口（savegame.json，仅迁移场景用）
+		var load_path := Main.pending_load_path
+		data = saver.load_battle_from_save(load_path if load_path != "" else SaveSystem.SAVE_PATH)
+		Main.pending_load_path = ""  # 消费后复位，防后续重进场景误读
 		from_save = not data.is_empty()
 		if from_save:
 			level_path = str(data.get("level_path", level_path))
 		else:
 			_hint_extra = text_db.plain("ui.main.hint.load_failed")
 			hud.compose_hint(_hint_extra)
-			var repick: Dictionary = catalog.pick_level_path(LEVEL_PATH, saver.read_progress().get("cleared_levels", []))
+			var repick: Dictionary = _pick_start_level()
 			level_path = repick["path"]
 			if repick["all_cleared"]:
 				_hint_extra += text_db.plain("ui.main.hint.all_cleared")
-				hud.compose_hint(_hint_extra)
+			hud.compose_hint(_hint_extra)  # 同上：读档失败提示与 GM 默认关卡标记一起渲染
 	# GM 面板选关下拉与当前关卡同步（build 时 level_path 尚为空，此时才确定）
 	gm_panel.sync_level_selection()
 	if not from_save:
@@ -189,20 +224,25 @@ func _ready() -> void:
 		data = res["data"]
 	if data.is_empty():
 		return
+	var meta: Dictionary = {}  # 读档分支的关卡元数据：在 _build_world 前加载，供底图注入与 objectives 取用
 	if from_save:
 		# 直建分支标记：_build_world 见标记后逐字段还原单位，不重算职业公式与被动
 		data["_from_save"] = true
 		level_name = str(data.get("level_name", level_path))
+		# 存档 battle 段不含美术底图（背景不随战斗变化）：读档时从关卡 JSON 补进 data，
+		# 否则 _build_world → board.setup 拿不到 background，关卡底图丢失（2026-11-01 修复）
+		meta = catalog.load_level(level_path)
+		data["background"] = meta.get("data", {}).get("background", "")
 	else:
 		level_name = str(data.get("name", level_path))
 	_build_world(data)
 	game_manager = GameManager.new()
 	add_child(game_manager)
 	game_manager.game_over_signal.connect(_on_game_over)
-	# 关卡目标（批次④）：正常开局 objectives 随关卡 JSON；读档时关卡 JSON 未加载，单独取 objectives 段
+	game_manager.turn_changed.connect(_on_turn_changed)  # 危险区开关开着时回合切换重算重铺（读档直置不广播，开关默认关，无冲突）
+	# 关卡目标（批次④）：正常开局 objectives 随关卡 JSON；读档时 objectives 从上面已加载的关卡元数据取
 	#（game_manager 为唯一真相源；HUD 目标卡/开局横幅/回合上限判定全部从这里读）
 	if from_save:
-		var meta: Dictionary = catalog.load_level(level_path)
 		game_manager.setup_objectives(meta.get("data", {}).get("objectives", {}))
 	else:
 		game_manager.setup_objectives(data.get("objectives", {}))
@@ -223,6 +263,22 @@ func _ready() -> void:
 
 # ---------------- 场景构建 ----------------
 
+## 正常开局选关：战役自动选关之外叠加两层调试覆盖——
+## ① 代码内 LEVEL_PATH 常量（非空恒胜，随提交生效）② GM 面板设置的默认启动关卡
+##（存 user://gm_debug.json，重启游戏仍生效；路径失效则警告并忽略）。生效时在顶部提示追加标记
+func _pick_start_level() -> Dictionary:
+	var override := LEVEL_PATH
+	if override == "":
+		var gm_default := saver.read_gm_default_level()
+		if gm_default != "":
+			if FileAccess.file_exists(gm_default):
+				override = gm_default
+				_hint_extra += text_db.plain("ui.main.hint.gm_default", {"path": gm_default.get_file()})
+			else:
+				push_warning("GM 默认启动关卡不存在，已忽略: " + gm_default)
+	return catalog.pick_level_path(override, saver.read_progress().get("cleared_levels", []))
+
+
 func _build_world(data: Dictionary) -> void:
 	board = GridBoard.new()
 	board.setup(data)
@@ -232,6 +288,14 @@ func _build_world(data: Dictionary) -> void:
 	targeting.board = board
 	targeting.units = units
 	add_child(targeting)
+	# 威胁计算层（2026-11-01）：点看敌人范围 / 危险区共用的计算出口；skill_defs 在 _ready 已装载，
+	# targeting 先于本层创建（for_unit 复用 compute_attackable 的射程覆盖参数）
+	threat_map = ThreatMap.new()
+	threat_map.board = board
+	threat_map.units = units
+	threat_map.targeting = targeting
+	threat_map.skill_defs = skill_defs
+	add_child(threat_map)
 	# 战斗演出层（Step 2.3 从本文件迁出）：飘字/受击白闪，单向调用
 	vfx = BattleVFX.new()
 	vfx.board = board
@@ -243,6 +307,8 @@ func _build_world(data: Dictionary) -> void:
 	resolver.hp_changed.connect(hud.refresh_panel_if_showing)
 	resolver.dead_cleanup.connect(_remove_dead)
 	resolver.attack_finished.connect(_finish_action)
+	# P1 护卫演出：宣告开场镜头轻推到护卫（复用敌方回合跟随镜头——视野安全区内不动，不晃屏）
+	resolver.guard_perform_started.connect(focus_camera_on)
 	add_child(resolver)
 	# 兵种专属能力结算器（兵种职业设定 v2）：注入 resolver——公式层统一从这里取加成/护卫/反击加成
 	abilities = AbilityResolver.new()
@@ -251,6 +317,7 @@ func _build_world(data: Dictionary) -> void:
 	abilities.vfx = vfx
 	abilities.class_defs = class_defs   # 触发类能力挂载点（classes.json "effects" 字段）
 	abilities.defs = ability_defs
+	abilities.talent_defs = talent_defs
 	abilities.hp_changed.connect(hud.refresh_panel_if_showing)
 	abilities.dead_cleanup.connect(_remove_dead)
 	add_child(abilities)
@@ -389,6 +456,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_handle_hover()
 	elif event is InputEventKey and event.keycode == KEY_F9 and event.pressed and not event.echo:
 		gm_panel.toggle()
+	elif event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo:
+		# 地块信息角标开关：关闭后画面 = 纯净美术地图 + 交互高亮（截图/展示用）
+		if board != null:
+			board.set_badges_visible(not board.badges_visible)
+			hud.compose_hint(text_db.plain("ui.main.hint.badge_toggle",
+				{"state": text_db.plain("ui.main.state.on" if board.badges_visible else "ui.main.state.off")}))
 	elif event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
 		# Esc = 右键取消的键盘别名（P1：方案「?」帮助承诺的快捷键；与右键同一分派出口）
 		_on_right_click()
@@ -420,6 +493,10 @@ func _setup_camera() -> void:
 	camera.position = Vector2(12 * 64 / 2.0, 10 * 64 / 2.0)
 	add_child(camera)
 	camera.make_current()
+	# 初始视野约 12×7 格（格 64px）：按实际视口换算缩放，并收在 0.5~2.5 缩放限制内
+	var vp := get_viewport_rect().size
+	camera.zoom = Vector2(vp.x / (12.0 * 64.0), vp.y / (7.0 * 64.0)) \
+		.clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
 
 
 ## 打断避让平移补间（手动拖拽/缩放接管镜头时调用；对已结束的补间 kill 无副作用）
@@ -495,12 +572,24 @@ func _set_state(s: State) -> void:
 		hud.hide_command_menu()
 	state = s
 	hud.refresh_hint()  # 提示条上下文文案随状态切换（统一经此出口，调用方不换地方）
+	_refresh_threat_button()  # 危险区开关只在 IDLE/SELECTED 可切（避免与指令流重绘打架）
 	if s == State.SELECTED and not _legend_selected_shown:
 		_legend_selected_shown = true
 		hud.show_legend(text_db.plain("ui.hud.legend.move_attack"))
 	elif s == State.TARGETING and not _legend_targeting_shown:
 		_legend_targeting_shown = true
 		hud.show_legend(text_db.plain("ui.hud.legend.skill_target"))
+
+
+## 危险区开关按钮使能：玩家回合 + 非 busy + IDLE/SELECTED（COMMAND/TARGETING 有自己的分层重绘，
+## 期间切换会破坏两层语义；敌人回合禁用按钮——危险区不再随回合自动铺开，无双源竞争）
+func _refresh_threat_button() -> void:
+	if hud == null or hud.top_bar == null or hud.top_bar.threat_button == null:
+		return
+	var ok := game_manager != null and not game_manager.game_over \
+		and game_manager.current == GameManager.Turn.PLAYER and not busy \
+		and (state == State.IDLE or state == State.SELECTED)
+	hud.top_bar.threat_button.disabled = not ok
 
 
 ## 回到 IDLE：清技能目标状态、取消选中、清除范围高亮（菜单/预览由 _set_state 清理）
@@ -511,11 +600,13 @@ func _reset_interaction() -> void:
 	_targeting_range_cells = []
 	_targeting_weak_cells = []
 	_last_preview_cell = Vector2i(-1, -1)  # 取消交互时复位路径预览去重标记
+	_clear_enemy_view_state()
 	_set_state(State.IDLE)
 	_deselect()
 	hud.hide_info_panel()  # 底部抽屉随取消选中收起（天地劫式：无选中不占屏幕）
 	if tile_tip != null:
 		tile_tip.unpin()  # 地块信息签随取消收起
+	_paint_threat_zone()  # 危险区是常驻模式层：其余高亮全清后垫底重铺（开关关着则零操作）
 
 
 ## 右键取消：按当前状态分派
@@ -526,10 +617,17 @@ func _on_right_click() -> void:
 		gm_panel.cancel_placing()  # 右键同时退出 GM 放置模式
 	match state:
 		State.IDLE:
-			pass
+			if _enemy_view != null:
+				# 查看敌人中右键 = 退出查看（IDLE 无选中可恢复，抽屉一并收起）
+				_exit_enemy_view()
+				hud.hide_info_panel()
 		State.SELECTED:
-			# 取消选中回 IDLE
-			_reset_interaction()
+			if _enemy_view != null:
+				# 查看敌人中右键 = 仅退出查看，保留当前选中与其高亮
+				_exit_enemy_view()
+			else:
+				# 取消选中回 IDLE
+				_reset_interaction()
 		State.MOVING:
 			pass  # 移动补间进行中，不响应
 		State.COMMAND:
@@ -576,19 +674,36 @@ func _handle_left_click(at_pos: Vector2) -> void:
 				_select_unit(target)
 				_set_state(State.SELECTED)
 			elif target != null:
-				# 已行动单位或敌人：仅查看信息（白框转移到该单位，底部抽屉升起）
-				if tile_tip != null:
-					tile_tip.unpin()
-				hud.view_unit_info(target)
-				_ensure_unit_visible(target)  # 被抽屉遮住的单位点击后镜头抬出，否则看不见自己选了谁
+				if target.team == TEAM_ENEMY:
+					# 点敌人：进入/切换"查看敌人范围"（蓝=移动 橙=攻击射程 红=可攻击目标，白框+抽屉照旧）；
+					# 再点同一敌人 = 退出查看
+					if tile_tip != null:
+						tile_tip.unpin()
+					if _enemy_view == target:
+						_exit_enemy_view()
+						hud.hide_info_panel()
+					else:
+						_enter_enemy_view(target)
+				else:
+					# 已行动单位：仅查看信息（白框转移到该单位，底部抽屉升起）
+					if _enemy_view != null:
+						_exit_enemy_view()
+					if tile_tip != null:
+						tile_tip.unpin()
+					hud.view_unit_info(target)
+					_ensure_unit_visible(target)  # 被抽屉遮住的单位点击后镜头抬出，否则看不见自己选了谁
 			else:
 				# 点空地：右侧地块信息签展开/切换/再点收起（与"点任意单位升起抽屉"对称：点格给格子的反应）
+				if _enemy_view != null:
+					_exit_enemy_view()  # 查看敌人中点空地 = 退出查看
 				if tile_tip != null:
 					tile_tip.pin_cell(cell)
 				hud.hide_info_panel()
 		State.SELECTED:
 			if target == selected:
 				# 点自己所在格 = 原地待命，直接弹指令菜单（不播放移动）
+				if _enemy_view != null:
+					_exit_enemy_view()
 				if tile_tip != null:
 					tile_tip.unpin()
 				_start_move(selected, cell)
@@ -596,11 +711,22 @@ func _handle_left_click(at_pos: Vector2) -> void:
 				# 改选另一个未行动的己方单位
 				_select_unit(target)
 			elif target != null:
-				# 已行动单位或敌人：仅查看信息（白框转移到该单位），保持当前选中
-				if tile_tip != null:
-					tile_tip.unpin()
-				hud.view_unit_info(target)
-				_ensure_unit_visible(target)  # 同样做抽屉遮挡避让（移动范围高亮保持，镜头只抬自己）
+				if target.team == TEAM_ENEMY:
+					# 点敌人：进入/切换查看敌人范围（保持当前选中，右键/退出后恢复其高亮）
+					if tile_tip != null:
+						tile_tip.unpin()
+					if _enemy_view == target:
+						_exit_enemy_view()
+					else:
+						_enter_enemy_view(target)
+				else:
+					# 已行动友军：仅查看信息（白框转移到该单位），保持当前选中
+					if _enemy_view != null:
+						_exit_enemy_view()
+					if tile_tip != null:
+						tile_tip.unpin()
+					hud.view_unit_info(target)
+					_ensure_unit_visible(target)  # 同样做抽屉遮挡避让（移动范围高亮保持，镜头只抬自己）
 			elif reachable.has(cell):
 				# 点蓝格：播放移动，到位后弹指令菜单
 				if tile_tip != null:
@@ -663,6 +789,7 @@ func _select_unit(u: Unit) -> void:
 	reachable = reach
 	attackable = targeting.compute_attackable(u, reach)
 	_last_preview_cell = Vector2i(-1, -1)  # 换选中单位后强制重绘路径预览
+	_paint_threat_zone()  # 危险区垫底（蓝/红盖顶，语义分层不变）
 	# 蓝区铺"可达锚点的 footprint 并集"（大单位显示与实体一致；1×1 时并集==锚点集，行为等价）
 	board.highlight_cells(targeting.move_display_cells(reach, u), GridBoard.HL_MOVE)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
@@ -676,6 +803,7 @@ func _deselect() -> void:
 	reachable = {}
 	attackable = {}
 	aoe_landing = {}
+	_clear_enemy_view_state()  # 选中态切换/取消同时退出查看敌人（白框与层数据一并归位）
 	if board != null:
 		board.clear_highlights()
 		board.set_anchor_cell(GridBoard.CURSOR_OFF)  # 批次①：选中黄锚标随取消收起
@@ -686,6 +814,7 @@ func _start_move(u: Unit, dest: Vector2i) -> void:
 	busy = true
 	move_from_cell = board.world_to_grid(u.position)
 	move_from_moved_cells = u.moved_cells  # 撤销时回滚冲锋/不动增幅的步数累计
+	_clear_enemy_view_state()  # 进入移动即退出查看敌人（COMMAND 层不再补回查看层高亮）
 	_set_state(State.MOVING)
 	# 寻路占位 = 敌方 footprint（友军格可穿越，只禁落点）
 	var path := board.find_path(board.world_to_grid(u.position), dest, u.size, Rules.path_blocked(u, units))
@@ -714,6 +843,7 @@ func _enter_command() -> void:
 		_reset_interaction()
 		return
 	board.clear_highlights()
+	_paint_threat_zone()  # 危险区垫底贯穿指令流（攻击/技能的目标层盖顶）
 	# 从新位置（仅当前格）计算可攻击敌人
 	attackable = targeting.compute_attackable(selected, {})
 	hud.skill_button.disabled = selected.skills.is_empty()
@@ -779,6 +909,7 @@ func _on_attack_command_pressed() -> void:
 	targeting_range = selected.range
 	active_skill = {}
 	board.clear_highlights()
+	_paint_threat_zone()  # 危险区垫底（两段式橙/红/暗红棕盖顶）
 	# 范围区域：以**施法者 footprint 最近边缘格**为基准铺射程地砖（橙红）——
 	# 两段式语义：橙 = 从这只单位的任意占用格出发够得着的格，红 = 其中合法目标（用大单位也是边缘距离）
 	_targeting_range_cells = targeting.range_cells_for_targets(selected.range, [selected])
@@ -833,6 +964,7 @@ func _start_skill_targeting(def: Dictionary) -> void:
 	var rng: int = int(def.get("range", 1))
 	targeting_range = rng
 	board.clear_highlights()
+	_paint_threat_zone()  # 危险区垫底（技能目标层盖顶）
 	match target_kind:
 		"unit_enemy":
 			targeting_mode = "skill_dmg"
@@ -930,11 +1062,15 @@ func _remove_dead(list: Array) -> void:
 		if is_instance_valid(u) and u.hp <= 0:
 			hud.refresh_panel_if_showing(u)
 			units.erase(u)
+			if _enemy_view == u:
+				_clear_enemy_view_state()  # 查看中的敌人阵亡：查看层数据随尸体出列
 			if u.has_animation():
 				u.play_action("death")
 				_defer_free_unit(u)
 			else:
 				u.queue_free()
+	if threat_zone_on:
+		_update_threat_cells()  # 危险区数据来源变化（阵亡）：重算缓存，可见重绘随行动收尾/回合切换的自然出口完成
 
 
 ## 延迟释放（批次③）：death 动画播完再 queue_free；场景可能已重载，is_instance_valid 兜底
@@ -1000,8 +1136,9 @@ func _handle_hover() -> void:
 	if targeting_mode == "skill_aoe_unit":
 		# 单位中心：悬停某格时以该格为十字中心预览命中格 + 命中统计（扫过大单位各格时预览跟着动）。
 		# 分层铺序：橙射程区 → 暗红棕射程外敌格 → 紫十字 → 红可点集盖顶（红集恒等于可点集；
-		# 紫只在"不可点的波及格"可见，与可点红互不混淆）
+		# 紫只在"不可点的波及格"可见，与可点红互不混淆）；危险区恒垫底
 		board.clear_highlights()
+		_paint_threat_zone()
 		board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 		board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 		if attackable.has(cell):
@@ -1015,8 +1152,9 @@ func _handle_hover() -> void:
 			forecast.hide()
 		return
 	if targeting_mode == "skill_aoe":
-		# 落点中心：绿 landing 恒等于可点集；悬停落点的十字波及用紫色预览（绿盖顶同理），WEAK 垫底
+		# 落点中心：绿 landing 恒等于可点集；悬停落点的十字波及用紫色预览（绿盖顶同理），WEAK 垫底，危险区恒垫底
 		board.clear_highlights()
+		_paint_threat_zone()
 		board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 		if aoe_landing.has(cell):
 			# 紫色预览 = _aoe_area_cells 面积集（cell 模式=落点单十字），与结算同一函数
@@ -1077,6 +1215,11 @@ func _update_move_preview(cell: Vector2i) -> void:
 		return
 	_last_preview_cell = cell
 	board.clear_highlights()
+	_paint_threat_zone()
+	if _enemy_view != null:
+		# 查看敌人中：玩家路径预览挂起（视觉替换原则），只维持查看层三层高亮
+		_paint_enemy_view()
+		return
 	# 蓝区同样铺并集（与 _select_unit 同一口径；点击判定仍用 reachable 锚点）
 	board.highlight_cells(targeting.move_display_cells(reachable, selected), GridBoard.HL_MOVE)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
@@ -1089,6 +1232,118 @@ func _update_move_preview(cell: Vector2i) -> void:
 		for dx in range(selected.size):
 			outline.append(Vector2i(cell.x + dx, cell.y + dy))
 	board.highlight_cells(outline, GridBoard.HL_PATH)
+
+
+# ---------------- 敌情可视化（2026-11-01）：查看敌人范围 + 危险区 ----------------
+## 计算层全在 battle/threat_map.gd（口径与 AI 决策同源）；本段只管交互状态与绘制分层。
+
+## 危险区当前是否应可见：仅由手动开关决定（2026-11-01 起敌人回合不再自动显示）
+func _threat_display_active() -> bool:
+	return threat_zone_on
+
+
+## 危险区格缓存重算（不绘制）：全部存活敌人 移动∪攻击 威胁并集。
+## 调用时机：开关打开 / 敌我回合开始 / 敌人阵亡且开关开着
+func _update_threat_cells() -> void:
+	_threat_cells = []
+	if threat_map == null:
+		return
+	_threat_cells = threat_map.union_all(TEAM_ENEMY).get("cells", [])
+
+
+## 危险区垫底重铺（幂等；当前不显示或格缓存空则零操作）。所有 clear_highlights 后的重绘出口
+## 都要带它，保证"暗紫 = 全体敌人威胁并集"在悬停/状态切换前后不丢（与 _targeting_range_cells
+## 补回同一模式）；单位目标层（蓝/红/橙）盖顶其上，语义分层不变
+func _paint_threat_zone() -> void:
+	if board == null or not _threat_display_active() or _threat_cells.is_empty():
+		return
+	board.highlight_cells(_threat_cells, GridBoard.HL_THREAT)
+
+
+## 查看敌人三层高亮补回（盖顶层）：蓝=敌人移动范围 → 橙=攻击射程（含站立格，盖掉落点蓝）→
+## 红=从任一可达落点可攻击到的目标。铺序即分层
+func _paint_enemy_view() -> void:
+	if board == null or _enemy_view == null or not is_instance_valid(_enemy_view):
+		return
+	board.highlight_cells(_enemy_view_landing, GridBoard.HL_MOVE)
+	board.highlight_cells(_enemy_view_attack, GridBoard.HL_RANGE_ATK)
+	board.highlight_cells(_enemy_view_targets, GridBoard.HL_ATTACK)
+
+
+## 进入查看敌人：算三层数据 → 危险区垫底 + 查看层盖顶（视觉替换玩家选中高亮；selected 不动，
+## 右键/退出后恢复）→ 白框/抽屉/镜头避让走既有 view_unit_info 链。首次进入弹一次性图例气泡
+func _enter_enemy_view(u: Unit) -> void:
+	var t: Dictionary = threat_map.for_unit(u)
+	_enemy_view = u
+	# 蓝区 = 可达锚点的 footprint 并集（与玩家移动蓝区同口径，大单位显示与实体一致）
+	_enemy_view_landing = targeting.move_display_cells(t["landing"], u)
+	_enemy_view_attack = _to_cell_array((t["attack"] as Dictionary).keys())
+	_enemy_view_targets = _to_cell_array((t["targets"] as Dictionary).keys())
+	board.clear_highlights()
+	_paint_threat_zone()
+	_paint_enemy_view()
+	hud.view_unit_info(u)  # 白框转移到该敌人 + 底部抽屉升起（既有"查看"语义不变）
+	_ensure_unit_visible(u)  # 抽屉遮挡避让
+	if not _legend_enemy_view_shown:
+		_legend_enemy_view_shown = true
+		hud.show_legend(text_db.plain("ui.hud.legend.enemy_view"))
+
+
+## 退出查看敌人：清层数据 → 重绘当前交互层（危险区垫底；SELECTED 恢复玩家移动/攻击高亮）
+func _exit_enemy_view() -> void:
+	_clear_enemy_view_state()
+	board.clear_highlights()
+	_paint_threat_zone()
+	if state == State.SELECTED and selected != null and is_instance_valid(selected):
+		board.highlight_cells(targeting.move_display_cells(reachable, selected), GridBoard.HL_MOVE)
+		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
+
+
+## 查看敌人层数据清零（不绘制；重绘责任在调用方——各状态出口语义不同）
+func _clear_enemy_view_state() -> void:
+	_enemy_view = null
+	_enemy_view_landing = []
+	_enemy_view_attack = []
+	_enemy_view_targets = []
+
+
+## 裸 Array → Array[Vector2i]（Dictionary.keys() 返回无类型 Array，直赋类型化数组运行时报错）
+func _to_cell_array(cells: Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c: Vector2i in cells:
+		out.append(c)
+	return out
+
+
+## 顶栏危险区开关（toggle 按钮回调；按钮使能钳制在玩家回合 IDLE/SELECTED）。
+## 打开 = 重算缓存并立即按当前状态全量重绘；关闭 = 清层后恢复当前交互层高亮
+func _on_threat_zone_toggled(on: bool) -> void:
+	threat_zone_on = on
+	if board == null:
+		return
+	if on:
+		_update_threat_cells()
+	board.clear_highlights()
+	_paint_threat_zone()
+	if state == State.SELECTED and selected != null and is_instance_valid(selected):
+		board.highlight_cells(targeting.move_display_cells(reachable, selected), GridBoard.HL_MOVE)
+		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
+	_paint_enemy_view()
+
+
+## 回合切换（挂 game_manager.turn_changed）：
+## 危险区完全由手动开关控制——回合切换不再自动铺开/清除（2026-11-01 按玩家要求移除"敌人回合自动显示"）；
+## 开关开着时回合切换仅做威胁格重算 + 重绘（敌人已移动，快照必须刷新），开关关则零操作
+func _on_turn_changed(turn: GameManager.Turn) -> void:
+	_refresh_threat_button()
+	if hud != null and hud.top_bar != null:
+		hud.top_bar.sync_threat_button(threat_zone_on)
+	if board == null or threat_map == null:
+		return
+	if threat_zone_on and (turn == GameManager.Turn.ENEMY or turn == GameManager.Turn.PLAYER):
+		_update_threat_cells()
+		board.clear_highlights()
+		_paint_threat_zone()
 
 
 ## 结算伤害（main 侧入口）：冻结输入 → 交给 CombatResolver 分步演出（正手→反击→收尾信号）
@@ -1165,6 +1420,7 @@ func _run_enemy_turn() -> void:
 				u.restore_mp(ai.mp_regen_amount(u))
 			hud.refresh_panel_if_showing(u)
 	busy = false
+	_refresh_threat_button()  # 敌人回合收尾：恢复危险区开关使能（回合切换时因 busy 被禁用）
 
 
 ## 单个敌人行动薄包装：测试（test_ai_opportunistic）经此入口直调 AI 决策
@@ -1205,3 +1461,4 @@ func _finish_game(winner: String) -> void:
 func _on_game_over(_winner: String) -> void:
 	# 状态机终局信号：此处冻结操作即可，文字在 _finish_game 中显示
 	busy = false
+	_refresh_threat_button()  # 终局禁用危险区开关（game_over 使能条件不满足）

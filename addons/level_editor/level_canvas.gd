@@ -2,10 +2,11 @@
 extends Control
 ## 关卡画布（3A-1 地形；3A-2 单位/模式）：网格/地形/单位渲染 + 笔刷输入 + 滚轮缩放/中键平移。
 ## 纯视图：不持有业务状态，经信号向面板请求修改；数据变化后经 refresh() 重绘。
-## 三种模式（面板注入 editor_mode）：
+## 四种模式（面板注入 editor_mode）：
 ##   paint  地形笔刷：左键画/右键擦（paint/erase_requested，拖动连刷）
 ##   place  单位放置：左键落位（paint_requested 转发，面板路由），悬停 footprint 预览
 ##   select 选择/迁移：左键点选（footprint 任一格），按住拖动迁移，右键取消选中
+##   bg     背景取景：左键拖动平移取景框、滚轮缩放取景框（bg_region_changed 提交面板）
 ## 配色是编辑器示意级（色块 + 高度角标），真实贴图渲染归 3B SubViewport（方案 §3）。
 
 signal paint_requested(x: int, y: int)      # paint 左键 / place 左键（面板按模式路由）
@@ -13,6 +14,7 @@ signal erase_requested(x: int, y: int)       # paint 右键擦除
 signal hover_changed(cell: Vector2i)         # place 模式悬停移动（面板算合法性后回注）
 signal selection_changed(index: int)         # 选中单位变化（-1 = 取消选中）
 signal unit_move_requested(index: int, to_cell: Vector2i)  # select 模式拖动释放
+signal bg_region_changed(region: Rect2i)     # bg 模式取景框变更（面板写回数据）
 
 const BASE_CELL := 40  # 缩放 1.0 时的格像素（纯显示，导出 cell_size 恒 64）
 
@@ -46,10 +48,14 @@ var drag_target := Vector2i(-1, -1) # select 模式拖动中的目标锚点（x<
 var zoom := 1.0
 var pan := Vector2(20, 20)
 var hover_cell := Vector2i(-1, -1)
+var _bg_tex: Texture2D = null   # 底图纹理缓存（路径变化才重载）
+var _bg_tex_path := ""
 var _panning := false
 var _last_mouse := Vector2.ZERO
 var _painting := 0      # 0 无 / 1 左键 / 2 右键（拖动连刷用）
 var _last_brush_cell := Vector2i(-1, -1)  # 连刷去重：上次发信号的格（变化才发）
+var _bg_dragging := false   # bg 模式左键拖动平移取景框
+var _bg_pan_acc := Vector2.ZERO  # 取景框平移浮点累计（避免整数格取整漂移）
 
 
 func _ready() -> void:
@@ -63,6 +69,8 @@ func bind(d: RefCounted) -> void:
 	data = d
 	selected_unit = -1
 	drag_target = Vector2i(-1, -1)
+	_bg_dragging = false
+	_bg_pan_acc = Vector2.ZERO
 	if data != null and data.has_signal("changed"):
 		if not data.changed.is_connected(refresh):
 			data.changed.connect(refresh)
@@ -71,6 +79,42 @@ func bind(d: RefCounted) -> void:
 
 func refresh() -> void:
 	queue_redraw()
+
+
+## 底图纹理惰性加载（路径变化才重载；@tool 下经 ResourceLoader 走 .import 重映射），
+## 用于在美术之上对照编辑每个格子的地形信息
+func _background_texture() -> Texture2D:
+	var path := ""
+	if data != null:
+		# background 新 Schema 为 {"path","region"} 对象（字符串形态为旧档兼容）：统一经 get_background 取路径，
+		# 直 str(dict) 会得到非法路径导致纹理恒 null（bg 模式滚轮/拖动取景框全部失效）
+		path = data.get_background()
+	if path.is_empty():
+		_bg_tex = null
+		_bg_tex_path = ""
+		return null
+	if path == _bg_tex_path:
+		return _bg_tex
+	_bg_tex_path = path
+	_bg_tex = null
+	if FileAccess.file_exists(path) and ResourceLoader.exists(path):
+		_bg_tex = load(path) as Texture2D
+	return _bg_tex
+
+
+## 当前取景框（源图像素 Rect2i）：数据 region 缺省/非法时回退整图，并钳进图片边界。
+## 绘制与 bg 模式输入共用此口径；与运行时 GridBoard._setup_background 的解析一致
+func _current_bg_region(tex: Texture2D) -> Rect2i:
+	var region := Rect2i()
+	if data != null:
+		region = data.get_background_region()
+	var full := Rect2i(0, 0, tex.get_width(), tex.get_height())
+	if region.size.x <= 0 or region.size.y <= 0:
+		return full
+	region = region.intersection(full)
+	if region.size.x <= 0 or region.size.y <= 0:
+		return full
+	return region
 
 
 func cell_size() -> float:
@@ -93,7 +137,13 @@ func _draw() -> void:
 	var cs := cell_size()
 	var gw: int = data.get_grid_width()
 	var gh: int = data.get_grid_height()
-	# 地形
+	# 美术底图（有则先铺）：取景框内容铺满棋盘（与运行时同一口径），棋盘外留 COLOR_BG 边
+	var bg_tex := _background_texture()
+	if bg_tex != null:
+		draw_texture_rect_region(bg_tex, Rect2(pan, Vector2(gw, gh) * cs),
+			Rect2(_current_bg_region(bg_tex)))
+	# 地形（有底图时降透明度，美术可透出来对照编辑）
+	var terr_alpha := 0.55 if bg_tex != null else 1.0
 	var terrains: Dictionary = data.doc["terrains"]
 	for key: String in terrains:
 		var parts := key.split(",")
@@ -103,15 +153,18 @@ func _draw() -> void:
 		var y := int(parts[1])
 		if not data.in_bounds(x, y):
 			continue
-		var info: Dictionary = data.parse_terrain_value(str(terrains[key]))
+		var info: Dictionary = data.get_terrain(x, y)   # 对象覆盖形式已由 get_terrain 归一（terrain/height）
 		var rect := Rect2(pan + Vector2(x, y) * cs, Vector2(cs, cs))
+		var terr_col := Color.WHITE
 		match str(info["type"]):
 			"obstacle":
-				draw_rect(rect, COLOR_OBSTACLE)
+				terr_col = COLOR_OBSTACLE
 			"forest":
-				draw_rect(rect, COLOR_FOREST[clampi(int(info["h"]) - 1, 0, 3)])
+				terr_col = COLOR_FOREST[clampi(int(info["h"]) - 1, 0, 3)]
 			"plain":
-				draw_rect(rect, COLOR_PLAIN_HIGH)
+				terr_col = COLOR_PLAIN_HIGH
+		terr_col.a *= terr_alpha
+		draw_rect(rect, terr_col)
 		# 高度角标（Ⅰ级平地不标）
 		if int(info["h"]) > 1:
 			var font := ThemeDB.fallback_font
@@ -169,18 +222,31 @@ func _gui_input(event: InputEvent) -> void:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
 				if event.pressed:
-					_zoom_at(mp, 1.2)
+					# bg 模式滚轮缩放取景框；Ctrl+滚轮仍是画布缩放（面板提示此约定）
+					if editor_mode == "bg" and not event.ctrl_pressed:
+						_zoom_bg_region(mp, 1.2)
+					else:
+						_zoom_at(mp, 1.2)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if event.pressed:
-					_zoom_at(mp, 1.0 / 1.2)
+					if editor_mode == "bg" and not event.ctrl_pressed:
+						_zoom_bg_region(mp, 1.0 / 1.2)
+					else:
+						_zoom_at(mp, 1.0 / 1.2)
 			MOUSE_BUTTON_MIDDLE:
 				_panning = event.pressed
 				_last_mouse = mp
 			MOUSE_BUTTON_LEFT:
 				if event.pressed:
-					_on_left_press(mp)
+					if editor_mode == "bg":
+						_start_bg_drag(mp)
+					else:
+						_on_left_press(mp)
 				else:
-					_on_left_release(mp)
+					if editor_mode == "bg":
+						_bg_dragging = false
+					else:
+						_on_left_release(mp)
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed and editor_mode == "select":
 					selected_unit = -1
@@ -198,6 +264,8 @@ func _gui_input(event: InputEvent) -> void:
 			pan += mp - _last_mouse
 			_last_mouse = mp
 			queue_redraw()
+		elif _bg_dragging and editor_mode == "bg":
+			_pan_bg_region(mp)
 		elif _painting != 0:
 			_emit_brush(mp)
 		elif editor_mode == "select" and selected_unit >= 0 \
@@ -268,3 +336,72 @@ func _emit_brush(p: Vector2) -> void:
 		paint_requested.emit(c.x, c.y)
 	elif _painting == 2:
 		erase_requested.emit(c.x, c.y)
+
+
+# ---------------- 背景取景（bg 模式） ----------------
+## 取景框内容铺满棋盘矩形；以下操作全在"源图像素"空间对取景框做平移/缩放，
+## 改的是"取哪块"，不是图片本身——图片永不裁剪、压缩
+
+func _start_bg_drag(mp: Vector2) -> void:
+	var tex := _background_texture()
+	if tex == null:
+		return
+	_bg_dragging = true
+	_bg_pan_acc = Vector2(_current_bg_region(tex).position)
+	_last_mouse = mp
+
+
+## 拖动平移取景框：画布位移按"棋盘→源图"比例换算（浮点累计，慢拖不丢精度）
+func _pan_bg_region(mp: Vector2) -> void:
+	var tex := _background_texture()
+	if tex == null or data == null:
+		return
+	var board_px := Vector2(data.get_grid_width(), data.get_grid_height()) * cell_size()
+	var region := _current_bg_region(tex)
+	var delta := (mp - _last_mouse) * Vector2(region.size) / board_px
+	_last_mouse = mp
+	_bg_pan_acc -= delta
+	_bg_pan_acc = _bg_pan_acc.clamp(Vector2.ZERO,
+		Vector2(tex.get_width(), tex.get_height()) - Vector2(region.size))
+	bg_region_changed.emit(Rect2i(Vector2i(_bg_pan_acc.round()), region.size))
+
+
+## 滚轮缩放取景框（以光标下的源图像素为锚点，向光标处放大/缩小）
+func _zoom_bg_region(mp: Vector2, factor: float) -> void:
+	var tex := _background_texture()
+	if tex == null or data == null:
+		return
+	var board_px := Vector2(data.get_grid_width(), data.get_grid_height()) * cell_size()
+	var region := _current_bg_region(tex)
+	var old_size := Vector2(region.size)
+	var anchor := Vector2(region.position) + (mp - pan) * old_size / board_px
+	var new_size := (old_size / factor).clamp(Vector2(16, 16),
+		Vector2(tex.get_width(), tex.get_height()))
+	var new_pos := (anchor - (anchor - Vector2(region.position)) * (new_size / old_size)) \
+		.clamp(Vector2.ZERO, Vector2(tex.get_width(), tex.get_height()) - new_size)
+	bg_region_changed.emit(Rect2i(Vector2i(new_pos.round()), Vector2i(new_size.round())))
+
+
+## 重置取景框 = 整图（与旧字符串写法等价的显示效果：铺满棋盘，比例不符时拉伸变形）
+func reset_bg_region() -> void:
+	var tex := _background_texture()
+	if tex == null:
+		return
+	bg_region_changed.emit(Rect2i(0, 0, tex.get_width(), tex.get_height()))
+
+
+## 按棋盘宽高比适配取景框：保持中心，优先保宽改高；宽顶满仍不够再保高改宽。
+## 适配后铺满棋盘无拉伸变形（与面板的比例警告配套）
+func fit_bg_region_to_grid() -> void:
+	var tex := _background_texture()
+	if tex == null or data == null:
+		return
+	var region := _current_bg_region(tex)
+	var ar: float = data.get_grid_width() / float(data.get_grid_height())
+	var img := Vector2i(tex.get_width(), tex.get_height())
+	var new_size := Vector2i(region.size.x, maxi(1, roundi(region.size.x / ar)))
+	if new_size.y > img.y:
+		new_size = Vector2i(maxi(1, roundi(img.y * ar)), img.y)
+	var new_pos := region.position + (region.size - new_size) / 2
+	new_pos = new_pos.clamp(Vector2i.ZERO, img - new_size)
+	bg_region_changed.emit(Rect2i(new_pos, new_size))

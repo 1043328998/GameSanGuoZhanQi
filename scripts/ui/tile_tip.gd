@@ -70,25 +70,31 @@ func reset() -> void:
 func _fill(cell: Vector2i) -> void:
 	var board := main.board
 	var tr := main.text_db
-	var t: int = board.get_terrain_at(cell)
-	var h := board.get_height_at(cell)
-	# 地形显示名/效果文案走 TextDB terrain.*（TERRAIN_DISPLAY 常量已摘除，grid_board 只留序列化名）
-	var terr_key: String = GridBoard.TERRAIN_NAMES.get(t, "")
-	var name := tr.plain("terrain.%s.name" % terr_key) if terr_key != "" else "?"
-	var effect := tr.plain("terrain.%s.effect" % terr_key) if terr_key != "" else ""
+	var f := board.get_flags(cell)
+	var tid := str(f["terrain"])
+	var h := int(f["height"])
+	# 地形显示名/效果文案走 TextDB terrain.*；通过性直接读逻辑属性（口径与 can_pass/can_stay 一致）
+	var name := tr.plain("terrain.%s.name" % tid)
+	var effect := tr.plain("terrain.%s.effect" % tid)
 	# 标题：地形名 · 高度级（队伍色单位摘要另起行）
 	_title.text = "%s · %s级" % [name, GridBoard.HEIGHT_NUMERALS[clampi(h, 1, 4) - 1]]
 	# 正文行重建（内容短，直接清空重建无缓存）
 	for child: Node in _body.get_children():
 		child.queue_free()
 	_add_line(effect, UITheme.COLOR_TEXT_DIM)
-	# 通过性：障碍恒不可通行；否则按高度给体型提示（口径与 grid_board.is_passable 一致）
-	if t == GridBoard.Terrain.OBSTACLE:
-		_add_line(tr.plain("terrain.pass.blocked"), Color(1.0, 0.55, 0.45))
-	elif h <= 1:
-		_add_line(tr.plain("terrain.pass.all"), UITheme.COLOR_TEXT_DIM)
+	# 通过性：pass=true 按高度给体型提示；pass=false 看 cross（翻越预留）给分级文案
+	if bool(f["pass"]):
+		if h <= 1:
+			_add_line(tr.plain("terrain.pass.all"), UITheme.COLOR_TEXT_DIM)
+		else:
+			_add_line(tr.plain("terrain.pass.size_limited", {"size": h}), UITheme.COLOR_TEXT_DIM)
+	elif bool(f["cross"]):
+		_add_line(tr.plain("terrain.pass.cross_only"), Color(1.0, 0.75, 0.4))
 	else:
-		_add_line(tr.plain("terrain.pass.size_limited", {"size": h}), UITheme.COLOR_TEXT_DIM)
+		_add_line(tr.plain("terrain.pass.blocked"), Color(1.0, 0.55, 0.45))
+	# 停留性：pass 但不可停留的格（如未来桥梁/浅滩规则）单独提示
+	if not bool(f["stay"]):
+		_add_line(tr.plain("terrain.pass.no_stay"), Color(1.0, 0.75, 0.4))
 	# 单位摘要（大单位任一 footprint 格都显示该单位）
 	var u: Unit = Rules.unit_at(cell, main.units)
 	if u != null:

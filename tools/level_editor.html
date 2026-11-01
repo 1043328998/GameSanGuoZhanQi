@@ -136,7 +136,8 @@
     4: "rgba(68,58,52,0.45)"
   };
   var ROMAN = { 2: "Ⅱ", 3: "Ⅲ", 4: "Ⅳ" };  // 画布角标（Ⅰ 不显示）
-  var TERRAIN_RE = /^(plain|obstacle|forest)(?:#([1-4]))?$/;  // 导入校验：值 = 地貌 [+ "#高度"]
+  // 导入校验：值 = 地貌 [+ "#高度"]；地貌 id 与 data/terrains.json 配置表对齐（不限于内置 3 种）
+  var TERRAIN_RE = /^([a-z][a-z0-9_]*)(?:#([1-4]))?$/;
   var UNIT_DEFAULTS = {
     player: { hp: 20, move: 4, atk: 8, def: 3, range: 1 },
     enemy:  { hp: 12, move: 3, atk: 6, def: 1, range: 1 }
@@ -220,7 +221,7 @@
     for (var y = 0; y < gridH; y++) {
       for (var x = 0; x < gridW; x++) {
         var parsed = parseTerrain(terrains[key(x, y)] || "plain");
-        ctx.fillStyle = COLORS[parsed.t];
+        ctx.fillStyle = COLORS[parsed.t] || "#8a8a7a";   // 未知地貌 id（配置表新增）灰底回退
         ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
         if (parsed.h > 1) {
           ctx.fillStyle = HEIGHT_TINT[parsed.h];          // 高度色阶叠加层
@@ -265,8 +266,13 @@
     });
   }
 
-  // 解析 terrains 值："forest#3" -> {t:"forest", h:3}；缺省/非法按平地 Ⅰ 级（与 Godot setup 防御一致）
+  // 解析 terrains 值："forest#3" -> {t:"forest", h:3}；对象覆盖形式取 terrain/height 展示；
+  // 缺省/非法按平地 Ⅰ 级（与 Godot setup 防御一致）。未知地貌 id 用灰色回退（配置表新增类型可见可导出）
   function parseTerrain(v) {
+    if (v && typeof v === "object") {
+      var t = String(v.terrain || "plain"), h = Math.min(4, Math.max(1, parseInt(v.height, 10) || 1));
+      return { t: t, h: h };
+    }
     var m = TERRAIN_RE.exec(String(v || "plain"));
     if (!m) return { t: "plain", h: 1 };
     return { t: m[1], h: m[2] ? parseInt(m[2], 10) : 1 };
@@ -645,9 +651,12 @@
         Object.keys(ts).forEach(function (k) {
           var p = k.split(",");
           var x = parseInt(p[0], 10), y = parseInt(p[1], 10);
-          // 值格式 "forest" 或 "forest#3"（Stage 2.6 高度），非法值忽略（与 Godot setup 防御一致）
+          if (!(x >= 0 && y >= 0 && x < gridW && y < gridH)) return;
+          // 对象覆盖形式（格级 pass/stay/cross 配置）原样保留，导出 roundtrip 无损
+          if (ts[k] && typeof ts[k] === "object") { terrains[k] = ts[k]; return; }
+          // 字符串形式 "forest" 或 "forest#3"（Stage 2.6 高度），非法值忽略（与 Godot setup 防御一致）
           var m = TERRAIN_RE.exec(String(ts[k]));
-          if (x >= 0 && y >= 0 && x < gridW && y < gridH && m) {
+          if (m) {
             terrains[k] = formatTerrain(m[1], m[2] ? parseInt(m[2], 10) : 1);
           }
         });
