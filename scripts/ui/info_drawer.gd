@@ -175,7 +175,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	info_buff_row.add_theme_constant_override("separation", 10)
 	info_buff_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var buff_prefix := Label.new()
-	buff_prefix.text = "状态"
+	buff_prefix.text = main.text_db.plain("drawer.prefix.status")
 	buff_prefix.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 	buff_prefix.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_buff_row.add_child(buff_prefix)
@@ -189,7 +189,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	info_ability_row.add_theme_constant_override("separation", 10)
 	info_ability_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ability_prefix := Label.new()
-	ability_prefix.text = "天赋"
+	ability_prefix.text = main.text_db.plain("drawer.prefix.talent")
 	ability_prefix.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 	ability_prefix.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_ability_row.add_child(ability_prefix)
@@ -252,7 +252,8 @@ func update_info_panel(u: Unit) -> void:
 	info_name.add_theme_color_override("font_color", team_color)
 	info_level.text = "Lv.%d" % u.level if u.cls_name != "" else ""
 	# 职业行：class 制单位"职业 · 队伍"，手动数值单位只显示队伍
-	var team_name := "玩家" if u.team == main.TEAM_PLAYER else "敌人"
+	var tr := main.text_db
+	var team_name := tr.plain("drawer.team.player") if u.team == main.TEAM_PLAYER else tr.plain("drawer.team.enemy")
 	info_class.text = "%s · %s" % [u.cls_name, team_name] if u.cls_name != "" else team_name
 	# HP 迷你条：填充宽 = 条内宽 × 血量比例，数字贴条右端
 	info_hp_fill.size.x = (INFO_BAR_W - 4) * clampf(float(u.hp) / max(1, u.max_hp), 0.0, 1.0)
@@ -260,7 +261,8 @@ func update_info_panel(u: Unit) -> void:
 	# MP 行：max_mp=0 的敌人显示"—"且条清空；否则填充 + 数字 + 回蓝提示
 	if u.max_mp > 0:
 		info_mp_fill.size.x = (INFO_BAR_W - 4) * clampf(float(u.mp) / max(1, u.max_mp), 0.0, 1.0)
-		info_mp_text.text = "%d/%d · 回合+%d" % [u.mp, u.max_mp, main.ai.mp_regen_amount(u)]
+		info_mp_text.text = tr.plain("drawer.mp.line",
+			{"cur": u.mp, "max": u.max_mp, "regen": main.ai.mp_regen_amount(u)})
 	else:
 		info_mp_fill.size.x = 0.0
 		info_mp_text.text = "—"
@@ -271,7 +273,7 @@ func update_info_panel(u: Unit) -> void:
 	_update_ability_chips(u)
 	# 已行动状态：仅己方且已行动显示（橙色小字）
 	info_status.visible = (u.team == main.TEAM_PLAYER and u.moved)
-	info_status.text = "已行动"
+	info_status.text = tr.plain("drawer.status.acted")
 	# 抽屉恒定底部居中（锚定于 build），不做上抬避让——2026-10-31 决定：稳定放底部
 
 
@@ -281,7 +283,10 @@ func update_info_panel(u: Unit) -> void:
 ## 图标走 icon_db 三级回退（占位 = 底色 + 首字；旁有文字后含义自明，正式图标入库即换皮零改动）；
 ## 修正 tooltip 由 _update_stat_cells 动态改写（挂芯片），数值变色挂数值标签
 func _make_stat_cell(stat_id: String) -> Dictionary:
-	var cn := {"atk": "攻击", "def": "防御", "technique": "技巧", "move": "移动", "range": "射程"}
+	var tr := main.text_db
+	var cn := {"atk": tr.plain("drawer.stat.atk.name"), "def": tr.plain("drawer.stat.def.name"),
+		"technique": tr.plain("drawer.stat.technique.name"), "move": tr.plain("drawer.stat.move.name"),
+		"range": tr.plain("drawer.stat.range.name")}
 	var cell := HBoxContainer.new()
 	cell.add_theme_constant_override("separation", 7)
 	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -359,7 +364,8 @@ func _update_ability_chips(u: Unit) -> void:
 		var cname := str(c["name"])
 		var cdesc := str(c["desc"])
 		var chip := _make_icon_chip(IconDB.CATEGORY_SKILLS, str(c.get("icon", u.class_id)),
-			cname, "%s（兵种天赋）\n%s" % [cname, cdesc], COLOR_SKILL, "", UITheme.SPX(18))
+			cname, "%s%s\n%s" % [cname, main.text_db.plain("drawer.talent.suffix"), cdesc],
+			COLOR_SKILL, "", UITheme.SPX(18))
 		# 点击芯片 → 弹出详情（悬停 tooltip 之外的外显入口）
 		chip.mouse_filter = Control.MOUSE_FILTER_STOP
 		chip.gui_input.connect(_on_ability_chip_input.bind(cname, cdesc, chip))
@@ -405,7 +411,7 @@ func _show_ability_detail(title: String, desc: String, chip: Control) -> void:
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 7)
 	var title_l := Label.new()
-	title_l.text = "%s（兵种天赋）" % title
+	title_l.text = "%s%s" % [title, main.text_db.plain("drawer.talent.suffix")]
 	title_l.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
 	body.add_child(title_l)
 	var desc_l := Label.new()
@@ -439,30 +445,42 @@ func _free_ability_popup() -> void:
 	_ability_popup = null
 
 
-## 条件/行动类能力 type → 显示名（abilities.json 无 name 字段时兜底）
+## 条件/行动类能力 type → 显示名（abilities.json 无 name 字段时兜底；文案走 TextDB drawer.talent.type.*）
 func _ability_type_name(t: String) -> String:
-	var cn := {"re_action": "再行动", "anti_cavalry": "反骑", "no_move_atk": "不动增幅",
-		"bonus_move": "再移动", "charge": "冲锋", "charge_per_step": "冲锋"}
-	return cn.get(t, t)
+	var key := "drawer.talent.type." + t
+	if t == "charge_per_step":
+		key = "drawer.talent.type.charge"  # 与 charge 同显示名
+	return main.text_db.plain(key) if main.text_db.has(key) else t
 
 
 ## 触发类效果枚举 → [显示名, 效果说明]（语义与 ability_resolver.gd 注册表一致；未知 func 返回空数组）
+## 文案口径批次⓪：名称/描述模板走 TextDB drawer.talent.fx.*（机制说明属系统层，数值参数 args 注入）
 func _ability_effect_info(func_id: String, eff: Dictionary) -> Array:
+	var tr := main.text_db
 	match func_id:
 		"guard":
-			return ["护卫", "周围%d格内友军被普通攻击命中时代为承受伤害（伤害数值不变）" % int(eff.get("radius", 1))]
+			return [tr.plain("drawer.talent.fx.guard.name"),
+				tr.plain("drawer.talent.fx.guard.desc", {"n": int(eff.get("radius", 1))})]
 		"followup_damage":
-			return ["追击", "普通攻击命中后追加%d点固定伤害" % int(eff.get("fixed", 0))]
+			return [tr.plain("drawer.talent.fx.followup_damage.name"),
+				tr.plain("drawer.talent.fx.followup_damage.desc", {"n": int(eff.get("fixed", 0))})]
 		"splash_damage":
-			return ["溅射", "命中后对目标周围%d格内所有单位追加%d点固定伤害（含敌我）" % [int(eff.get("radius", 1)), int(eff.get("fixed", 0))]]
+			return [tr.plain("drawer.talent.fx.splash_damage.name"),
+				tr.plain("drawer.talent.fx.splash_damage.desc",
+					{"n": int(eff.get("radius", 1)), "m": int(eff.get("fixed", 0))})]
 		"knockback":
-			return ["击退", "主动攻击前本回合移动≥%d格时，命中可将目标击退%d格（落点非法则无效）" % [int(eff.get("threshold", 0)), int(eff.get("distance", 1))]]
+			return [tr.plain("drawer.talent.fx.knockback.name"),
+				tr.plain("drawer.talent.fx.knockback.desc",
+					{"threshold": int(eff.get("threshold", 0)), "n": int(eff.get("distance", 1))})]
 	return []
 
 
 ## buff 效果文本（tooltip 用）：add → 攻+3（负值自带-号）；mul → 攻×1.2；顿号相连
+## 属性短称走 TextDB drawer.stat.*.short（buff/技能摘要共用一套）
 func _buff_effect_text(bdef: Dictionary) -> String:
-	var stat_cn := {"atk": "攻", "def": "防", "technique": "技巧"}
+	var tr := main.text_db
+	var stat_cn := {"atk": tr.plain("drawer.stat.atk.short"), "def": tr.plain("drawer.stat.def.short"),
+		"technique": tr.plain("drawer.stat.technique.short")}
 	var parts: Array[String] = []
 	for m: Variant in bdef.get("modifiers", []):
 		if typeof(m) != TYPE_DICTIONARY:
@@ -478,11 +496,14 @@ func _buff_effect_text(bdef: Dictionary) -> String:
 ## 属性格更新：值 + 修正变色（增益绿/减益红）+ tooltip"基础 X → Y（修正 +N）"
 ## 仅 atk/def/technique 有修正层；move/range 恒为基础值
 func _update_stat_cells(u: Unit) -> void:
+	var tr := main.text_db
 	var eff: Dictionary = {"atk": u.eff_atk(), "def": u.eff_def(), "technique": u.eff_technique(),
 		"move": u.move, "range": u.range}
 	var base: Dictionary = {"atk": u.atk, "def": u.def, "technique": u.technique,
 		"move": u.move, "range": u.range}
-	var cn := {"atk": "攻击", "def": "防御", "technique": "技巧", "move": "移动", "range": "射程"}
+	var cn := {"atk": tr.plain("drawer.stat.atk.name"), "def": tr.plain("drawer.stat.def.name"),
+		"technique": tr.plain("drawer.stat.technique.name"), "move": tr.plain("drawer.stat.move.name"),
+		"range": tr.plain("drawer.stat.range.name")}
 	for sid: String in eff.keys():
 		if not _stat_cells.has(sid):
 			continue
@@ -494,15 +515,17 @@ func _update_stat_cells(u: Unit) -> void:
 		value.text = str(e)
 		if e == b:
 			value.add_theme_color_override("font_color", Color(0.92, 0.94, 0.92))
-			chip.tooltip_text = "%s" % cn[sid]
+			chip.tooltip_text = cn[sid]
 		else:
 			var good := e > b
 			value.add_theme_color_override("font_color", COLOR_BUFF if good else COLOR_DEBUFF)
-			chip.tooltip_text = "%s：基础 %d → %d（修正 %+d）" % [cn[sid], b, e, e - b]
+			chip.tooltip_text = tr.plain("drawer.tooltip.stat.modified",
+				{"name": cn[sid], "base": b, "eff": e, "delta": e - b})
 
 
 ## 主动技能行：清空后每主动一行（行首技能图标芯片 + 文本，首行带"主动"前缀），行 tooltip = desc
 func _update_skill_rows(u: Unit) -> void:
+	var tr := main.text_db
 	for child: Node in info_active_vbox.get_children():
 		child.queue_free()
 	var active_count := 0
@@ -514,7 +537,7 @@ func _update_skill_rows(u: Unit) -> void:
 			continue
 		var scost: int = int(sdef.get("mp_cost", 0))
 		var cd: int = int(u.cooldowns.get(sid, 0))
-		var prefix := "主动　" if active_count == 0 else "　　　"
+		var prefix := tr.plain("drawer.prefix.active") if active_count == 0 else tr.plain("drawer.prefix.active_cont")
 		active_count += 1
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 7)
@@ -523,8 +546,9 @@ func _update_skill_rows(u: Unit) -> void:
 			str(sdef.get("desc", "")), COLOR_SKILL, "", UITheme.SPX(16))
 		row.add_child(chip)
 		var line := Label.new()
-		line.text = "%s%s　MP%d · %s" % [prefix, str(sdef.get("name", sid)), scost,
-			"可使用" if cd <= 0 else "冷却%d" % cd]
+		var state := tr.plain("drawer.skill.ready") if cd <= 0 else tr.plain("drawer.skill.cooldown", {"n": cd})
+		line.text = tr.plain("drawer.skill.line",
+			{"prefix": prefix, "name": str(sdef.get("name", sid)), "cost": scost, "state": state})
 		line.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 		line.tooltip_text = str(sdef.get("desc", ""))
 		line.mouse_filter = Control.MOUSE_FILTER_PASS  # 允许悬停出 tooltip，不拦截棋盘点击
@@ -532,7 +556,7 @@ func _update_skill_rows(u: Unit) -> void:
 		info_active_vbox.add_child(row)
 	if active_count == 0:
 		var no_active := Label.new()
-		no_active.text = "主动　无"
+		no_active.text = tr.plain("drawer.prefix.active_none")
 		no_active.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 		no_active.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		info_active_vbox.add_child(no_active)
@@ -556,7 +580,8 @@ func _update_passive_chips(u: Unit) -> void:
 			"%s\n%s\n%s" % [sname, _skill_effect_summary(sdef), str(sdef.get("desc", ""))],
 			COLOR_SKILL, "", UITheme.SPX(18))
 		info_chip_box.add_child(chip)
-	info_passive_label.text = "被动" if passive_count > 0 else "被动　无"
+	info_passive_label.text = main.text_db.plain("drawer.prefix.passive") if passive_count > 0 \
+		else main.text_db.plain("drawer.prefix.passive_none")
 
 
 ## buff 状态行：清空后每 buff 一个芯片（增益绿框/减益红框 + 剩余回合角标）；无 buff 整行隐藏
@@ -567,7 +592,8 @@ func _update_buff_chips(u: Unit) -> void:
 	for b: BattleBuff in u.buffs:
 		var bname := str(b.def.get("name", b.id))
 		var border := COLOR_DEBUFF if bool(b.def.get("debuff", false)) else COLOR_BUFF
-		var tooltip := "%s\n%s\n剩余 %d 回合 · 来源：%s" % [bname, _buff_effect_text(b.def), b.remaining, b.source]
+		var tooltip := main.text_db.plain("drawer.buff.tooltip",
+			{"name": bname, "effects": _buff_effect_text(b.def), "n": b.remaining, "src": b.source})
 		if str(b.def.get("desc", "")) != "":
 			tooltip += "\n" + str(b.def["desc"])
 		info_buff_box.add_child(_make_icon_chip(IconDB.CATEGORY_BUFFS, b.id, bname, tooltip,
@@ -575,9 +601,11 @@ func _update_buff_chips(u: Unit) -> void:
 
 
 ## 被动效果摘要：从 effects 数组自动生成内联文本（被动芯片 tooltip 用）
-## stat_boost -> 攻/防/技巧+N（stat 中文映射）；mp_regen -> 回蓝+N；未知 kind 显示 "?"
+## stat_boost -> 攻/防/技巧+N（stat 短称走 TextDB）；mp_regen -> 回蓝+N；未知 kind 显示 "?"
 func _skill_effect_summary(sdef: Dictionary) -> String:
-	var stat_cn := {"atk": "攻", "def": "防", "technique": "技巧"}
+	var tr := main.text_db
+	var stat_cn := {"atk": tr.plain("drawer.stat.atk.short"), "def": tr.plain("drawer.stat.def.short"),
+		"technique": tr.plain("drawer.stat.technique.short")}
 	var parts: Array[String] = []
 	for eff: Variant in sdef.get("effects", []):
 		if typeof(eff) != TYPE_DICTIONARY:
@@ -587,9 +615,9 @@ func _skill_effect_summary(sdef: Dictionary) -> String:
 				var cn: String = stat_cn.get(str(eff.get("stat", "")), "?")
 				parts.append("%s+%d" % [cn, int(eff.get("value", 0))])
 			"mp_regen":
-				parts.append("回蓝+%d" % int(eff.get("value", 0)))
+				parts.append(tr.plain("drawer.skill.summary.mp_regen", {"n": int(eff.get("value", 0))}))
 			_:
-				parts.append("?")
+				parts.append(tr.plain("drawer.skill.summary.unknown"))
 	return "、".join(parts)
 
 

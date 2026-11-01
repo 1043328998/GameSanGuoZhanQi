@@ -69,27 +69,32 @@ func reset() -> void:
 
 func _fill(cell: Vector2i) -> void:
 	var board := main.board
+	var tr := main.text_db
 	var t: int = board.get_terrain_at(cell)
 	var h := board.get_height_at(cell)
-	var disp: Dictionary = GridBoard.TERRAIN_DISPLAY.get(t, {"name": "?", "effect": ""})
+	# 地形显示名/效果文案走 TextDB terrain.*（TERRAIN_DISPLAY 常量已摘除，grid_board 只留序列化名）
+	var terr_key: String = GridBoard.TERRAIN_NAMES.get(t, "")
+	var name := tr.plain("terrain.%s.name" % terr_key) if terr_key != "" else "?"
+	var effect := tr.plain("terrain.%s.effect" % terr_key) if terr_key != "" else ""
 	# 标题：地形名 · 高度级（队伍色单位摘要另起行）
-	_title.text = "%s · %s级" % [disp["name"], GridBoard.HEIGHT_NUMERALS[clampi(h, 1, 4) - 1]]
+	_title.text = "%s · %s级" % [name, GridBoard.HEIGHT_NUMERALS[clampi(h, 1, 4) - 1]]
 	# 正文行重建（内容短，直接清空重建无缓存）
 	for child: Node in _body.get_children():
 		child.queue_free()
-	_add_line(str(disp["effect"]), UITheme.COLOR_TEXT_DIM)
+	_add_line(effect, UITheme.COLOR_TEXT_DIM)
 	# 通过性：障碍恒不可通行；否则按高度给体型提示（口径与 grid_board.is_passable 一致）
 	if t == GridBoard.Terrain.OBSTACLE:
-		_add_line("不可通行", Color(1.0, 0.55, 0.45))
+		_add_line(tr.plain("terrain.pass.blocked"), Color(1.0, 0.55, 0.45))
 	elif h <= 1:
-		_add_line("全体型可通行", UITheme.COLOR_TEXT_DIM)
+		_add_line(tr.plain("terrain.pass.all"), UITheme.COLOR_TEXT_DIM)
 	else:
-		_add_line("限体型通过：单位体型 ≥ %d" % h, UITheme.COLOR_TEXT_DIM)
+		_add_line(tr.plain("terrain.pass.size_limited", {"size": h}), UITheme.COLOR_TEXT_DIM)
 	# 单位摘要（大单位任一 footprint 格都显示该单位）
 	var u: Unit = Rules.unit_at(cell, main.units)
 	if u != null:
 		var team_color := Color(0.45, 0.65, 1.0) if u.team == Main.TEAM_PLAYER else Color(1.0, 0.45, 0.4)
-		_add_line("%s（%s）" % [u.unit_name, "玩家" if u.team == Main.TEAM_PLAYER else "敌人"], team_color)
+		var team := tr.plain("drawer.team.player") if u.team == Main.TEAM_PLAYER else tr.plain("drawer.team.enemy")
+		_add_line(tr.plain("terrain.unit.line", {"name": u.unit_name, "team": team}), team_color)
 
 
 func _add_line(text: String, color: Color) -> void:

@@ -29,10 +29,12 @@ func build(ui_layer: CanvasLayer) -> void:
 	command_vbox = menu_vbox
 	command_panel.add_child(menu_vbox)
 	# 四个常驻按钮：先建好不在树中，由 switch_content 按模式挂到 command_vbox
-	attack_button = _make_command_button("攻击", main._on_attack_command_pressed)
-	skill_button = _make_command_button("技能", main._on_skill_menu_pressed)
-	wait_button = _make_command_button("待机", main._on_wait_pressed)
-	back_button = _make_command_button("← 返回", main._on_skill_menu_back)
+	# （文案口径批次⓪：系统文本经 main.text_db；技能名仍读技能表 name，内容层不经 TextDB）
+	var tr := main.text_db
+	attack_button = _make_command_button(tr.plain("command.attack"), main._on_attack_command_pressed)
+	skill_button = _make_command_button(tr.plain("command.skill"), main._on_skill_menu_pressed)
+	wait_button = _make_command_button(tr.plain("command.wait"), main._on_wait_pressed)
+	back_button = _make_command_button(tr.plain("command.back"), main._on_skill_menu_back)
 	# 返回弱化：灰字 + 与技能组隔开的顶部 margin（挂树时由 switch_content 再补 separation）
 	back_button.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DIM)
 	back_button.add_theme_color_override("font_hover_color", UITheme.COLOR_TEXT)
@@ -144,11 +146,11 @@ func _make_skill_row(sid: String, def: Dictionary) -> Button:
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if cd > 0:
-		badge.text = "冷却%d" % cd
+		badge.text = main.text_db.plain("command.cooldown", {"n": cd})
 		badge.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DIM)
 		b.disabled = true
 	elif main.selected.mp < cost:
-		badge.text = "MP%d 不足" % cost
+		badge.text = main.text_db.plain("command.mp_short", {"cost": cost})
 		badge.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
 		b.disabled = true
 	b.add_child(badge)

@@ -22,13 +22,8 @@ const TERRAIN_NAMES := {
 	Terrain.FOREST: "forest",
 }
 
-# 地形展示名与效果文案（地块浮签 tile_tip 用）：新增地形时在此登记（唯一维护点）
-const TERRAIN_DISPLAY := {
-	Terrain.PLAIN: {"name": "平地", "effect": "无特殊效果"},
-	Terrain.OBSTACLE: {"name": "岩壁", "effect": "障碍：所有单位不可通行"},
-	Terrain.FOREST: {"name": "森林", "effect": "防御 +4（仅 1×1 单位）"},
-}
-# 高度级数字（Ⅰ~Ⅳ）
+# 地形展示名/效果文案已迁 texts.json（批次⓪：terrain.*，tile_tip 经 main.text_db 查询）；
+# 本文件只留 TERRAIN_NAMES（序列化 id，非展示文本）。高度级数字（Ⅰ~Ⅳ）
 const HEIGHT_NUMERALS := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ"]
 
 # 格子光标语义色（批次①：天地劫/梦战式棋盘光标——白=悬停，黄=行动选中锚点）

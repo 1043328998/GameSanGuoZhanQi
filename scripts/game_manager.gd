@@ -10,8 +10,10 @@ var current: Turn = Turn.PLAYER  # 当前回合归属
 var turn_no := 1                 # 回合计数：敌人回合结束时 +1（一个完整敌我轮次 = 1 回合）
 var winner := ""                 # 终局获胜方 team 名（"" = 未分胜负），存档与进度记录用
 # 关卡目标（批次④，关卡 JSON objectives 字段，setup_objectives 注入）：
-# victory/defeat = 展示文本；turn_limit = 回合上限（0 不限，超限判敌胜）；must_survive = 阵亡即败的单位名
-var objectives: Dictionary = {"victory": "歼灭所有敌人", "defeat": "我方全灭", "turn_limit": 0, "must_survive": []}
+# victory/defeat = TextDB key（objective.*，批次⓪起；旧档直存中文也由 HUD 原样显示兼容）；
+# turn_limit = 回合上限（0 不限，超限判敌胜）；must_survive = 阵亡即败的单位名
+var objectives: Dictionary = {"victory": "objective.eliminate_all", "defeat": "objective.all_wiped",
+	"turn_limit": 0, "must_survive": []}
 
 ## 终局标志（派生量）：状态机进入 OVER 即终局，禁止赋值——终局走 finish()
 var game_over: bool:
@@ -76,8 +78,8 @@ func setup_objectives(defs: Variant) -> void:
 	if typeof(defs) != TYPE_DICTIONARY:
 		return
 	objectives = {
-		"victory": str(defs.get("victory", "歼灭所有敌人")),
-		"defeat": str(defs.get("defeat", "我方全灭")),
+		"victory": str(defs.get("victory", "objective.eliminate_all")),
+		"defeat": str(defs.get("defeat", "objective.all_wiped")),
 		"turn_limit": maxi(0, int(defs.get("turn_limit", 0))),
 		"must_survive": defs.get("must_survive", []),
 	}

@@ -3,7 +3,15 @@
 	"grid_width": 12,
 	"grid_height": 10,
 	"cell_size": 64,
-	"background": "res://assets/maps/level01_world.png",
+	"background": {
+		"path": "res://assets/maps/level01_world.png",
+		"region": [
+			909,
+			0,
+			3686,
+			3072
+		]
+	},
 	"terrains": {
 		"3,2": "obstacle",
 		"7,5": "obstacle",
@@ -121,8 +129,8 @@
 		}
 	],
 	"objectives": {
-		"victory": "歼灭所有敌人",
-		"defeat": "我方全灭 · 主角阵亡",
+		"victory": "objective.eliminate_all",
+		"defeat": "objective.all_wiped_hero_down",
 		"turn_limit": 0,
 		"must_survive": [
 			"主角"

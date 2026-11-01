@@ -3,13 +3,14 @@ extends Node
 ## 顶栏组件（P1：从 hud.gd 拆出）：回合指示 + 上下文提示 + 结束回合主按钮 + ⚙ 系统菜单 + 「?」帮助。
 ## 全部锚定布局（anchor + offset，不用 position——P1 §4.1 锚点错位修复），窗口任意分辨率/拉伸下不重排错位。
 ## 上下文提示文案按 main.state 切换；完整操作帮助收进「?」弹层；GM 提示只在帮助弹层内（不对玩家常显）。
+## 文案口径（批次⓪）：本文件全部玩家文本经 main.text_db 查询（key 见 data/texts.json ui.top_bar.*）。
 
-# 上下文提示文案（按 main.state 切换）
-const HINT_IDLE := "左键：选择单位 · 右键：取消"
-const HINT_SELECTED := "点击蓝格移动 · 点击单位查看 · 右键：取消"
-const HINT_MOVING := "移动中…"
-const HINT_COMMAND := "选择指令 · 右键：撤销移动 · ↑↓+Enter 选择"
-const HELP_TEXT := "左键：选择 / 移动 / 攻击 / 施法目标 · 按住拖拽：平移视角\n右键：取消 / 返回上一级\n中键或空格+左键拖拽也可平移 · 滚轮：缩放\nEnter：结束回合 · Esc：取消（同右键）\n指令菜单内 ↑↓ 移动焦点 + Enter 确认\nF9：GM 面板（调试用）"
+# 上下文提示 key（按 main.state 切换；文案在 texts.json ui.top_bar.hint.*）
+const HINT_KEY_IDLE := "ui.top_bar.hint.idle"
+const HINT_KEY_SELECTED := "ui.top_bar.hint.selected"
+const HINT_KEY_MOVING := "ui.top_bar.hint.moving"
+const HINT_KEY_COMMAND := "ui.top_bar.hint.command"
+const HELP_KEY := "ui.top_bar.help_text"
 
 var main: Main
 
@@ -24,9 +25,11 @@ var _hint_extra := ""          # 追加段：已保存时间 / 通关标记 / �
 
 
 func build(ui_layer: CanvasLayer) -> void:
+	var tr := main.text_db
 	# 当前回合指示：左上锚定（offset 相对左上角锚点，分辨率变化零重排）
 	turn_label = Label.new()
-	turn_label.text = "当前回合：玩家 · 第1回合"
+	turn_label.text = tr.plain("ui.top_bar.turn.label",
+		{"who": tr.plain("ui.top_bar.turn.player"), "n": 1})
 	turn_label.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
 	turn_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	turn_label.offset_left = 20
@@ -50,7 +53,7 @@ func build(ui_layer: CanvasLayer) -> void:
 
 	# 结束回合主按钮：右下锚定（距右/底 16px），与底部抽屉（居中 780 宽）不重叠
 	end_turn_button = Button.new()
-	end_turn_button.text = "结束回合"
+	end_turn_button.text = tr.plain("ui.top_bar.end_turn")
 	end_turn_button.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
 	end_turn_button.add_theme_color_override("font_color", UITheme.COLOR_PRIMARY_TEXT)
 	end_turn_button.add_theme_color_override("font_disabled_color", Color(0.85, 0.87, 0.85))
@@ -64,7 +67,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	end_turn_button.offset_top = -100
 	end_turn_button.offset_right = -27
 	end_turn_button.offset_bottom = -27
-	end_turn_button.tooltip_text = "结束玩家回合（Enter）"
+	end_turn_button.tooltip_text = tr.plain("ui.top_bar.end_turn.tooltip")
 	end_turn_button.pressed.connect(main._on_end_turn_pressed)
 	ui_layer.add_child(end_turn_button)
 
@@ -76,25 +79,25 @@ func build(ui_layer: CanvasLayer) -> void:
 	help_button.offset_top = 13
 	help_button.offset_right = -120
 	help_button.offset_bottom = 63
-	help_button.tooltip_text = "完整操作帮助"
+	help_button.tooltip_text = tr.plain("ui.top_bar.help.tooltip")
 	help_button.pressed.connect(_on_help_button_pressed)
 	ui_layer.add_child(help_button)
 
 	menu_button = Button.new()
-	menu_button.text = "菜单"
+	menu_button.text = tr.plain("ui.top_bar.menu")
 	menu_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	menu_button.offset_left = -107
 	menu_button.offset_top = 13
 	menu_button.offset_right = -13
 	menu_button.offset_bottom = 63
-	menu_button.tooltip_text = "保存 / 读取 / GM 面板"
+	menu_button.tooltip_text = tr.plain("ui.top_bar.menu.tooltip")
 	menu_button.pressed.connect(_on_menu_button_pressed)
 	ui_layer.add_child(menu_button)
 
 	system_menu = PopupMenu.new()
-	system_menu.add_item("保存", 0)
-	system_menu.add_item("读取", 1)
-	system_menu.add_item("GM 面板（F9）", 2)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.save"), 0)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.load"), 1)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.gm"), 2)
 	system_menu.id_pressed.connect(_on_system_menu_id_pressed)
 	ui_layer.add_child(system_menu)
 
@@ -102,7 +105,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	help_popup = PopupPanel.new()
 	help_popup.add_theme_stylebox_override("panel", UITheme.panel_style())
 	var help_label := Label.new()
-	help_label.text = HELP_TEXT
+	help_label.text = tr.plain(HELP_KEY)
 	help_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
 	help_label.add_theme_color_override("font_color", UITheme.COLOR_TEXT)
 	help_popup.add_child(help_label)
@@ -158,25 +161,27 @@ func compose_hint(extra: String) -> void:
 func refresh_hint() -> void:
 	if hint_label == null or main == null:
 		return
-	var ctx := HINT_IDLE
+	var tr := main.text_db
+	var ctx := tr.plain(HINT_KEY_IDLE)
 	match main.state:
 		Main.State.IDLE:
-			ctx = HINT_IDLE
+			ctx = tr.plain(HINT_KEY_IDLE)
 		Main.State.SELECTED:
-			ctx = HINT_SELECTED
+			ctx = tr.plain(HINT_KEY_SELECTED)
 		Main.State.MOVING:
-			ctx = HINT_MOVING
+			ctx = tr.plain(HINT_KEY_MOVING)
 		Main.State.COMMAND:
-			ctx = HINT_COMMAND
+			ctx = tr.plain(HINT_KEY_COMMAND)
 		Main.State.TARGETING:
-			ctx = "点击红色敌人攻击 · 右键：返回" if main.targeting_mode == "attack" \
-				else "点击高亮目标施放 · 右键：返回"
+			ctx = tr.plain("ui.top_bar.hint.targeting.attack") if main.targeting_mode == "attack" \
+				else tr.plain("ui.top_bar.hint.targeting.skill")
 	hint_label.text = ctx + _hint_extra
 
 
 ## 回合指示统一出口："当前回合：玩家/敌人 · 第N回合"
 func refresh_turn_label() -> void:
-	var who := "玩家"
+	var tr := main.text_db
+	var who := tr.plain("ui.top_bar.turn.player")
 	if main.game_manager != null and main.game_manager.current == GameManager.Turn.ENEMY:
-		who = "敌人"
-	turn_label.text = "当前回合：%s · 第%d回合" % [who, main.game_manager.turn_no]
+		who = tr.plain("ui.top_bar.turn.enemy")
+	turn_label.text = tr.plain("ui.top_bar.turn.label", {"who": who, "n": main.game_manager.turn_no})

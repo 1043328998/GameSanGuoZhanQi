@@ -112,8 +112,8 @@
 		}
 	],
 	"objectives": {
-		"victory": "歼灭所有敌人",
-		"defeat": "我方全灭",
+		"victory": "objective.eliminate_all",
+		"defeat": "objective.all_wiped",
 		"turn_limit": 0,
 		"must_survive": []
 	}

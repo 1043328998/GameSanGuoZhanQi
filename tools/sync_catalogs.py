@@ -17,6 +17,11 @@
 用法：
   python tools/sync_catalogs.py            # 就地重写（需要变更时）
   python tools/sync_catalogs.py --check    # 只校验：需要变更时退出码 1 并打印差异摘要（进验证循环）
+
+校验项（--check 全跑，非 check 模式同步成功后顺带校验）：
+- 编辑器目录与 skills.json/classes.json 的差异（见上）
+- 文本 key 红线（批次⓪）：levels/*.json 的 objectives.victory/defeat 若以系统作用域前缀
+  （ui./drawer./command./forecast./terrain./objective.）开头，必须在 data/texts.json 有定义——防 key 打错
 """
 import json
 import re
@@ -26,16 +31,47 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_JSON = ROOT / "data" / "skills.json"
 CLASSES_JSON = ROOT / "data" / "classes.json"
+TEXTS_JSON = ROOT / "data" / "texts.json"
+LEVELS_DIR = ROOT / "levels"
 EDITOR = ROOT / "tools" / "level_editor.html"
 
 SKILL_ANCHOR = "skills"
 CLASS_ANCHOR = "classes"
+
+TEXT_KEY_PREFIXES = ("ui.", "drawer.", "command.", "forecast.", "terrain.", "objective.")
 
 
 def load_catalogs():
     skills = json.loads(SKILLS_JSON.read_text(encoding="utf-8"))
     classes = json.loads(CLASSES_JSON.read_text(encoding="utf-8"))
     return skills, classes
+
+
+def load_text_keys() -> set:
+    """texts.json 拍平 key 集（与 text_db.gd 同一口径：scope.key）。"""
+    raw = json.loads(TEXTS_JSON.read_text(encoding="utf-8"))
+    out = set()
+    for scope, body in raw.items():
+        if scope == "meta" or not isinstance(body, dict):
+            continue
+        out.update("%s.%s" % (scope, k) for k in body)
+    return out
+
+
+def check_text_key_refs(text_keys: set) -> list:
+    """扫描 levels/*.json 的 objectives.victory/defeat：带系统作用域前缀的值必须在 texts.json 有定义。
+    返回坏 key 报告列表（空 = 通过）。"""
+    reports = []
+    for lv in sorted(LEVELS_DIR.glob("*.json")):
+        doc = json.loads(lv.read_text(encoding="utf-8"))
+        obj = doc.get("objectives", {})
+        if not isinstance(obj, dict):
+            continue
+        for field in ("victory", "defeat"):
+            value = obj.get(field, "")
+            if isinstance(value, str) and value.startswith(TEXT_KEY_PREFIXES) and value not in text_keys:
+                reports.append("%s objectives.%s → %s（texts.json 未定义）" % (lv.name, field, value))
+    return reports
 
 
 def js_str(value: str) -> str:
@@ -111,15 +147,24 @@ def main() -> int:
     html, n1 = replace_block(html, "SKILL_CATALOG", SKILL_ANCHOR, gen_skills(skills, skill_desc_keep))
     html, n2 = replace_block(html, "CLASS_CATALOG", CLASS_ANCHOR, gen_classes(classes))
 
+    # 文本 key 红线（批次⓪）：关卡 objectives 引用的系统 key 必须在 texts.json 有定义
+    bad_refs = check_text_key_refs(load_text_keys())
+    for r in bad_refs:
+        print("sync_catalogs: 坏文本 key —— " + r)
+
     if n1 + n2 == 0:
         print("sync_catalogs: 目录已是最新（skills=%d, classes=%d）" % (len(skills), len(classes)))
-        return 0
-    if check:
+    elif check:
         print("sync_catalogs: 需要同步（skills=%d, classes=%d）——运行 python tools/sync_catalogs.py 重写"
               % (len(skills), len(classes)))
         return 1
-    EDITOR.write_text(html, encoding="utf-8")
-    print("sync_catalogs: 已重写 %s（skills=%d, classes=%d）" % (EDITOR.name, len(skills), len(classes)))
+    else:
+        EDITOR.write_text(html, encoding="utf-8")
+        print("sync_catalogs: 已重写 %s（skills=%d, classes=%d）" % (EDITOR.name, len(skills), len(classes)))
+
+    if bad_refs:
+        print("sync_catalogs: 文本 key 校验失败 %d 处" % len(bad_refs))
+        return 1
     return 0
 
 

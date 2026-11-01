@@ -71,18 +71,29 @@ func setup(level_name_: String) -> void:
 
 
 ## 目标卡与横幅内容统一刷新（回合推进/读档后调用；读 game_manager.objectives 真相源）
+## 文案口径批次⓪：victory/defeat 存 TextDB key（objective.*），展示时解析；标签/模板同走 TextDB
 func refresh() -> void:
 	if main == null or main.game_manager == null or _header_btn == null:
 		return
+	var tr := main.text_db
 	var obj: Dictionary = main.game_manager.objectives
-	_header_btn.text = "🚩 目标：%s（点击展开）" % obj.get("victory", "")
-	_victory_l.text = "胜利：%s" % obj.get("victory", "")
-	_defeat_l.text = "失败：%s" % obj.get("defeat", "")
+	var victory := _resolve(tr, str(obj.get("victory", "")))
+	var defeat := _resolve(tr, str(obj.get("defeat", "")))
+	_header_btn.text = tr.plain("objective.card.header", {"victory": victory})
+	_victory_l.text = tr.plain("objective.card.victory", {"text": victory})
+	_defeat_l.text = tr.plain("objective.card.defeat", {"text": defeat})
 	var limit: int = int(obj.get("turn_limit", 0))
 	if limit > 0:
-		_limit_l.text = "回合上限：%d（当前第 %d 回合）" % [limit, main.game_manager.turn_no]
+		_limit_l.text = tr.plain("objective.card.limit", {"limit": limit, "n": main.game_manager.turn_no})
 	else:
-		_limit_l.text = "当前第 %d 回合 · 不限回合" % main.game_manager.turn_no
+		_limit_l.text = tr.plain("objective.card.no_limit", {"n": main.game_manager.turn_no})
+
+
+## 目标文本解析：objective.* key → 文案；非 key（旧档直存中文等）原样显示（兼容读档）
+func _resolve(tr: TextDB, value: String) -> String:
+	if value.begins_with("objective.") and tr.has(value):
+		return tr.plain(value)
+	return value
 
 
 func _on_header_pressed() -> void:
@@ -124,11 +135,14 @@ func show_opening_banner() -> void:
 	if main == null or main.game_manager == null or _banner == null:
 		return
 	var obj: Dictionary = main.game_manager.objectives
+	var tr := main.text_db
 	_banner_title.text = main.level_name
 	for child: Node in _banner_lines.get_children():
 		child.queue_free()
-	for text: String in ["胜利条件：" + str(obj.get("victory", "")),
-			"失败条件：" + str(obj.get("defeat", ""))]:
+	for text: String in [tr.plain("objective.banner.victory",
+			{"text": _resolve(tr, str(obj.get("victory", "")))}),
+			tr.plain("objective.banner.defeat",
+			{"text": _resolve(tr, str(obj.get("defeat", "")))})]:
 		var l := Label.new()
 		l.text = text
 		l.add_theme_font_size_override("font_size", UITheme.FONT_BODY)

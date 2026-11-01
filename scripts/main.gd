@@ -23,6 +23,7 @@ var ai: AIController
 var saver: SaveSystem
 var catalog: CatalogDB
 var icon_db: IconDB      # 图标解析服务（底部抽屉图标接口）：技能/被动/buff/属性统一出口
+var text_db: TextDB      # 系统层文本统一出口（批次⓪）：UI 文案/显示名/胜负条件/tooltip 模板全经此查询
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
@@ -121,6 +122,10 @@ func _ready() -> void:
 	saver.main = self
 	add_child(saver)
 	_setup_camera()
+	# 系统层文本服务（批次⓪）：HUD 构建前装载——顶栏/抽屉/指令菜单/预估/地块签/目标卡的
+	# 系统文案全部经 text_db 查询（内容层技能/buff 文本仍读各自配置表，不经此类）
+	text_db = TextDB.new()
+	text_db.load_texts()
 	# 图标解析服务（底部抽屉图标接口）：HUD 构建前注入——属性格/技能行/被动与 buff 芯片
 	# 全部经 icon_db 解析（正式图→占位图→程序色块三级回退），hud 不探盘
 	icon_db = IconDB.new()
@@ -149,13 +154,13 @@ func _ready() -> void:
 		# GM 面板选关：调试覆盖战役自动选关，优先级仅次于读档
 		level_path = Main.pending_level_path
 		Main.pending_level_path = ""
-		_hint_extra += " · GM选关: " + level_path.get_file()
+		_hint_extra += text_db.plain("ui.main.hint.gm_level", {"path": level_path.get_file()})
 		hud.compose_hint(_hint_extra)
 	else:
 		var picked: Dictionary = catalog.pick_level_path(LEVEL_PATH, saver.read_progress().get("cleared_levels", []))
 		level_path = picked["path"]
 		if picked["all_cleared"]:
-			_hint_extra += " · 已全部通关"
+			_hint_extra += text_db.plain("ui.main.hint.all_cleared")
 			hud.compose_hint(_hint_extra)
 	# 读档分派（Stage 2.4）：读取按钮先置 Main.pending_load 再 reload_current_scene，
 	# 新实例在这里检测到标志后改从存档构建；读档失败（无文件/版本不符/解析失败）回退正常开局
@@ -167,12 +172,12 @@ func _ready() -> void:
 		if from_save:
 			level_path = str(data.get("level_path", level_path))
 		else:
-			_hint_extra = " · 存档读取失败，已重新开局"
+			_hint_extra = text_db.plain("ui.main.hint.load_failed")
 			hud.compose_hint(_hint_extra)
 			var repick: Dictionary = catalog.pick_level_path(LEVEL_PATH, saver.read_progress().get("cleared_levels", []))
 			level_path = repick["path"]
 			if repick["all_cleared"]:
-				_hint_extra += " · 已全部通关"
+				_hint_extra += text_db.plain("ui.main.hint.all_cleared")
 				hud.compose_hint(_hint_extra)
 	# GM 面板选关下拉与当前关卡同步（build 时 level_path 尚为空，此时才确定）
 	gm_panel.sync_level_selection()
@@ -212,7 +217,7 @@ func _ready() -> void:
 		hud.refresh_turn_label()
 		# 通关标记：progress 已含本关则追加"本关已通关"提示（只读，不写入）
 		if saver.read_progress().get("cleared_levels", []).has(level_path):
-			_hint_extra += " · 本关已通关✓"
+			_hint_extra += text_db.plain("ui.main.hint.cleared")
 			hud.compose_hint(_hint_extra)
 
 
@@ -492,10 +497,10 @@ func _set_state(s: State) -> void:
 	hud.refresh_hint()  # 提示条上下文文案随状态切换（统一经此出口，调用方不换地方）
 	if s == State.SELECTED and not _legend_selected_shown:
 		_legend_selected_shown = true
-		hud.show_legend("蓝格 = 移动范围 · 红格 = 可攻击目标")
+		hud.show_legend(text_db.plain("ui.hud.legend.move_attack"))
 	elif s == State.TARGETING and not _legend_targeting_shown:
 		_legend_targeting_shown = true
-		hud.show_legend("红格 = 合法目标 · 紫格 = 技能波及 · 右键/Esc 返回")
+		hud.show_legend(text_db.plain("ui.hud.legend.skill_target"))
 
 
 ## 回到 IDLE：清技能目标状态、取消选中、清除范围高亮（菜单/预览由 _set_state 清理）
@@ -768,7 +773,7 @@ func _on_attack_command_pressed() -> void:
 	if state != State.COMMAND or selected == null:
 		return
 	if selected.canto:
-		hud.compose_hint("突击移动后不能再攻击，只能待机")
+		hud.compose_hint(text_db.plain("ui.main.hint.assault_no_attack"))
 		return
 	targeting_mode = "attack"
 	targeting_range = selected.range
@@ -790,7 +795,7 @@ func _on_skill_menu_pressed() -> void:
 	if state != State.COMMAND or selected == null:
 		return
 	if selected.canto:
-		hud.compose_hint("突击移动后不能使用技能，只能待机")
+		hud.compose_hint(text_db.plain("ui.main.hint.assault_no_skill"))
 		return
 	hud.switch_menu_content("skill")
 	hud.show_command_menu()
@@ -915,7 +920,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	if re_action and is_instance_valid(caster):
 		caster.moved = false
 		caster.refresh_tint()
-		hud.compose_hint("武术家再行动：可再次移动/攻击（本次伤害-50%）")
+		hud.compose_hint(text_db.plain("ui.main.hint.re_action"))
 
 
 ## 阵亡清理：列表中 hp<=0 的单位移除出列；有动画层先播 death 延迟释放（演出看得完），
@@ -952,7 +957,8 @@ func _finish_action(u: Unit) -> void:
 		u.moved = false
 		u.canto = true
 		u.refresh_tint()
-		hud.compose_hint("弓骑兵可继续移动 %d 格（不能再攻击，待机结束）" % abilities.bonus_move_remaining(u))
+		hud.compose_hint(text_db.plain("ui.main.hint.bonus_move",
+			{"n": abilities.bonus_move_remaining(u)}))
 	attackable = {}
 	aoe_landing = {}
 	if board != null:
@@ -1179,7 +1185,8 @@ func _check_victory() -> void:
 func _finish_game(winner: String) -> void:
 	_reset_interaction()
 	game_manager.finish(winner)  # winner 收归 GameManager（阶段 3），存档 battle 段从 game_manager 读
-	var text := "玩家胜利！" if winner == TEAM_PLAYER else "敌人胜利！"
+	var text := text_db.plain("ui.main.victory.player") if winner == TEAM_PLAYER \
+		else text_db.plain("ui.main.victory.enemy")
 	hud.message_label.text = text
 	hud.message_label.visible = true
 	hud.end_turn_button.disabled = true
@@ -1189,7 +1196,7 @@ func _finish_game(winner: String) -> void:
 		saver.record_progress()  # 通关标记写回存档 progress.cleared_levels（玩家胜利才记录）
 		# 战役推进（阶段 5a）：延时后重载场景，新实例的选关逻辑自动选中下一未通关关；
 		# 已是最后一关则回第一关并提示"已全部通关"（pick_level_path 兜底）
-		hud.message_label.text = text + "\n即将进入下一关…"
+		hud.message_label.text = text_db.plain("ui.main.victory.next_level", {"text": text})
 		await get_tree().create_timer(2.0).timeout
 		if is_inside_tree():
 			get_tree().reload_current_scene()

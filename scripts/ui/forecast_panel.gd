@@ -164,7 +164,7 @@ func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary) -> voi
 	atk_card["panel"].visible = false
 	def_card["panel"].visible = false
 	vs.text = _skill_title(skill)
-	info.text = "命中 %d 名敌人\n各受到约 %d 点" % [hits.size(), max_dmg]
+	info.text = main.text_db.plain("forecast.aoe.info", {"n": hits.size(), "dmg": max_dmg})
 	info.visible = true
 	# 暴击率以十字范围内第一个敌人为准（不同敌人技巧不同，取代表值）；命中率概念已隐藏
 	if hits.is_empty():
@@ -203,7 +203,7 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 
 ## 预估面板中栏：显示暴击率（橙色）；命中率概念对玩家隐藏（默认 100% 必中，不显示）
 func _show_crit(attacker: Unit, target: Unit) -> void:
-	crit.text = "暴击 %d%%" % resolver.crit_rate(attacker, target)
+	crit.text = main.text_db.plain("forecast.crit", {"rate": resolver.crit_rate(attacker, target)})
 	crit.visible = true
 
 
@@ -214,7 +214,8 @@ func _hide_crit() -> void:
 ## 技能标题：技能名 + MP 消耗标注（预估面板中栏用），如 "火球术 · MP3"
 ##（2026-10-29 从 main.gd 迁入：仅预估面板使用）
 func _skill_title(def: Dictionary) -> String:
-	return "%s · MP%d" % [str(def.get("name", "")), int(def.get("mp_cost", 0))]
+	return main.text_db.plain("forecast.skill.title",
+		{"name": str(def.get("name", "")), "cost": int(def.get("mp_cost", 0))})
 
 
 ## 更新单侧卡片：名称（队伍色）、攻防、HP 文字与自绘 HP 条、伤害/恢复标签、击杀标识
@@ -240,7 +241,8 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 		card["portrait_fb"].text = main.icon_db.first_char(u.unit_name) if main.icon_db != null else "?"
 		card["portrait"].visible = false
 		card["portrait_fb"].visible = true
-	card["stats"].text = "攻 %d　防 %d" % [u.eff_atk(), u.eff_def()]  # eff_*：buff 修正后值（与结算同口径）
+	card["stats"].text = main.text_db.plain("forecast.stats.line",
+		{"atk": u.eff_atk(), "def": u.eff_def()})  # eff_*：buff 修正后值（与结算同口径）
 	# HP 文字：击杀时红色大字
 	card["hp_text"].text = "HP %d → %d" % [u.hp, remain_hp]
 	if lethal:
@@ -265,26 +267,29 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	dmg_rect.size = Vector2(dmg_w, bar.size.y)
 	# 伤害/恢复标签（HP 条下方一行 16px）：四态显示
 	var dmg_label: Label = card["dmg_label"]
+	var tr := main.text_db
 	if mode == "none":
 		# 仅攻击方可能走到这里：无反击
-		dmg_label.text = "无反击"
+		dmg_label.text = tr.plain("forecast.dmg.none")
 		dmg_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55))
 	elif is_heal:
 		if value <= 0:
 			# 满血目标：恢复 0，灰色提示（HP 文字仍显示 "HP 20 → 20"）
-			dmg_label.text = "目标HP已满"
+			dmg_label.text = tr.plain("forecast.dmg.full_hp")
 			dmg_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55))
 		else:
-			dmg_label.text = "恢复 %d 点" % value
+			dmg_label.text = tr.plain("forecast.dmg.heal", {"n": value})
 			dmg_label.add_theme_color_override("font_color", Color(0.35, 0.9, 0.45))
 	elif lethal:
-		dmg_label.text = "受到 %d 点%s · 击杀！" % [value, "反击" if mode == "counter" else "伤害"]
+		var kind := tr.plain("forecast.dmg.kind.counter") if mode == "counter" \
+			else tr.plain("forecast.dmg.kind.damage")
+		dmg_label.text = tr.plain("forecast.dmg.kill", {"n": value, "kind": kind})
 		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
 	elif mode == "counter":
-		dmg_label.text = "受到 %d 点反击" % value
+		dmg_label.text = tr.plain("forecast.dmg.counter", {"n": value})
 		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
 	else:
-		dmg_label.text = "受到 %d 点伤害" % value
+		dmg_label.text = tr.plain("forecast.dmg.hit", {"n": value})
 		dmg_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
 	# 击杀标识：卡片边框变红 + 右上角金色"击杀！"徽章
 	card["style"].border_color = Color(0.9, 0.25, 0.2) if lethal else Color(0.35, 0.35, 0.35)
@@ -384,7 +389,7 @@ func _build_card() -> Dictionary:
 
 	# 击杀徽章：金色大字，默认隐藏，右上区（避让头像位：左移 + 缩一号）
 	var badge := Label.new()
-	badge.text = "击杀！"
+	badge.text = main.text_db.plain("forecast.badge.kill")
 	badge.position = Vector2(247, 7)
 	badge.add_theme_font_size_override("font_size", UITheme.SPX(18))
 	badge.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
