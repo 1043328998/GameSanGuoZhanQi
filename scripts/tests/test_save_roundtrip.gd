@@ -11,7 +11,8 @@ extends SceneTree
 ## ④ v3 旧档迁移：单位 "speed"（速）键经 _migrate_v3_to_v4 移除
 ## ⑤ v4 旧档迁移：单位无 "buffs" 字段的旧档经 _migrate_v4_to_v5 补空数组（阶段 B）
 ##
-## 注意：本测试会真实读写 user://savegame.json。前置先把玩家真实存档读进内存、结束时原样写回，
+## 注意：本测试会真实读写 user://savegame.json 与 user://save_slots/ 槽位文件。
+## 前置把玩家真实存档（进度文件 + 全部槽位）读进内存、结束时原样写回，
 ## 避免开发者本地存档被测试覆盖。
 ##
 ## 运行：godot --headless --path D:\game-01 -s res://scripts/tests/test_save_roundtrip.gd
@@ -21,8 +22,9 @@ const SAVE_PATH := "user://savegame.json"
 var m
 var checks := 0
 var failures := 0
-var _orig_save_text := ""   # 玩家真实存档内容（"" = 测试前无存档）
+var _orig_save_text := ""      # 玩家真实进度文件内容（"" = 测试前无文件）
 var _had_save := false
+var _orig_slots := {}          # 玩家真实槽位文件 文件名 → 文本（测试前槽位目录可能不存在）
 
 
 func _initialize() -> void:
@@ -44,6 +46,10 @@ func _backup_save() -> void:
 		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
 		_orig_save_text = f.get_as_text()
 		f.close()
+	# 槽位目录与文件（存读档列表化后，战斗快照写 user://save_slots/slot_N.json）
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(SaveSystem.SLOTS_DIR)):
+		for name: String in DirAccess.get_files_at(SaveSystem.SLOTS_DIR):
+			_orig_slots[name] = FileAccess.get_file_as_string(SaveSystem.SLOTS_DIR + name)
 
 
 func _restore_save() -> void:
@@ -53,6 +59,22 @@ func _restore_save() -> void:
 		f.close()
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	# 槽位恢复：备份过的原样写回；测试新建的多余文件删除（含清空残留的目录）
+	var cur := DirAccess.get_files_at(SaveSystem.SLOTS_DIR) if \
+		DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(SaveSystem.SLOTS_DIR)) \
+		else PackedStringArray()
+	for name: String in cur:
+		if _orig_slots.has(name):
+			var f2 := FileAccess.open(SaveSystem.SLOTS_DIR + name, FileAccess.WRITE)
+			f2.store_string(_orig_slots[name])
+			f2.close()
+		else:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SaveSystem.SLOTS_DIR + name))
+	for name: String in _orig_slots.keys():  # 备份有而目录里已没有的（理论上不存在）也补回
+		if not cur.has(name):
+			var f3 := FileAccess.open(SaveSystem.SLOTS_DIR + name, FileAccess.WRITE)
+			f3.store_string(_orig_slots[name])
+			f3.close()
 
 
 func _run() -> void:
@@ -90,14 +112,15 @@ func _run() -> void:
 	m.game_manager.advance_turn()
 	var expected := _snapshot_state(m)
 
-	m.saver.save_game()
-	_check(FileAccess.file_exists(SAVE_PATH), "保存：存档文件已写入")
+	m.saver.save_game(1)
+	_check(FileAccess.file_exists(SaveSystem.slot_path(1)), "保存：槽位1 存档文件已写入")
 
-	# 模拟生产读档路径：Main.pending_load（static）+ 重建实例，
+	# 模拟生产读档路径：Main.pending_load + pending_load_path（槽位路径，static）+ 重建实例，
 	# 新实例 _ready 检测标志后走"从存档构建世界 → restore_battle_state"全链
 	m.queue_free()
 	await process_frame
 	Main.pending_load = true
+	Main.pending_load_path = SaveSystem.slot_path(1)
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
@@ -107,6 +130,7 @@ func _run() -> void:
 		_finish()
 		return
 	_check(Main.pending_load == false, "读档：pending_load 已复位")
+	_check(Main.pending_load_path == "", "读档：pending_load_path 已复位")
 
 	# ① 快照往返：逐字段比对（单位字段级 + 回合状态级）
 	var actual := _snapshot_state(m)

@@ -1,16 +1,23 @@
 class_name SaveSystem
 extends Node
-## 存档系统（Step 2.6 前半从 main.gd 迁出）：战斗快照序列化 / 读取、通关进度、读档状态恢复、存读按钮回调。
+## 存档系统（Step 2.6 前半从 main.gd 迁出）：战斗快照序列化 / 读取、通关进度、读档状态恢复。
 ## 经 main 引用读写全部状态（turn_no/game_over/winner/busy/board/units/game_manager/UI），自身只持
 ## 存档格式常量与文件 I/O——存档格式变更只改本文件（版本迁移钩子挂 SAVE_VERSION，见阶段 5）。
 ##
-## 存档为完全自包含的单文件 JSON：version + saved_at + battle 段 + progress 段。
-## battle 段 = 棋盘快照（grid/terrains/level_name/level_path）+ 回合状态 + 全部存活单位最终结算值，
-## 读档直建单位、不再重算职业公式与被动，保证存读严格一致；
-## progress 段 = 通关标记（玩家胜利时去重写入）。
-## user:// 在 Windows 下解析到 %APPDATA%\Godot\app_userdata\<项目名>\savegame.json（项目名以 project.godot 的 config/name 为准）。
+## 2026-11-01 存读档列表化：战斗快照存槽位文件 user://save_slots/slot_N.json（N=1..MAX_SLOTS，
+## 结构 = version + saved_at + battle 段，与旧单存档同构）；SAVE_PATH（savegame.json）退化为
+## 全局进度容器（只留 progress 段 = 通关标记，旧版兼任战斗存档的 battle 段由 _migrate_legacy_save
+## 自动迁移到槽位 1）。battle 段 = 棋盘快照（grid/terrains/level_name/level_path）+ 回合状态 +
+## 全部存活单位最终结算值，读档直建单位、不再重算职业公式与被动，保证存读严格一致。
+## 面板/按钮接线在 ui/slots_panel.gd；读档分发经 Main.pending_load_path（static）+ 场景重载。
+## user:// 在 Windows 下解析到 %APPDATA%\Godot\app_userdata\<项目名>\（项目名以 project.godot 的 config/name 为准）。
 
 const SAVE_PATH := "user://savegame.json"
+# 存档槽（2026-11-01 存读档列表化）：战斗快照存 user://save_slots/slot_N.json（N=1..MAX_SLOTS），
+# SAVE_PATH 退化为全局进度容器（只留 progress 段；旧版兼任战斗存档，见 _migrate_legacy_save 自动迁移）
+const SLOTS_DIR := "user://save_slots/"
+const MAX_SLOTS := 8
+const GM_SETTINGS_PATH := "user://gm_debug.json"  # GM 调试设置（默认启动关卡等）：独立于存档，不触碰存档版本
 const SAVE_VERSION := 5  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
 # 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；
 #         v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）；
@@ -21,9 +28,14 @@ const SAVE_VERSION := 5  # 存档结构版本号：读档时经迁移钩子逐�
 var main: Main
 
 
-## 序列化当前战斗状态并写入存档；成功后在顶部提示追加"已保存 HH:MM:SS"
-## 仅在玩家回合可操作时可达（保存按钮在 busy / game_over 时禁用）
-func save_game() -> void:
+## 槽位 N 的文件路径（1 起；越界由调用方 clamp 到 1..MAX_SLOTS）
+static func slot_path(slot: int) -> String:
+	return SLOTS_DIR + "slot_%d.json" % slot
+
+
+## 序列化当前战斗状态并写入指定槽位；成功后在顶部提示追加"槽位N 已保存 HH:MM:SS"
+## 仅在玩家回合可操作时可达（保存按钮在 busy / game_over 时禁用，面板层再兜底）
+func save_game(slot := 1) -> void:
 	# 地形序列化走 board.serialize_terrains（Stage 2.6）：union terrains + heights，h>1 输出 "type#h"
 	var terrains_serial: Dictionary = main.board.serialize_terrains()
 	var unit_arr: Array = []
@@ -50,6 +62,7 @@ func save_game() -> void:
 			"range": u.range,
 			"technique": u.technique,
 			"skills": u.skills.duplicate(),
+			"talents": u.talents.duplicate(),
 			"cooldowns": u.cooldowns.duplicate(),
 			"moved": u.moved,
 			"mp_regen_bonus": u.mp_regen_bonus,
@@ -81,47 +94,114 @@ func save_game() -> void:
 		"battle": battle,
 		"progress": read_progress(),
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var slot_n := clampi(slot, 1, MAX_SLOTS)
+	_ensure_slots_dir()
+	var path := slot_path(slot_n)
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		push_error("存档写入失败: " + SAVE_PATH)
+		push_error("存档写入失败: " + path)
 		main._hint_extra = " · 存档写入失败"
 		main.hud.compose_hint(main._hint_extra)
 		return
 	f.store_string(JSON.stringify(save, "  "))
 	f.close()
-	main._hint_extra = " · 已保存 " + save["saved_at"].substr(11, 8)
+	main._hint_extra = " · 槽位%d 已保存 " % slot_n + save["saved_at"].substr(11, 8)
 	main.hud.compose_hint(main._hint_extra)
 
 
-## 保存按钮回调：busy（移动补间/敌人回合）或 game_over 时禁用，由按钮 disabled 保证，这里再兜底
-func on_save_pressed() -> void:
-	if main.busy or main.game_manager.game_over:
+## 槽位目录不存在则创建（user:// 首访时无此目录，FileAccess.WRITE 不会自动建目录）
+static func _ensure_slots_dir() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SLOTS_DIR))
+
+
+## 存档槽列表（供 SlotsPanel 渲染）：逐槽读取元数据（时间/关卡/回合/存活数），
+## 不解析单位明细——槽文件最大也就几十 KB，整文件 parse 一次足够快。
+## 返回 8 项定长数组（与槽位号一一对应），每项：
+## {slot, path, exists, valid, saved_at, level_name, turn_no, player_count, enemy_count}
+## valid=false = 文件在但 JSON 损坏/无 battle 段（仍可被覆盖保存或删除）
+func list_slots() -> Array[Dictionary]:
+	_migrate_legacy_save()
+	_ensure_slots_dir()
+	var out: Array[Dictionary] = []
+	for i in range(1, MAX_SLOTS + 1):
+		var info := {"slot": i, "path": slot_path(i), "exists": false, "valid": false,
+			"saved_at": "", "level_name": "", "turn_no": 0,
+			"player_count": 0, "enemy_count": 0}
+		if FileAccess.file_exists(info["path"]):
+			info["exists"] = true
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(info["path"]))
+			if parsed is Dictionary and not (parsed as Dictionary).get("battle", {}).is_empty():
+				var battle: Dictionary = (parsed as Dictionary)["battle"]
+				info["valid"] = true
+				info["saved_at"] = str((parsed as Dictionary).get("saved_at", ""))
+				info["level_name"] = str(battle.get("level_name", ""))
+				info["turn_no"] = int(battle.get("turn_no", 0))
+				for u: Variant in battle.get("units", []):
+					if typeof(u) == TYPE_DICTIONARY:
+						if str((u as Dictionary).get("team", "")) == "player":
+							info["player_count"] += 1
+						else:
+							info["enemy_count"] += 1
+		out.append(info)
+	return out
+
+
+## 旧版单存档自动迁移：savegame.json 若还带 battle 段（旧版战斗存档兼任格式），
+## 且槽位 1 空闲 → 整体搬到槽位 1（版本号随文件走，读取时照常过迁移钩子），
+## 并剥掉 savegame.json 的 battle 段（progress 保留，读档入口从此只认槽位文件）。
+## 幂等：槽位 1 被占用或无 battle 段都是零操作
+func _migrate_legacy_save() -> void:
+	if FileAccess.file_exists(slot_path(1)) or not FileAccess.file_exists(SAVE_PATH):
 		return
-	save_game()
-
-
-## 读取按钮回调：无档给提示；有档则置读档标志并重载当前场景，新实例在 _ready 里走读档构建
-func on_load_pressed() -> void:
-	if main.busy:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if not parsed is Dictionary:
 		return
-	if not FileAccess.file_exists(SAVE_PATH):
-		main._hint_extra = " · 没有存档"
-		main.hud.compose_hint(main._hint_extra)
+	var battle: Dictionary = (parsed as Dictionary).get("battle", {})
+	if battle.is_empty():
 		return
-	Main.pending_load = true
-	main.get_tree().reload_current_scene()
+	_ensure_slots_dir()
+	var slot_file := {
+		"version": (parsed as Dictionary).get("version", SAVE_VERSION),
+		"saved_at": (parsed as Dictionary).get("saved_at", ""),
+		"battle": battle,
+	}
+	var f := FileAccess.open(slot_path(1), FileAccess.WRITE)
+	if f == null:
+		push_error("旧档迁移写入失败: " + slot_path(1))
+		return
+	f.store_string(JSON.stringify(slot_file, "  "))
+	f.close()
+	(parsed as Dictionary).erase("battle")
+	var f2 := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f2 == null:
+		push_error("旧档迁移回写失败: " + SAVE_PATH)
+		return
+	f2.store_string(JSON.stringify(parsed, "  "))
+	f2.close()
 
 
-## 从存档读取 battle 段；无文件 / 版本不可迁移 / 解析失败返回 {}（调用方回退正常开局）
+## 删除指定槽位文件；文件不存在返回 false
+func delete_slot(slot: int) -> bool:
+	var path := slot_path(clampi(slot, 1, MAX_SLOTS))
+	if not FileAccess.file_exists(path):
+		return false
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK
+
+
+## 从存档文件读取 battle 段；无文件 / 版本不可迁移 / 解析失败返回 {}（调用方回退正常开局）
+## path 缺省 SAVE_PATH：旧版单存档路径仍可读（迁移测试与兼容入口用）；
+## 生产读档走槽位文件（main 经 Main.pending_load_path 传入槽位路径）
 ## 版本迁移（阶段 5b）：match 逐版本升级，今后每次存档结构变更 = 版本号 +1 + 新增一个
 ## _migrate_vN_to_vN+1，旧档永远可读；未知版本拒绝读取
-func load_battle_from_save() -> Dictionary:
-	if not FileAccess.file_exists(SAVE_PATH):
+func load_battle_from_save(path := SAVE_PATH) -> Dictionary:
+	if path.is_empty():
+		path = SAVE_PATH  # 编程直调未传路径（未走 on_load_pressed）回退旧版单存档路径
+	if not FileAccess.file_exists(path):
 		return {}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(path, FileAccess.READ)
 	var data = JSON.parse_string(f.get_as_text())
 	if data == null or typeof(data) != TYPE_DICTIONARY:
-		push_warning("存档解析失败: " + SAVE_PATH)
+		push_warning("存档解析失败: " + path)
 		return {}
 	match int(data.get("version", 0)):
 		1:
@@ -145,9 +225,36 @@ func load_battle_from_save() -> Dictionary:
 			return {}
 	var battle: Dictionary = data.get("battle", {})
 	if battle.is_empty():
-		push_warning("存档缺少 battle 段: " + SAVE_PATH)
+		push_warning("存档缺少 battle 段: " + path)
 		return {}
 	return battle
+
+
+## 保存按钮回调（系统菜单直连，槽位版）：busy/game_over 时按钮已禁用，这里再兜底——
+## 兜底必须给提示：静默跳过会让玩家误以为已存，下次读档才发现存的不是这局
+func on_save_pressed(slot := 1) -> void:
+	if main.busy or main.game_manager.game_over:
+		main._hint_extra = " · 行动结算中，稍后再存档" if main.busy else " · 终局后不可存档"
+		main.hud.compose_hint(main._hint_extra)
+		return
+	save_game(slot)
+
+
+## 读取按钮回调（系统菜单直连，槽位版）：先做一次旧版单存档自动迁移，再校验槽位文件、
+## 置读档标志（槽位路径随标志走 static 传递）并重载场景，新实例在 _ready 里走读档构建
+func on_load_pressed(slot := 1) -> void:
+	if main.busy:
+		main._hint_extra = " · 行动结算中，稍后再读取"
+		main.hud.compose_hint(main._hint_extra)
+		return
+	_migrate_legacy_save()
+	if not FileAccess.file_exists(slot_path(slot)):
+		main._hint_extra = " · 没有存档"
+		main.hud.compose_hint(main._hint_extra)
+		return
+	Main.pending_load = true
+	Main.pending_load_path = slot_path(slot)
+	main.get_tree().reload_current_scene()
 
 
 ## v1 → v2 迁移（阶段 5b）：旧档缺省字段在此显式补默认值，单位读档代码不再散落兼容分支。
@@ -221,6 +328,38 @@ func read_progress() -> Dictionary:
 	return {"cleared_levels": out}
 
 
+## 读取 GM 调试设置全文；无文件/解析失败返回空字典（调用方按缺省处理）
+func read_gm_settings() -> Dictionary:
+	if not FileAccess.file_exists(GM_SETTINGS_PATH):
+		return {}
+	var f := FileAccess.open(GM_SETTINGS_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		push_warning("GM 设置解析失败: " + GM_SETTINGS_PATH)
+		return {}
+	return data
+
+
+## 读取 GM 默认启动关卡路径；未设置返回 ""
+func read_gm_default_level() -> String:
+	return str(read_gm_settings().get("default_level", ""))
+
+
+## 写入/清除 GM 默认启动关卡：path 为空 = 清除设置，其余键保留
+func write_gm_default_level(path: String) -> void:
+	var settings := read_gm_settings()
+	if path == "":
+		settings.erase("default_level")
+	else:
+		settings["default_level"] = path
+	var f := FileAccess.open(GM_SETTINGS_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("GM 设置写入失败: " + GM_SETTINGS_PATH)
+		return
+	f.store_string(JSON.stringify(settings, "  "))
+	f.close()
+
+
 ## 玩家胜利时把当前关卡写入 progress.cleared_levels（去重保留其余已通关关卡）；
 ## 无存档文件时新建一个只含 progress 的档（无 battle 段，不可读档，仅作通关标记保存）
 func record_progress() -> void:
@@ -252,7 +391,10 @@ func restore_battle_state(data: Dictionary) -> void:
 	main.hud.refresh_turn_label()
 	if main.game_manager.game_over:
 		# 终局存档：直接复现终局画面与冻结态（终局时保存按钮已禁用，此分支仅供调试直存）
-		main.hud.message_label.text = "玩家胜利！" if main.game_manager.winner == main.TEAM_PLAYER else "敌人胜利！"
+		# 胜负文案与 main._finish_game 同走 text_db（同一 key，杜绝两条文案路径漂移）
+		var key := "ui.main.victory.player" if main.game_manager.winner == main.TEAM_PLAYER \
+			else "ui.main.victory.enemy"
+		main.hud.message_label.text = main.text_db.plain(key)
 		main.hud.message_label.visible = true
 		main.hud.end_turn_button.disabled = true
 		main.hud.set_save_enabled(false)
