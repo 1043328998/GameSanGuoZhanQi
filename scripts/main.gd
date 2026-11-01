@@ -675,12 +675,14 @@ func _start_move(u: Unit, dest: Vector2i) -> void:
 	var path := board.find_path(board.world_to_grid(u.position), dest, u.size, Rules.path_blocked(u, units))
 	if not path.is_empty():
 		u.moved_cells += path.size()  # 每段一格：本回合累计移动格数（能力用）
+		u.play_action("move")  # 批次③：序列帧移动动画（无动画层零副作用）
 		var tw := create_tween()
 		for p in path:
 			# 每个路径段按移动方向更新朝向（tween_callback 在段起点触发，贴图存在时有转向视觉效果）
 			tw.tween_callback(Callable(u, "face_toward").bind(p))
 			tw.tween_property(u, "position", board.grid_to_world(p), 0.12)
 		await tw.finished
+		u.play_action("idle")  # 批次③：到位回待机
 		if u.canto:
 			# 弓骑兵突击移动完成后即行动完毕（置灰），防止"取消再移动"刷移动力
 			u.moved = true
@@ -727,12 +729,14 @@ func _undo_move() -> void:
 	var path := board.find_path(board.world_to_grid(selected.position), move_from_cell, selected.size, Rules.path_blocked(selected, units))
 	if not path.is_empty():
 		selected.moved_cells = move_from_moved_cells  # 回滚步数累计
+		selected.play_action("move")  # 批次③：撤销移动同样播移动动画
 		var tw := create_tween()
 		for p in path:
 			# 撤销移动同样逐段更新朝向（与正向移动一致）
 			tw.tween_callback(Callable(selected, "face_toward").bind(p))
 			tw.tween_property(selected, "position", board.grid_to_world(p), 0.1)
 		await tw.finished
+		selected.play_action("idle")
 	busy = false
 	# 回到 SELECTED：_select_unit 会按还原后的 position 重新计算移动范围
 	_select_unit(selected)
@@ -883,6 +887,8 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		caster.face_toward(targeting.aoe_center_cell(caster, def, target))
 	else:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
+	caster.play_action("cast")  # 批次③：技能宣告（吟唱）动作（无动画层零副作用）
+	vfx.spawn_skill_banner(caster.position, str(def.get("name", "技能")))  # 技能名宣告横幅
 	# 效果结算：effects 列表顺序即时点（首条 = 释放前，末条 = 释放后）；致死清理与面板刷新走 executor 信号
 	await executor.execute(caster, def, target)
 	# 冷却从释放当回合开始计
@@ -901,13 +907,25 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		hud.compose_hint("武术家再行动：可再次移动/攻击（本次伤害-50%）")
 
 
-## 阵亡清理：列表中 hp<=0 的单位延迟移除，移除前刷新面板（显示 HP 0）
+## 阵亡清理：列表中 hp<=0 的单位移除出列；有动画层先播 death 延迟释放（演出看得完），
+## 静态回退（色块/静态贴图）立即释放——移除出列即刻生效，AI/规则不再命中尸体，延迟仅为视觉
 func _remove_dead(list: Array) -> void:
 	for u: Unit in list:
 		if is_instance_valid(u) and u.hp <= 0:
 			hud.refresh_panel_if_showing(u)
 			units.erase(u)
-			u.queue_free()
+			if u.has_animation():
+				u.play_action("death")
+				_defer_free_unit(u)
+			else:
+				u.queue_free()
+
+
+## 延迟释放（批次③）：death 动画播完再 queue_free；场景可能已重载，is_instance_valid 兜底
+func _defer_free_unit(u: Unit) -> void:
+	await get_tree().create_timer(0.9).timeout
+	if is_instance_valid(u):
+		u.queue_free()
 
 
 ## 行动完毕收尾（普攻与技能共用，避免两处漂移）：

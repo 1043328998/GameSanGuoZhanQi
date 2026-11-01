@@ -118,3 +118,18 @@ func flash_status(u: Unit, is_debuff := false) -> void:
 	var tw := create_tween()
 	tw.tween_property(u, "modulate", tint, 0.08)
 	tw.tween_property(u, "modulate", Color.WHITE, 0.16)
+
+
+## 技能宣告横幅（批次③）：施法者头顶金色技能名大飘字——天地劫式"宣告"演出，与伤害飘字错开
+func spawn_skill_banner(world_pos: Vector2, skill_name: String) -> void:
+	var l := Label.new()
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.text = "✦ " + skill_name + " ✦"
+	l.add_theme_font_size_override("font_size", 28)
+	l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	l.position = world_pos + Vector2(-40, -cell_size_half() - 14)
+	add_child(l)
+	var tw := create_tween()
+	tw.tween_property(l, "position", l.position + Vector2(0, -44), 1.1)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 1.1)
+	tw.tween_callback(l.queue_free)

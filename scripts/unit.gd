@@ -69,6 +69,16 @@ var _pulse_t := 0.0                 # 选中呼吸动画相位（P1：选中框�
 var _hp_text: Label           # HP 数字（P2：画进 HP 条内，白字黑描边——头顶大数字标签已删除）
 var _hp_inset := 1.0          # HP 条填充内边距（1=常规；大型单位 3，给 2px 金框留位）
 var _sprite: Sprite2D        # 贴图渲染层（有贴图时显示、隐藏 _body；无贴图隐藏）
+# ---- 序列帧动画层（批次③）：目录约定 assets/characters/<sprite_id>/<action>_<dir>.png 横向条带 ----
+# 入场券 = 目录下存在 idle_down.png；动作集 idle/move/attack/cast/hit/death，anim.json 可覆盖 fps/loop
+var _anim: AnimatedSprite2D = null    # 动画渲染层（动画模式时取代 _sprite 显示，两者互斥）
+var _anim_frames: SpriteFrames = null # 运行时构建的帧集（null = 无动画目录，走静态回退）
+var _anim_attempted := false          # 帧集探测只做一次（防每帧探盘）
+var _anim_meta: Dictionary = {}       # anim.json 元数据（动作级 fps/loop 覆盖）
+var _anim_flip: Dictionary = {}       # 动画名 -> 是否水平翻转（left/right 互为回退时）
+var _anim_tex_size := 32              # 帧边长（条带方形帧，首条装载记录）
+var _anim_action := "idle"            # 当前动作（face_toward 换向时保持动作只换方向）
+var _anim_dead := false               # 阵亡态：death 播完停末帧，拒绝再切动作
 var _buff_marks: HBoxContainer  # 常驻 buff 指示行（单位头顶上方；红框减益/绿框增益 + 剩余回合角标）
 var icon_db: IconDB         # P3 职业图标解析（main._spawn_unit 注入；测试裸建 Unit 时为 null，走首字兜底）
 var _class_chip: PanelContainer  # P3 敌我识别第一层：血条左侧职业图标芯片（边框 = 队伍色；图标缺省职业首字兜底）
@@ -298,6 +308,13 @@ func _build_visuals() -> void:
 	_sprite.position = vo
 	add_child(_sprite)
 	move_child(_sprite, 1)
+	# 序列帧动画层（批次③）：与 _sprite 同层互斥——有动画目录时动画层接管显示，无目录时本层恒隐藏
+	_anim = AnimatedSprite2D.new()
+	_anim.position = vo
+	_anim.visible = false
+	_anim.animation_finished.connect(_on_anim_finished)
+	add_child(_anim)
+	move_child(_anim, 1)
 	_update_sprite()
 
 	# 常驻 buff 指示行（单位头顶上方，任何选中状态下都可见）：
@@ -375,7 +392,22 @@ func _load_dir_tex(suffix: String) -> Texture2D:
 
 
 ## 按回退链解析结果同步 Sprite2D 与色块显隐：有贴图显 Sprite2D 隐 _body，全链缺失回退色块
+## 批次③：动画目录存在时 AnimatedSprite2D 动画层整体接管（静态贴图/色块回退链原样保留）
 func _update_sprite() -> void:
+	# 动画模式：idle_down.png 是入场券（_ensure_anim_frames 一次性探测构建）
+	if sprite_id != "" and _ensure_anim_frames() != null:
+		if _anim != null:
+			if _sprite != null:
+				_sprite.visible = false
+			if _body != null:
+				_body.visible = false
+			var target := float(cell_size * size - 10)
+			_anim.scale = Vector2(target / float(_anim_tex_size), target / float(_anim_tex_size))
+			_anim.visible = true
+			_refresh_anim_direction()
+		return
+	if _anim != null:
+		_anim.visible = false
 	var resolved: Array = _facing_texture()
 	var tex: Texture2D = resolved[0]
 	if tex == null:
@@ -446,6 +478,8 @@ func refresh_tint() -> void:
 		_body.modulate = Color(0.45, 0.45, 0.45) if moved else Color.WHITE
 	if _sprite != null:
 		_sprite.modulate = _body.modulate if _body != null else Color.WHITE
+	if _anim != null:
+		_anim.modulate = _body.modulate if _body != null else Color.WHITE
 	# P2：血蓝条随整组降饱和（HP 数字是条内子节点，随底框一并处理）
 	if _hp_bar_bg != null:
 		_hp_bar_bg.modulate = _body.modulate if _body != null else Color.WHITE
@@ -652,3 +686,150 @@ func _make_buff_mark(b: BattleBuff) -> Panel:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(l)
 	return p
+
+
+# ---------------- 序列帧动画系统（批次③） ----------------
+# 目录约定：assets/characters/<sprite_id>/<action>_<dir>.png（横向条带，方形帧）
+# 动作集：idle(循环) / move(循环) / attack / cast(技能宣告) / hit / death（非循环，播完回 idle，death 停末帧）
+# 可选 anim.json：{"idle": {"fps": 8, "loop": true}, ...} 逐动作覆盖默认值
+# 回退链：无 idle_down.png = 无动画目录 → 静态贴图/色块逻辑原样运行（永不破图）
+
+const ANIM_ACTIONS := ["idle", "move", "attack", "cast", "hit", "death"]
+const ANIM_FPS_DEFAULT := 8
+
+
+## 播放动作（公开口，main/AI/结算链调用）：非循环动作播完自动回 idle，death 停末帧且拒绝再切换；
+## 无动画层（静态贴图/色块回退）时零副作用——所有调用点无需判空
+func play_action(action: String) -> void:
+	if _anim == null or _anim_dead:
+		return
+	if _ensure_anim_frames() == null:
+		return
+	if not ANIM_ACTIONS.has(action):
+		action = "idle"
+	_anim_action = action
+	if action == "death":
+		_anim_dead = true
+	_refresh_anim_direction()
+	if not _anim.is_playing():
+		_anim.play()
+
+
+## 是否处于序列帧动画模式（main 阵亡清理用：动画层播 death 延迟释放，静态回退立即释放）
+func has_animation() -> bool:
+	return _anim != null and _anim_frames != null and _anim.visible
+
+
+## 非循环动作播完统一回 idle（death 停末帧不动）
+func _on_anim_finished() -> void:
+	if _anim_dead:
+		return
+	if _anim_action != "idle":
+		_anim_action = "idle"
+		_refresh_anim_direction()
+
+
+## 一次性探测并构建帧集：入场券 = 目录下 idle_down.png 存在；构建失败置 null 走静态回退
+func _ensure_anim_frames() -> SpriteFrames:
+	if _anim_frames != null:
+		return _anim_frames
+	if _anim_attempted:
+		return null
+	_anim_attempted = true
+	if sprite_id == "":
+		return null
+	var dir := CHAR_DIR + sprite_id + "/"
+	if _load_anim_tex(dir + "idle_down.png") == null:
+		return null
+	# anim.json 元数据（可选，逐动作 fps/loop 覆盖）
+	var meta_path := dir + "anim.json"
+	if FileAccess.file_exists(meta_path):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
+		if typeof(parsed) == TYPE_DICTIONARY:
+			_anim_meta = parsed
+	var frames := SpriteFrames.new()
+	frames.remove_animation("default")  # 空置默认动画，全部动画名自建
+	var any := false
+	for action: String in ANIM_ACTIONS:
+		if _load_action_anims(frames, dir, action):
+			any = true
+	if not any:
+		return null
+	_anim_frames = frames
+	return frames
+
+
+## 为某动作装载四向动画：方向回退链与静态贴图同哲学（left→right(flip)→down，up→down，right→left(flip)→down）
+func _load_action_anims(frames: SpriteFrames, dir_path: String, action: String) -> bool:
+	var any := false
+	var chains := {
+		"down": ["down"],
+		"up": ["up", "down"],
+		"right": ["right", "left"],
+		"left": ["left", "right"],
+	}
+	for d: String in ["down", "up", "left", "right"]:
+		var tex: Texture2D = null
+		var flip := false
+		for cand: String in chains[d]:
+			tex = _load_anim_tex(dir_path + action + "_" + cand + ".png")
+			if tex != null:
+				flip = cand != d  # 互为镜像回退时翻转（left 用 right 的条带翻转等）
+				break
+		if tex == null:
+			continue
+		_add_anim(frames, action + "_" + d, tex, flip)
+		any = true
+	return any
+
+
+## 把一条横向条带加进帧集：方形帧（帧边长 = 条带高度），帧数 = 宽/高；anim.json 按动作给 fps/loop
+func _add_anim(frames: SpriteFrames, name: String, tex: Texture2D, flip: bool) -> void:
+	var img := tex.get_image()
+	var fw := img.get_height()
+	if fw <= 0 or img.get_width() % fw != 0:
+		fw = img.get_width()
+	_anim_tex_size = fw
+	var count := maxi(1, img.get_width() / fw)
+	frames.add_animation(name)
+	var action := name.get_slice("_", 0)
+	var meta: Dictionary = _anim_meta.get(action, {})
+	if typeof(meta) != TYPE_DICTIONARY:
+		meta = {}
+	frames.set_animation_speed(name, float(meta.get("fps", ANIM_FPS_DEFAULT)))
+	frames.set_animation_loop(name, bool(meta.get("loop", action == "idle" or action == "move")))
+	for i: int in range(count):
+		var at := AtlasTexture.new()
+		at.atlas = tex
+		at.region = Rect2(i * fw, 0, fw, fw)
+		frames.add_frame(name, at)
+	_anim_flip[name] = flip
+
+
+## 换向同步：按当前动作 + 朝向解析动画名（带回退），保持帧位不重头播（移动中转向不跳帧）
+func _refresh_anim_direction() -> void:
+	if _anim == null or _anim_frames == null:
+		return
+	var suffix := "down"
+	match facing:
+		Facing.UP: suffix = "up"
+		Facing.LEFT: suffix = "left"
+		Facing.RIGHT: suffix = "right"
+	var name := _anim_action + "_" + suffix
+	if not _anim_frames.has_animation(name):
+		name = _anim_action + "_down"
+	if not _anim_frames.has_animation(name):
+		return
+	_anim.flip_h = bool(_anim_flip.get(name, false))
+	if _anim.animation == name:
+		return
+	var f := _anim.frame
+	_anim.play(name)
+	_anim.frame = mini(f, _anim_frames.get_frame_count(name) - 1)
+
+
+## 加载动画条带（同静态链探针：FileAccess 探真实文件 + ResourceLoader 验可加载，防缓存假阳性）
+func _load_anim_tex(path: String) -> Texture2D:
+	if not FileAccess.file_exists(path) or not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D

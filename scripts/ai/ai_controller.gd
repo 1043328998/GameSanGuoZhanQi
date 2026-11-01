@@ -228,12 +228,14 @@ func enemy_move_to(enemy: Unit, cell: Vector2i) -> bool:
 	if path.is_empty():
 		return false  # 防御：不可达（正常不会发生，落点均来自同一 BFS 可达集）
 	enemy.moved_cells += path.size()  # 本回合累计移动格数（冲锋/不动增幅能力用，与玩家移动同口径）
+	enemy.play_action("move")  # 批次③：序列帧移动动画（无动画层零副作用）
 	var tw := create_tween()
 	for p: Vector2i in path:
 		# 敌人移动同样逐段更新朝向（与玩家移动一致）
 		tw.tween_callback(Callable(enemy, "face_toward").bind(p))
 		tw.tween_property(enemy, "position", board.grid_to_world(p), 0.12)
 	await tw.finished
+	enemy.play_action("idle")  # 批次③：到位回待机
 	await get_tree().create_timer(0.15).timeout
 	return true
 

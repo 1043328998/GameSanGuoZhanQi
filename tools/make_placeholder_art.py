@@ -5,9 +5,11 @@
 用法（在项目根目录或任意目录运行均可，路径以本文件位置推导）：
     python tools/make_placeholder_art.py            # 全量：单位 + 地形 + 高度变体 + 图标
     python tools/make_placeholder_art.py --icons    # 只生成图标（改技能/buff 表后快速刷新）
+    python tools/make_placeholder_art.py --anim     # 只生成伪序列帧（批次③：6 动作 × 4 方向/职业）
 
 输出（重复运行覆盖）：
     assets/characters/<class_id>_down.png / _up.png / _left.png / _right.png
+    assets/characters/<class_id>/<action>_<dir>.png   # 伪动作条带（--anim；真美术同路径替换即接管）
     assets/tiles/plain.png / obstacle.png / forest.png（+ 高度变体 *_2/3/4）
     assets/icons/skills/<skill_id>.png   （主动+被动，琥珀边框）
     assets/icons/buffs/<buff_id>.png       （增益绿框 / 减益红框，按 buffs.json "debuff"）
@@ -48,13 +50,11 @@ def shade(rgb, factor):
     return tuple(max(0, min(255, int(c * factor))) for c in rgb)
 
 
-def draw_character(class_id: str, facing: str, path: Path):
-    """画一张 32×32 四向单位占位图：头 + 躯干 + 朝向标记（双眼 + 躯干三角）。"""
+def _paint_character(d, class_id, facing):
+    """在 32×32 画布上绘制单位本体：头 + 躯干 + 朝向标记（双眼 + 躯干三角）。"""
     base = class_color(class_id)
     dark = shade(base, 0.55)
     light = shade(base, 1.25)
-    img = Image.new("RGBA", (PX, PX), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
 
     # 躯干（x9-22, y13-27）+ 1px 深色描边
     d.rectangle([9, 13, 22, 27], fill=base, outline=dark)
@@ -87,7 +87,78 @@ def draw_character(class_id: str, facing: str, path: Path):
         d.point([(21, cy - 1), (21, cy), (21, cy + 1)], fill=dark)
         d.point([(20, cy)], fill=dark)
 
+
+def draw_character(class_id: str, facing: str, path: Path):
+    """画一张 32×32 四向单位占位图（静态贴图，_paint_character 的薄包装）。"""
+    img = Image.new("RGBA", (PX, PX), (0, 0, 0, 0))
+    _paint_character(ImageDraw.Draw(img), class_id, facing)
     img.save(path)
+
+
+# ---- 伪序列帧（批次③）：动画管线调通用的占位动作条带 ----
+# 输出 assets/characters/<class_id>/<action>_<facing>.png（横向条带，方形帧）
+# 动作集与运行时约定一致：idle/move/attack/cast/hit/death；真美术按同路径同名替换即接管
+ANIM_ACTIONS = ("idle", "move", "attack", "cast", "hit", "death")
+
+# 各动作逐帧变换：返回第 k 帧的 (dx, dy) 像素位移与效果参数
+def _anim_frame_transform(action: str, facing: str, k: int):
+    """位移量（沿/垂直朝向）与效果参数（('darken', alpha) 渐黑 / int 光环半径 / None），伪演出语义：
+    idle=呼吸浮动, move=朝向前冲步, attack=朝向突刺, cast=上浮+光环扩张, hit=垂直抖动, death=下沉+渐黑。"""
+    fwd = {"down": (0, 1), "up": (0, -1), "left": (-1, 0), "right": (1, 0)}[facing]
+    perp = (-fwd[1], fwd[0])
+    if action == "idle":
+        return 0, -1 if k % 2 else 0, None
+    if action == "move":
+        s = [0, 2, 1, 0][k % 4]
+        return fwd[0] * s, fwd[1] * s - (1 if s else 0), None
+    if action == "attack":
+        s = [0, 3, 1][k % 3]
+        return fwd[0] * s, fwd[1] * s, None
+    if action == "cast":
+        return 0, -k, [3, 6, 9, 11][k % 4]  # 光环半径随帧扩张
+    if action == "hit":
+        s = [-2, 2][k % 2]
+        return perp[0] * s, perp[1] * s, None
+    # death：下沉 + 渐黑（alpha 0→200）
+    return 0, k, ("darken", int(200 * k / 3))
+
+
+def draw_anim_strip(class_id: str, action: str, facing: str, path: Path):
+    """画一条伪动作序列帧条带：每帧 = 本体绘制 + 动作变换（位移/光环/渐黑）横向拼接。"""
+    frame_counts = {"idle": 4, "move": 4, "attack": 3, "cast": 4, "hit": 2, "death": 4}
+    n = frame_counts[action]
+    strip = Image.new("RGBA", (PX * n, PX), (0, 0, 0, 0))
+    for k in range(n):
+        frame = Image.new("RGBA", (PX, PX), (0, 0, 0, 0))
+        _paint_character(ImageDraw.Draw(frame), class_id, facing)
+        dx, dy, fx = _anim_frame_transform(action, facing, k)
+        if isinstance(fx, tuple):  # death 渐黑
+            overlay = Image.new("RGBA", (PX, PX), (5, 5, 8, fx[1]))
+            frame = Image.alpha_composite(frame, overlay)
+        elif isinstance(fx, int):  # cast 光环：圆环随帧扩张
+            r = fx
+            ImageDraw.Draw(frame).ellipse([16 - r, 16 - r, 16 + r, 16 + r],
+                                          outline=(255, 220, 120, 160))
+        if dx or dy:
+            shifted = Image.new("RGBA", (PX, PX), (0, 0, 0, 0))
+            shifted.paste(frame, (dx, dy), frame)
+            frame = shifted
+        strip.paste(frame, (PX * k, 0), frame)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    strip.save(path)
+
+
+def make_anim_strips():
+    """为每个职业生成 6 动作 × 4 方向伪序列帧（批次③动画管线调通用；重复运行覆盖）。"""
+    classes = json.loads(CLASSES_JSON.read_text(encoding="utf-8"))
+    count = 0
+    for c in classes:
+        cid = c["id"]
+        for action in ANIM_ACTIONS:
+            for facing in ("down", "up", "left", "right"):
+                draw_anim_strip(cid, action, facing, CHAR_DIR / cid / f"{action}_{facing}.png")
+                count += 1
+    return count
 
 
 def draw_tiles():
@@ -276,6 +347,10 @@ def main():
     if "--icons" in sys.argv:
         made = make_icons()
         print(f"已生成 {len(made)} 张图标占位图 → {ICON_DIR}")
+        return
+    if "--anim" in sys.argv:
+        count = make_anim_strips()
+        print(f"已生成 {count} 条伪序列帧（6 动作 × 4 方向/职业）→ {CHAR_DIR}/<class_id>/")
         return
     classes = json.loads(CLASSES_JSON.read_text(encoding="utf-8"))
     CHAR_DIR.mkdir(parents=True, exist_ok=True)

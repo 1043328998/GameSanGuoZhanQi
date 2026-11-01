@@ -95,6 +95,7 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false) ->
 	if is_crit:
 		dmg = crit_damage(base_dmg)
 	target.take_damage(dmg)
+	target.play_action("hit")  # 批次③：受击动画（无动画层零副作用）
 	vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter, is_crit)
 	vfx.flash_hit(target)
 	hp_changed.emit(target)
@@ -106,6 +107,7 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false) ->
 ## 阵亡清理与收尾发信号回 main（本模块不碰 busy/units/UI）
 func do_attack(attacker: Unit, target: Unit) -> void:
 	attacker.face_toward(board.world_to_grid(target.position))  # 攻击时面向目标
+	attacker.play_action("attack")  # 批次③：普攻动作（无动画层零副作用）
 	# ---- 正手攻击步 ----
 	var dmg := calc_damage(attacker, target)
 	# 护卫（轻步兵/重盾兵）：同队护卫在旁时代为承受；伤害数值不变（已对原目标算好），预估=结算
