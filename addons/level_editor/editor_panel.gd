@@ -725,6 +725,9 @@ func _on_resize_apply() -> void:
 	var h := int(_size_h.value)
 	if w == data.get_grid_width() and h == data.get_grid_height():
 		return
+	# 批次⑤：超大型档（30×22）软警告——不阻断，仅提醒对标规格
+	if w > LevelData.SIZE_LARGE_MAX.x or h > LevelData.SIZE_LARGE_MAX.y:
+		push_warning("地图尺寸 %d×%d 超过大型档上限 %d×%d，请确认是否有意为之" % [w, h, LevelData.SIZE_LARGE_MAX.x, LevelData.SIZE_LARGE_MAX.y])
 	var trim := _dry_run_trim(w, h)
 	if trim["terrains"] > 0 or trim["units"] > 0:
 		_pending_resize = Vector2i(w, h)

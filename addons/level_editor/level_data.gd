@@ -17,6 +17,10 @@ signal changed  # 任何 command 修改后发出，视图层据此重绘
 const DEFAULT_WIDTH := 12
 const DEFAULT_HEIGHT := 10
 const CELL_SIZE := 64  # 运行时固定 64（编辑器画布显示尺寸另算，不影响导出）
+# 尺寸档位上限（批次⑤，对标市面成熟战棋的地图规格）；编辑器改尺寸超大型档时软警告
+const SIZE_SMALL_MAX := Vector2i(16, 12)     # 小型：教学/遭遇战
+const SIZE_STANDARD_MAX := Vector2i(24, 20)  # 标准：主线常规关
+const SIZE_LARGE_MAX := Vector2i(30, 22)     # 大型：上限，超出即警告
 
 var doc := {}
 

@@ -756,6 +756,8 @@ func _ensure_anim_frames() -> SpriteFrames:
 	if not any:
 		return null
 	_anim_frames = frames
+	if _anim != null:
+		_anim.sprite_frames = frames  # 帧集必须挂上 AnimatedSprite2D，否则 play() 报"无此动画"
 	return frames
 
 

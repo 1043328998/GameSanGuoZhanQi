@@ -39,6 +39,7 @@ func _run() -> void:
 	_test_resize()
 	_test_class_catalog_sync()
 	_test_objectives()
+	_test_size_tiers()
 	await _test_board_background()
 	await _test_canvas_input_path()  # 协程必须 await：否则 _run 不等它，quit() 先跑，用例停在首个 await 之后
 	# 清理临时文件
@@ -257,6 +258,26 @@ func _test_objectives() -> void:
 	var bare: RefCounted = LevelData.load_from_file(TMP)
 	_check(bare != null and typeof(bare.doc.get("objectives")) == TYPE_DICTIONARY
 		and int(bare.doc["objectives"].get("turn_limit", -1)) == 0, "旧关读入补齐 objectives 缺省")
+
+
+## 尺寸档位（批次⑤，对标市面成熟战棋地图规格）：三档上限常量 + 现役关卡全落在档内
+func _test_size_tiers() -> void:
+	_check(LevelData.SIZE_SMALL_MAX == Vector2i(16, 12)
+		and LevelData.SIZE_STANDARD_MAX == Vector2i(24, 20)
+		and LevelData.SIZE_LARGE_MAX == Vector2i(30, 22), "尺寸三档上限常量（小/标准/大）")
+	_check(LevelData.DEFAULT_WIDTH <= LevelData.SIZE_SMALL_MAX.x
+		and LevelData.DEFAULT_HEIGHT <= LevelData.SIZE_SMALL_MAX.y, "缺省新建尺寸属小型档")
+	var over := 0
+	for lv in ["level_01", "level_02", "level_03", "level_04"]:
+		var d: RefCounted = LevelData.load_from_file("res://levels/%s.json" % lv)
+		if d == null:
+			continue
+		if d.get_grid_width() > LevelData.SIZE_LARGE_MAX.x or d.get_grid_height() > LevelData.SIZE_LARGE_MAX.y:
+			over += 1
+	_check(over == 0, "现役 4 关尺寸均在大型档上限内")
+	# 新建立即处于档位语义内（create 只夹下限，档位由编辑器软警告把关）
+	var big: RefCounted = LevelData.create("大档关", 30, 22)
+	_check(big.get_grid_width() == 30 and big.get_grid_height() == 22, "30×22 大档上限可建")
 
 
 func _test_class_catalog_sync() -> void:
