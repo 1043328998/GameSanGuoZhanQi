@@ -1,18 +1,19 @@
 class_name TileTip
 extends Node
-## 地块信息浮签（关卡表现层批次①）：悬停即显 / 点空地常驻，显示地形名+高度/效果/通过性/单位摘要。
-## 定位口径与 main._show_forecast_avoiding 同源（世界→屏幕换算 + 底部抽屉避让 + 视口钳制）；
-## TARGETING/COMMAND 态由 main 让位（战斗预估面板与指令菜单优先），本类不判断状态。
-## 全部 MOUSE_FILTER_IGNORE：不吞棋盘点击。
+## 地块信息签（关卡表现层批次①建立，11-01 改版）：点击空地触发、停靠屏幕右侧常驻，
+## 显示地形名+高度/效果/通过性/单位摘要。**不再跟随鼠标**（跟随弹签遮挡指针视野，用户实报后改版）。
+## - 唤出：IDLE 态点空地格（main 调 pin_cell）；再点同格 = 收起（toggle）
+## - 收起：右键取消 / 点选单位 / 进入移动 / 终局（main 各出口调 unpin）
+## - 定位：右缘 12px、垂直居中，底部避开抽屉；显示时按内容尺寸算一次，之后不随鼠标/镜头动
+## 全部 MOUSE_FILTER_IGNORE：不吞棋盘点击，右侧格子照常可点。
 
 var main: Main
 var panel: PanelContainer
 var _title: Label
 var _body: VBoxContainer
 
-var _pinned := false            # 点空地常驻标记（右键/再点别处解除）
+var _pinned := false
 var _pinned_cell := Vector2i(-1, -1)
-var _last_cell := Vector2i(-1, -1)  # 去重：同格重复悬停不重建内容
 
 
 func build(parent: CanvasLayer) -> void:
@@ -36,34 +37,22 @@ func build(parent: CanvasLayer) -> void:
 	parent.add_child(panel)
 
 
-## 悬停显示某格（IDLE/SELECTED 态由 main 调用；同格去重）
-func show_cell(cell: Vector2i) -> void:
+## 点空地唤出/切换/收起（main IDLE 态点击出口调用）：
+## 已常驻同格 → 收起；已常驻他格 → 换内容；未常驻 → 展开
+func pin_cell(cell: Vector2i) -> void:
 	if main == null or main.board == null or panel == null:
 		return
-	if cell == _last_cell and panel.visible:
+	if _pinned and cell == _pinned_cell:
+		unpin()
 		return
-	_last_cell = cell
+	_pinned = true
 	_pinned_cell = cell
 	_fill(cell)
 	panel.visible = true
-	_place(cell)
+	_dock()
 
 
-## 点空地常驻（pin=true 后 hover_hide 不隐藏，直到 unpin/换格）
-func pin_cell(cell: Vector2i) -> void:
-	_pinned = true
-	show_cell(cell)
-
-
-## 悬停离开：常驻签不动，悬停签隐藏
-func hover_hide() -> void:
-	_last_cell = Vector2i(-1, -1)
-	if _pinned or panel == null:
-		return
-	panel.visible = false
-
-
-## 解除常驻（右键取消 / 点选单位 / 选中移动时 main 调用）
+## 收起（右键取消 / 点选单位 / 进入移动 / 终局，main 各出口调用）
 func unpin() -> void:
 	_pinned = false
 	_pinned_cell = Vector2i(-1, -1)
@@ -74,7 +63,6 @@ func unpin() -> void:
 ## 棋盘重建/读档前清空状态（避免旧签残留）
 func reset() -> void:
 	unpin()
-	_last_cell = Vector2i(-1, -1)
 
 
 # ---------------- 内部 ----------------
@@ -97,7 +85,7 @@ func _fill(cell: Vector2i) -> void:
 		_add_line("全体型可通行", UITheme.COLOR_TEXT_DIM)
 	else:
 		_add_line("限体型通过：单位体型 ≥ %d" % h, UITheme.COLOR_TEXT_DIM)
-	# 单位摘要（大单位任一 footprint 格悬停都显示该单位）
+	# 单位摘要（大单位任一 footprint 格都显示该单位）
 	var u: Unit = Rules.unit_at(cell, main.units)
 	if u != null:
 		var team_color := Color(0.45, 0.65, 1.0) if u.team == Main.TEAM_PLAYER else Color(1.0, 0.45, 0.4)
@@ -113,24 +101,16 @@ func _add_line(text: String, color: Color) -> void:
 	_body.add_child(l)
 
 
-## 定位：格子上方居中、钳制视口内，底部避让与预估面板同口径（抽屉实测最小高）
-func _place(cell: Vector2i) -> void:
+## 右侧停靠：右缘 12px、垂直居中，底部上限避让抽屉（同预估面板避让口径）；
+## 仅在显示时按内容实际尺寸算一次位置，之后不随鼠标/镜头移动
+func _dock() -> void:
 	await panel.get_tree().process_frame
 	if not is_instance_valid(panel) or not panel.visible:
 		return
-	var camera := main.camera
-	if camera == null:
-		return
 	var vp := main.get_viewport_rect().size
-	var world := main.board.grid_to_world(cell)
-	var target_screen := (world - camera.position) * camera.zoom + vp / 2.0
-	var pos := target_screen + Vector2(-panel.size.x / 2.0, -panel.size.y - 27.0 * camera.zoom.y)
 	# 底部抽屉避让（同 main 避让口径：实测抽屉最小高 + 13px 底边距）
 	var drawer_h := 267.0
 	if main.hud != null and main.hud.drawer != null and main.hud.drawer.info_panel != null:
 		drawer_h = maxf(drawer_h, main.hud.drawer.info_panel.get_combined_minimum_size().y + 13.0)
-	pos.y = minf(pos.y, vp.y - drawer_h - panel.size.y)
-	# 视口四边钳制
-	pos.x = clampf(pos.x, 7, max(7, vp.x - panel.size.x - 7))
-	pos.y = clampf(pos.y, 7, max(7, vp.y - panel.size.y - 7))
-	panel.position = pos
+	var y_max := vp.y - drawer_h - panel.size.y
+	panel.position = Vector2(vp.x - panel.size.x - 12.0, clampf((vp.y - panel.size.y) / 2.0, 7.0, maxf(7.0, y_max)))
