@@ -54,6 +54,8 @@ var sprite_id := ""             # 贴图基名 = 职业 class id（如 "mage"）
 
 # ---- 兵种职业设定 v2：专属能力支撑字段 ----
 var class_id := ""          # 职业 id（classes.json 的 id，能力表 abilities.json 的 key；工厂写入）
+var talents := {}           # 已解锁天赋 id -> rank（data/talents.json；level_kit 达成档位自动授予，
+							# 同天赋跨档取最高 rank = 升级语义；无 ranks 的天赋恒为 1）
 var moved_cells := 0        # 本回合已移动格数（冲锋/不动增幅能力用；回合开始复位）
 var re_action_used := false # 武术家再行动已用过（每回合1次；回合开始复位）
 var re_action_pending := false # 再行动已授予、下一次攻击/技能伤害降低（出手后清除）
@@ -326,6 +328,15 @@ func _build_visuals() -> void:
 	refresh_buff_marks()
 
 	refresh_tint()
+
+
+## 恢复指定朝向（护卫演出归位用）：facing 是公开变量，外部直接赋值不会刷新贴图，
+## 统一走此口；阵亡单位（death 停末帧）拒绝切换
+func restore_facing(f: int) -> void:
+	if _anim_dead:
+		return
+	facing = clampi(f, Facing.UP, Facing.RIGHT)
+	_update_sprite()
 
 
 ## 面向指定格子：按格子差值的主方向更新 facing 并刷新贴图。
@@ -824,6 +835,11 @@ func _refresh_anim_direction() -> void:
 		return
 	_anim.flip_h = bool(_anim_flip.get(name, false))
 	if _anim.animation == name:
+		# animation 名相同 ≠ 正在播放：sprite_frames 赋值会把 animation 切到首条动画但不启动播放
+		# （出生帧即此态——不补这句 idle 永远静态，要等到首次 play_action 的兜底 play 才动）；
+		# _anim_dead 除外：death 停末帧是设计行为，不重启
+		if not _anim.is_playing() and not _anim_dead:
+			_anim.play()
 		return
 	var f := _anim.frame
 	_anim.play(name)

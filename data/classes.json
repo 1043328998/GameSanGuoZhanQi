@@ -111,7 +111,34 @@
   },
   "growth": {},
   "default_skills": [],
-  "range_pattern": "hollow_diamond"
+  "range_pattern": "hollow_diamond",
+  "level_kit": [
+   {
+	"level": 5,
+	"skills": [
+     "thunder_strike"
+	],
+	"talents": [
+	 {
+	  "id": "deadshot",
+	  "rank": 1
+	 }
+	]
+   },
+   {
+	"level": 10,
+	"talents": [
+	 {
+	  "id": "deadshot",
+	  "rank": 2
+	 },
+	 {
+	  "id": "bloodlust",
+	  "rank": 1
+	 }
+	]
+   }
+  ]
  },
  {
   "id": "long_bowman",

@@ -101,7 +101,34 @@
    "range": {
     "pattern": "hollow_diamond",
     "dist": 2
-   }
+   },
+   "level_kit": [
+    {
+     "level": 5,
+     "skills": [
+      "thunder_strike"
+     ],
+     "talents": [
+      {
+       "id": "deadshot",
+       "rank": 1
+      }
+     ]
+    },
+    {
+     "level": 10,
+     "talents": [
+      {
+       "id": "deadshot",
+       "rank": 2
+      },
+      {
+       "id": "bloodlust",
+       "rank": 1
+      }
+     ]
+    }
+   ]
   },
   {
    "id": "long_bowman",

@@ -22,7 +22,8 @@ var board: GridBoard            # 注入：击退落位校验用
 var units: Array                # 注入：护卫/溅射的目标扫描
 var vfx: BattleVFX              # 注入：能力飘字演出
 var class_defs: Dictionary = {} # 注入：职业表（classes.json，"effects" 挂载点在此读取）
-var defs: Dictionary = {}       # 注入：abilities.json（条件/行动类能力 + 全部能力的描述文本）
+var defs: Dictionary = {}       # 注入：abilities.json（兵种原生天赋 + 全部能力的描述文本）
+var talent_defs: Dictionary = {} # 注入：talents.json（可解锁天赋目录；unit.talents 的 id 在此解析）
 
 var _registry: Dictionary = {}  # func id -> Callable，_init 装配
 
@@ -45,17 +46,53 @@ func _init() -> void:
 	# 注意：guard 不在注册表——它参与「谁承伤」的判定（guard_for/guard_radius），不是命中后效果
 
 
-## 职业的触发类效果列表（classes.json effects 字段；无挂载/无职业 = 空数组）
+## 职业的触发类效果列表（classes.json effects + 已解锁天赋的 effects 合并，天赋按 rank 取参数；
+## 无挂载/无职业 = 空数组）
 func _effects_of(u: Unit) -> Array:
 	if u == null or not is_instance_valid(u) or u.class_id == "":
 		return []
 	var cdef: Dictionary = class_defs.get(u.class_id, {})
-	return cdef.get("effects", [])
+	var out: Array = cdef.get("effects", []).duplicate()
+	for tid: Variant in u.talents:
+		var tdef: Dictionary = talent_defs.get(str(tid), {})
+		for eff: Variant in apply_rank(tdef, int(u.talents[tid])).get("effects", []):
+			out.append(eff)
+	return out
 
 
-# ---- 条件/行动类能力（abilities.json 分支；第二期迁入条件 buff 体系）----
+## 天赋定义按 rank 取生效参数（纯函数，headless 可测）：
+## 顶层字段为基底（无 ranks = 恒定 rank 1，原样返回）；档位字段同名覆盖（条件/行动类改数值），
+## 档位带 effects 则整组替换（触发类改数值）；rank 超界钳到末档
+static func apply_rank(tdef: Dictionary, rank: int) -> Dictionary:
+	var ranks: Array = tdef.get("ranks", [])
+	if ranks.is_empty():
+		return tdef
+	var idx := clampi(rank - 1, 0, ranks.size() - 1)
+	var out := tdef.duplicate()
+	out.erase("ranks")
+	for k: Variant in (ranks[idx] as Dictionary):
+		out[k] = ranks[idx][k]
+	return out
 
-## 单位的能力定义（无则空字典）
+
+# ---- 条件/行动类能力（abilities.json 原生天赋 + talents.json 解锁天赋的多条目分支；第二期迁入条件 buff 体系）----
+
+## 单位生效中的能力定义列表：兵种原生（abilities.json 按职业 id）在前，已解锁天赋按 rank 取参在后
+func defs_of(u: Unit) -> Array:
+	if u == null or not is_instance_valid(u):
+		return []
+	var out: Array = []
+	var d: Dictionary = defs.get(u.class_id, {})
+	if not d.is_empty():
+		out.append(d)
+	for tid: Variant in u.talents:
+		var tdef: Dictionary = talent_defs.get(str(tid), {})
+		if not tdef.is_empty():
+			out.append(apply_rank(tdef, int(u.talents[tid])))
+	return out
+
+
+## 单位的能力定义（无则空字典）——单条口径保留给外部调用方；多条场景请用 defs_of
 func def_of(u: Unit) -> Dictionary:
 	if u == null or not is_instance_valid(u):
 		return {}
@@ -63,33 +100,33 @@ func def_of(u: Unit) -> Dictionary:
 
 
 ## 主动攻击加成（普攻与预估/AI 共用；calc_damage 内调用）：
-## no_move_atk + charge / charge_per_step + anti_cavalry 对骑兵的主动攻击部分，求和
+## no_move_atk + charge / charge_per_step + anti_cavalry 对骑兵的主动攻击部分，逐条求和
 func attack_bonus(attacker: Unit, target: Unit) -> int:
-	var d := def_of(attacker)
-	if d.is_empty():
-		return 0
 	var bonus := 0
-	match str(d.get("type", "")):
-		"no_move_atk":
-			if attacker.moved_cells == 0:
-				bonus += int(d.get("bonus", 0))
-		"charge":
-			if attacker.moved_cells >= int(d.get("threshold", 0)):
-				bonus += int(d.get("bonus", 0))
-		"charge_per_step":
-			bonus += mini(attacker.moved_cells, int(d.get("cap", 0))) * int(d.get("bonus_per_step", 0))
-		"anti_cavalry":
-			if _is_cavalry(target, d):
-				bonus += int(d.get("cavalry_bonus", 0))
+	for d: Dictionary in defs_of(attacker):
+		match str(d.get("type", "")):
+			"no_move_atk":
+				if attacker.moved_cells == 0:
+					bonus += int(d.get("bonus", 0))
+			"charge":
+				if attacker.moved_cells >= int(d.get("threshold", 0)):
+					bonus += int(d.get("bonus", 0))
+			"charge_per_step":
+				bonus += mini(attacker.moved_cells, int(d.get("cap", 0))) * int(d.get("bonus_per_step", 0))
+			"anti_cavalry":
+				if _is_cavalry(target, d):
+					bonus += int(d.get("cavalry_bonus", 0))
 	return bonus
 
 
-## 反击加成（calc_counter 内调用）：反骑单位反击+2，对骑兵反击+3
+## 反击加成（calc_counter 内调用）：反骑单位反击+固定值，对骑兵反击+强化值，多条求和
 func counter_bonus(defender: Unit, striker: Unit) -> int:
-	var d := def_of(defender)
-	if str(d.get("type", "")) != "anti_cavalry":
-		return 0
-	return int(d.get("cavalry_bonus" if _is_cavalry(striker, d) else "bonus", 0))
+	var bonus := 0
+	for d: Dictionary in defs_of(defender):
+		if str(d.get("type", "")) != "anti_cavalry":
+			continue
+		bonus += int(d.get("cavalry_bonus" if _is_cavalry(striker, d) else "bonus", 0))
+	return bonus
 
 
 func _is_cavalry(u: Unit, d: Dictionary) -> bool:
@@ -98,16 +135,20 @@ func _is_cavalry(u: Unit, d: Dictionary) -> bool:
 
 ## 武术家再行动判定：技能后可再动（每回合1次，标记由 main 回合流程复位）
 func grants_re_action(u: Unit) -> bool:
-	var d := def_of(u)
-	return str(d.get("type", "")) == "re_action" and not u.re_action_used
+	if u.re_action_used:
+		return false
+	for d: Dictionary in defs_of(u):
+		if str(d.get("type", "")) == "re_action":
+			return true
+	return false
 
 
 ## 弓骑兵再移动剩余移动力（行动后调用；≤0 表示无再移动）
 func bonus_move_remaining(u: Unit) -> int:
-	var d := def_of(u)
-	if str(d.get("type", "")) != "bonus_move":
-		return 0
-	return maxi(0, u.move - u.moved_cells)
+	for d: Dictionary in defs_of(u):
+		if str(d.get("type", "")) == "bonus_move":
+			return maxi(0, u.move - u.moved_cells)
+	return 0
 
 
 # ---- 触发类能力（classes.json effects 表驱动；注册表实现体在文件底部）----

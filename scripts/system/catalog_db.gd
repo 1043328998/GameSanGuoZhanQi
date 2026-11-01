@@ -9,6 +9,7 @@ const SKILLS_PATH := "res://data/skills.json"
 const BUFFS_PATH := "res://data/buffs.json"  # buff 目录（阶段 B）
 const CLASSES_PATH := "res://data/classes.json"
 const ABILITIES_PATH := "res://data/abilities.json"  # 兵种专属能力目录（兵种职业设定 v2）
+const TALENTS_PATH := "res://data/talents.json"  # 可解锁天赋目录（等级成长 level_kit 引用）
 const AI_PROFILES_PATH := "res://data/ai_profiles.json"  # AI 性格目录（阶段 6）
 const CAMPAIGN_PATH := "res://data/campaign.json"
 
@@ -80,8 +81,32 @@ func load_abilities() -> Dictionary:
 		push_warning("能力 JSON 解析失败: " + ABILITIES_PATH)
 		return result
 	for cid: Variant in data:
+		# "_" 前缀 = 元信息键（如 "_comment" 表说明），跳过不进能力目录
+		if str(cid).begins_with("_"):
+			continue
 		if typeof(data[cid]) == TYPE_DICTIONARY:
 			result[str(cid)] = data[cid]
+	return result
+
+
+## 读取可解锁天赋目录（对象格式 { talent_id: 定义 }， "_" 前缀 = 元信息键跳过；
+## 条目载体两种：type = 条件/行动类走 ability_resolver 分支，effects = 触发类走表驱动注册表）
+## 缺文件/解析失败仅 push_warning：单位只是没有解锁天赋加成，不影响战斗
+func load_talents() -> Dictionary:
+	var result := {}
+	if not FileAccess.file_exists(TALENTS_PATH):
+		push_warning("天赋文件不存在，等级成长天赋不生效: " + TALENTS_PATH)
+		return result
+	var f := FileAccess.open(TALENTS_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		push_warning("天赋 JSON 解析失败: " + TALENTS_PATH)
+		return result
+	for tid: Variant in data:
+		if str(tid).begins_with("_"):
+			continue
+		if typeof(data[tid]) == TYPE_DICTIONARY:
+			result[str(tid)] = data[tid]
 	return result
 
 

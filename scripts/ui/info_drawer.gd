@@ -372,7 +372,7 @@ func _update_ability_chips(u: Unit) -> void:
 		info_ability_box.add_child(chip)
 
 
-## 收集单位的天赋列表：[{name, desc, icon}]——先 abilities.json 条目，后 classes.json effects 效果枚举；同名去重
+## 收集单位的天赋列表：[{name, desc, icon}]——abilities.json 原生条目 → classes.json effects → level_kit 解锁天赋（talents.json）；同名去重
 func _collect_abilities(u: Unit) -> Array:
 	var out: Array = []
 	var seen := {}
@@ -392,6 +392,48 @@ func _collect_abilities(u: Unit) -> Array:
 			continue
 		seen[info[0]] = true
 		out.append({"name": info[0], "desc": info[1], "icon": u.class_id})
+	# 等级成长解锁天赋（unit.talents {id: rank} → talents.json）：按 rank 取参，徽标标等级，desc {参数} 注入实际数值
+	for tid: Variant in u.talents:
+		var raw: Dictionary = main.talent_defs.get(str(tid), {})
+		if raw.is_empty():
+			continue
+		var rank := maxi(1, int(u.talents[tid]))
+		var tdef: Dictionary = AbilityResolver.apply_rank(raw, rank)
+		if tdef.has("effects"):
+			for eff: Variant in tdef.get("effects", []):
+				if typeof(eff) != TYPE_DICTIONARY:
+					continue
+				var info: Array = _ability_effect_info(str(eff.get("func", "")), eff)
+				if info.is_empty() or seen.has(info[0]):
+					continue
+				seen[info[0]] = true
+				out.append({"name": info[0], "desc": info[1], "icon": str(tid)})
+		else:
+			var tname := str(tdef.get("name", ""))
+			if tname == "":
+				tname = _ability_type_name(str(tdef.get("type", "")))
+			if rank >= 2:
+				tname += _rank_suffix(rank)
+			if seen.has(tname):
+				continue
+			seen[tname] = true
+			out.append({"name": tname, "desc": _fill_desc_params(str(tdef.get("desc", "")), tdef), "icon": str(tid)})
+	return out
+
+
+## 天赋等级徽标：Ⅰ~Ⅹ（rank 1 不显示，芯片存在即代表已解锁）
+func _rank_suffix(rank: int) -> String:
+	const NUM := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ"]
+	return NUM[clampi(rank - 1, 0, 9)]
+
+
+## desc 参数占位注入：{key} → 生效定义的同名标量值（数组/字典字段跳过）
+func _fill_desc_params(desc: String, d: Dictionary) -> String:
+	var out := desc
+	for k: Variant in d:
+		var v: Variant = d[k]
+		if typeof(v) == TYPE_STRING or typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
+			out = out.replace("{%s}" % str(k), str(v))
 	return out
 
 

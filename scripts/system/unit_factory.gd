@@ -41,8 +41,17 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.mp_regen_bonus = int(udata.get("mp_regen_bonus", 0))
 		u.skills = []
 		u.cooldowns = {}
+		u.talents = {}
 		for sid: Variant in udata.get("skills", []):
 			u.skills.append(str(sid))
+		# 天赋还原：v2 存 {id: rank} 字典；旧档数组（[id,...]）兼容为 rank 1
+		var tdata: Variant = udata.get("talents", {})
+		if typeof(tdata) == TYPE_DICTIONARY:
+			for tid: Variant in tdata:
+				u.talents[str(tid)] = maxi(1, int(tdata[tid]))
+		else:
+			for tid: Variant in tdata:
+				u.talents[str(tid)] = 1
 		for sid: Variant in udata.get("cooldowns", {}):
 			u.cooldowns[str(sid)] = int(udata["cooldowns"][sid])
 		# buff 还原（阶段 B）：按存档 id 经 buff_defs 重建实例，remaining 取存档值；
@@ -64,18 +73,68 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			for key: Variant in base:
 				if not eff.has(key):
 					eff[key] = int(round(float(base[key]) + float(growth.get(key, 0)) * (lv - 1)))
-			if not eff.has("skills") and cdef.has("default_skills"):
-				eff["skills"] = cdef["default_skills"]
+			var kit := collect_level_kit(cdef, lv)
+			# 技能并集（保序去重）：关卡显式 skills > default_skills > level_kit 档位
+			# ——敌人只写 class+level 即自动获得全套默认配置；显式与档位同 id 不重复装
+			var merged: Array = []
+			for sid: Variant in eff.get("skills", []):
+				if not merged.has(str(sid)):
+					merged.append(str(sid))
+			for sid: Variant in cdef.get("default_skills", []):
+				if not merged.has(str(sid)):
+					merged.append(str(sid))
+			for sid: Variant in kit["skills"]:
+				if not merged.has(sid):
+					merged.append(sid)
+			if not merged.is_empty():
+				eff["skills"] = merged
 			u.cls_name = str(cdef.get("name", cid))
 			u.level = lv
 			u.class_id = cid  # 能力表 key（abilities.json）
 			u.sprite_id = str(udata.get("sprite", cid))  # 贴图基名 = 职业 id；关卡 JSON 可 "sprite" 覆盖复用旧美术
+			u.setup(eff, board.cell_size)
+			u.talents = kit["talents"]  # 达成档位自动解锁天赋（存 id，结算/面板经 talents.json 解析）
+			u._apply_passives(skill_defs)  # 被动在职业公式/显式数值之后叠加（先基础值 → 后被动加成）
 		else:
 			push_warning("未知职业 %s，退回显式数值: %s" % [cid, str(udata)])
-		u.setup(eff, board.cell_size)
-		u._apply_passives(skill_defs)  # 被动在职业公式/显式数值之后叠加（先基础值 → 后被动加成）
+			u.setup(eff, board.cell_size)
+			u._apply_passives(skill_defs)
 	else:
 		u.setup(eff, board.cell_size)
 		u._apply_passives(skill_defs)
 	u.position = board.grid_to_world(cell)
 	return u
+
+
+## 等级成长档位收集（纯函数，headless 可测）：
+## cdef = classes.json 职业定义（可选 "level_kit" 字段，设计师在 class_grades.json 维护、生成时原样带入）；
+## 返回 {"skills": [...], "talents": {id: rank}} ——所有 tier.level ≤ level 的档位并集；
+## 档位先按等级升序（书写乱序结果也确定）；技能保序去重；
+## 天赋条目两种写法：字符串 id（= rank 1）或 {"id", "rank"}，同天赋跨档取最高 rank（升级语义）
+static func collect_level_kit(cdef: Dictionary, level: int) -> Dictionary:
+	var skills: Array = []
+	var talents := {}
+	var tiers: Array = (cdef.get("level_kit", []) as Array).duplicate()
+	tiers.sort_custom(func(a: Variant, b: Variant) -> bool:
+		# 非字典档位排序键视为 0（循环体里照样跳过；防御脏数据 cast 报错）
+		var al := int(a.get("level", 0)) if typeof(a) == TYPE_DICTIONARY else 0
+		var bl := int(b.get("level", 0)) if typeof(b) == TYPE_DICTIONARY else 0
+		return al < bl)
+	for tier: Variant in tiers:
+		if typeof(tier) != TYPE_DICTIONARY or int(tier.get("level", 0)) > level:
+			continue
+		for sid: Variant in tier.get("skills", []):
+			if not skills.has(str(sid)):
+				skills.append(str(sid))
+		for t: Variant in tier.get("talents", []):
+			var tid := ""
+			var rank := 1
+			if typeof(t) == TYPE_DICTIONARY:
+				tid = str(t.get("id", ""))
+				rank = maxi(1, int(t.get("rank", 1)))
+			else:
+				tid = str(t)
+			if tid == "":
+				continue
+			talents[tid] = maxi(int(talents.get(tid, 0)), rank)
+	return {"skills": skills, "talents": talents}

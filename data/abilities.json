@@ -1,5 +1,5 @@
 {
-  "comment": "兵种专属能力表（兵种职业设定.xlsx 职业专属能力列）——条件/行动类能力。触发类能力（护卫/追击/击退/溅射）的逻辑在 classes.json 的 effects 字段（表驱动效果枚举），本文件只保留需要条件判定的能力的逻辑；下方 4 条仅有 name/desc 的条目为触发类能力的显示信息（纯 UI 用，无 type 字段，结算分支对无 type 条目一律不生效）。实现体 = scripts/battle/ability_resolver.gd，结算/预估/AI 共用同一入口。",
+  "_comment": "兵种专属能力表（兵种职业设定.xlsx 职业专属能力列）——条件/行动类能力。触发类能力（护卫/追击/击退/溅射）的逻辑在 classes.json 的 effects 字段（表驱动效果枚举），本文件只保留需要条件判定的能力的逻辑；下方 4 条仅有 name/desc 的条目为触发类能力的显示信息（纯 UI 用，无 type 字段，结算分支对无 type 条目一律不生效）。实现体 = scripts/battle/ability_resolver.gd，结算/预估/AI 共用同一入口。",
   "pugilist": { "type": "re_action", "dmg_mul": 0.5, "desc": "使用技能后可再次行动，但本次行动伤害降低50%（每回合1次）" },
   "lancer": { "type": "anti_cavalry", "bonus": 2, "cavalry_bonus": 3, "cavalry_ids": ["light_cavalry", "raider_cavalry", "heavy_cavalry", "bow_rider"], "desc": "反击伤害+2；与骑兵对战时，主动攻击与反击伤害+3" },
   "bow_soldier": { "type": "no_move_atk", "bonus": 3, "desc": "攻击前未移动则攻击+3" },

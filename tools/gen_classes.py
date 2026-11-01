@@ -51,6 +51,8 @@ def main():
         }
         if 'effects' in g:                           # 触发类专属能力挂载点（表驱动, 见 ability_resolver）
             entry['effects'] = g['effects']
+        if 'level_kit' in g:                         # 等级成长档位（unit_factory 按等级收集技能/天赋）
+            entry['level_kit'] = g['level_kit']
         out.append(entry)
 
     out.extend(keep)
