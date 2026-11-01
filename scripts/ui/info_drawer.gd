@@ -133,24 +133,19 @@ func build(ui_layer: CanvasLayer) -> void:
 
 	root.add_child(_make_vsep())
 
-	# 中段：属性网格 2列×3行（攻/防 · 技巧/移动 · 射程/(空)）；修正值变色 + 悬停 tooltip
-	var stats_box := VBoxContainer.new()
-	stats_box.custom_minimum_size = Vector2(383, 0)
-	stats_box.add_theme_constant_override("separation", 10)
+	# 中段：属性网格 2列×3行（GridContainer 定宽单元格，批次②图文化）：
+	# 每格 = 小图标芯片 + 中文标签（等宽）+ 数值（等宽右对齐）三段式；修正值变色 + 悬停 tooltip 保留
+	var stats_box := GridContainer.new()
+	stats_box.columns = 2
+	stats_box.custom_minimum_size = Vector2(320, 0)
+	stats_box.add_theme_constant_override("h_separation", 27)
+	stats_box.add_theme_constant_override("v_separation", 10)
 	stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(stats_box)
-	var grid_rows: Array[Array] = [["atk", "def"], ["technique", "move"], ["range", ""]]
-	for row_ids: Array in grid_rows:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 27)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		for sid: String in row_ids:
-			if sid == "":
-				continue
-			var cell := _make_stat_cell(sid)
-			row.add_child(cell["cell"])
-			_stat_cells[sid] = cell
-		stats_box.add_child(row)
+	for sid: String in ["atk", "def", "technique", "move", "range"]:
+		var cell := _make_stat_cell(sid)
+		stats_box.add_child(cell["cell"])
+		_stat_cells[sid] = cell
 
 	root.add_child(_make_vsep())
 
@@ -282,25 +277,31 @@ func update_info_panel(u: Unit) -> void:
 
 # ---------------- 内部构建 ----------------
 
-## 属性格：图标芯片（stats 类目，占位 = id 哈希底色 + 中文首字）+ 数值标签
+## 属性格（批次②图文化）：小图标芯片 + 中文标签（等宽）+ 数值（等宽右对齐）三段式
+## 图标走 icon_db 三级回退（占位 = 底色 + 首字；旁有文字后含义自明，正式图标入库即换皮零改动）；
+## 修正 tooltip 由 _update_stat_cells 动态改写（挂芯片），数值变色挂数值标签
 func _make_stat_cell(stat_id: String) -> Dictionary:
-	var cn := {"atk": "攻", "def": "防", "technique": "技巧", "move": "移动", "range": "射程"}
+	var cn := {"atk": "攻击", "def": "防御", "technique": "技巧", "move": "移动", "range": "射程"}
 	var cell := HBoxContainer.new()
 	cell.add_theme_constant_override("separation", 7)
 	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var chip := _make_icon_chip(IconDB.CATEGORY_STATS, stat_id, cn[stat_id], _stat_tooltip(stat_id), Color(0, 0, 0, 0), "", UITheme.SPX(18))
+	var chip := _make_icon_chip(IconDB.CATEGORY_STATS, stat_id, cn[stat_id], "", Color(0, 0, 0, 0), "", UITheme.SPX(18))
 	cell.add_child(chip)
+	var name_l := Label.new()
+	name_l.text = cn[stat_id]
+	name_l.custom_minimum_size = Vector2(UITheme.SPX(30), 0)
+	name_l.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	name_l.add_theme_color_override("font_color", COLOR_GRAY)
+	name_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(name_l)
 	var value := Label.new()
+	value.custom_minimum_size = Vector2(UITheme.SPX(18), 0)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
 	value.mouse_filter = Control.MOUSE_FILTER_PASS  # 悬停出修正 tooltip，不拦截棋盘点击
 	cell.add_child(value)
 	return {"cell": cell, "chip": chip, "value": value}
-
-
-## 属性 tooltip（动态内容在 update_info_panel 里按修正情况改写；这里给无修正基线）
-func _stat_tooltip(stat_id: String) -> String:
-	var cn := {"atk": "攻击", "def": "防御", "technique": "技巧", "move": "移动", "range": "射程"}
-	return "%s" % cn[stat_id]
 
 
 ## 通用图标芯片：正式图 → 占位底色+首字；可选语义边框（增益/减益/技能）与角标（buff 剩余回合）
