@@ -6,8 +6,8 @@ extends SceneTree
 
 func _initialize() -> void:
 	var u := Unit.new()
-	u.sprite_id = "archer"  # 有动画目录的角色（与工厂职业分支同序：sprite_id 先于 setup）
-	u.setup({"team": "player", "class": "archer"}, 64)
+	u.sprite_id = "bow_soldier"  # 有动画目录的角色（与工厂职业分支同序：sprite_id 先于 setup）
+	u.setup({"team": "player", "class": "bow_soldier"}, 64)
 	root.add_child(u)  # 入树触发 _ready → _build_visuals → _update_sprite
 	for i: int in range(20):
 		await process_frame

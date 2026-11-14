@@ -1,9 +1,10 @@
 @tool
 extends VBoxContainer
-## 关卡编辑器 dock 面板（3A-1 地形 + 3A-2 单位/改尺寸；2026-10-31 同步更新对齐职业数据重构）：
+## 关卡编辑器 dock 面板（3A-1 地形 + 3A-2 单位/改尺寸；2026-11-08 单位笔刷改角色档案制）：
 ## 工具栏 / 模式切换 / 笔刷 / 画布 / 单位笔刷面板 / 属性检查器 / 尺寸行 / 状态栏。
-## 职业下拉标注新旧体系（class_grades.json 之外的旧档案带「·旧」，新关卡勿选）；
-## Lv1 属性预览对齐新数值口径（血/蓝/攻/防/技/移/射，tec 与 technique 通用）。
+## 单位一律以角色档案（characters.json）为配置源：笔刷选角色 + 队伍/等级/体型覆盖，
+## 关卡 JSON 写 {"character": id, ...}，同一 id 可重复放置生成多名同名单位；
+## 旧内联 class 单位仍可打开/选中（显示「内联配置」），新放置不再产生。
 ## 本体不含编辑器 API，可被插件或 headless 测试直接实例化。
 
 const LevelData = preload("res://addons/level_editor/level_data.gd")
@@ -23,16 +24,16 @@ var brush_h := 1
 
 # 单位笔刷（place 模式）
 var u_team := "player"
-var u_class := ""
+var u_character := ""
 var u_level := 1
 var u_size := 1
-var u_skills: Array = []
+var _updating := false  # 程序化回填守卫（检查器/笔刷刷新时不触发写回）
 
 # 目录（_ready 直读 data/*.json 真源）
+var _characters: Array = []
+var _char_index: Dictionary = {}  # 角色 id -> 档案
 var _classes: Array = []
-var _skills: Array = []
 var _profiles: Array = []
-var _grades_ids: Dictionary = {}  # 新体系职业 id 集（class_grades.json；空集 = 文件缺失，不标注旧档案）
 
 # 控件
 var _name_edit: LineEdit
@@ -43,26 +44,23 @@ var _obj_defeat: LineEdit
 var _obj_limit: SpinBox
 var _bg_dlg: FileDialog
 var _mode_opt: OptionButton
+var _profile_opt: OptionButton
 var _type_opt: OptionButton
 var _h_opt: OptionButton
 var _palette: VBoxContainer          # 单位笔刷面板（place 模式可见）
 var _bg_tools: HBoxContainer         # 背景取景工具行（bg 模式可见）
-var _class_opt: OptionButton
-var _class_preview: Label
+var _char_opt: OptionButton          # 角色笔刷下拉
+var _char_preview: Label
 var _team_opt: OptionButton
 var _level_spin: SpinBox
 var _size_opt: OptionButton
-var _skills_list: ItemList
-var _profile_opt: OptionButton
 var _inspector: VBoxContainer        # 属性检查器（select 模式有选中时可见）
-var _ins_name: LineEdit
+var _ins_character: OptionButton
 var _ins_team: OptionButton
-var _ins_class: OptionButton
 var _ins_level: SpinBox
 var _ins_size: OptionButton
 var _ins_x: SpinBox
 var _ins_y: SpinBox
-var _ins_skills: ItemList
 var _msg: Label
 var _size_w: SpinBox
 var _size_h: SpinBox
@@ -81,60 +79,50 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(300, 460)
 	_load_catalogs()
 	_build_ui()
-	if _classes.size() > 0:
-		_class_opt.select(0)
-		_on_palette_class(0)  # 默认选中第一个职业：预览属性 + 回填默认技
+	if _characters.size() > 0:
+		_char_opt.select(0)
+		_on_palette_character(0)  # 默认选中第一个角色：预览属性 + 回填默认等级
 	_new_level()  # 启动即给一块空白画布，打开/新建再换
 
 
 # ---------------- 目录 ----------------
 
 func _load_catalogs() -> void:
+	_characters = []
+	_char_index = {}
+	var ch: Variant = LevelData.load_json("res://data/characters.json")
+	if typeof(ch) == TYPE_DICTIONARY and typeof(ch.get("characters")) == TYPE_ARRAY:
+		_characters = ch["characters"]
+		for c: Variant in _characters:
+			if typeof(c) == TYPE_DICTIONARY and c.has("id"):
+				_char_index[str(c["id"])] = c
 	var c: Variant = LevelData.load_json("res://data/classes.json")
 	_classes = c if typeof(c) == TYPE_ARRAY else []
-	var s: Variant = LevelData.load_json("res://data/skills.json")
-	_skills = s if typeof(s) == TYPE_ARRAY else []
 	var p: Variant = LevelData.load_json("res://data/ai_profiles.json")
 	_profiles = []
 	if typeof(p) == TYPE_DICTIONARY:
 		for k: String in p:
 			if not str(k).begins_with("_"):
 				_profiles.append(str(k))
-	_grades_ids = LevelData.load_new_system_class_ids()
 
 
-## class id -> 定义；无则 {}
-func _class_def(cid: String) -> Dictionary:
+## 角色 id -> 档案；无则 {}
+func _char_def(rid: String) -> Dictionary:
+	return _char_index.get(rid, {})
+
+
+## 角色所属兵种定义（数值预览用）；无则 {}
+func _character_class_def(rid: String) -> Dictionary:
+	var cid := str(_char_def(rid).get("class", ""))
 	for c: Dictionary in _classes:
 		if str(c.get("id", "")) == cid:
 			return c
 	return {}
 
 
-## Lv1 属性一览（直调 level_data 静态口径：血/蓝/攻/防/技/移/射，tec/technique 通用）
-func _class_stats_text(cid: String) -> String:
-	return LevelData.class_stats_text(_class_def(cid))
-
-
-func _fill_skills_list(list: ItemList, selected: Array) -> void:
-	list.clear()
-	for sdef: Dictionary in _skills:
-		var sid := str(sdef.get("id", ""))
-		if sid.is_empty():
-			continue
-		list.add_item("%s（%s）" % [sdef.get("name", sid), sid])
-		var idx := list.item_count - 1
-		list.set_item_metadata(idx, sid)
-		if selected.has(sid):
-			list.select(idx, false)  # multi-select 追加选中（无 set_item_selected 方法）
-
-
-func _selected_skills(list: ItemList) -> Array:
-	var out: Array = []
-	for i: int in list.item_count:
-		if list.is_item_selected(i):
-			out.append(str(list.get_item_metadata(i)))
-	return out
+## 角色 Lv1 属性一览（血/蓝/攻/防/技/移/射，tec/technique 通用）
+func _character_stats_text(rid: String) -> String:
+	return LevelData.class_stats_text(_character_class_def(rid))
 
 
 func _fill_profiles(opt: OptionButton, current: String) -> void:
@@ -179,17 +167,12 @@ func _mk_team_opt() -> OptionButton:
 	return opt
 
 
-func _mk_class_opt() -> OptionButton:
+func _mk_character_opt() -> OptionButton:
 	var opt := OptionButton.new()
-	for c: Dictionary in _classes:
-		var cid := str(c.get("id", "?"))
-		var label := "%s（%s）" % [c.get("name", "?"), cid]
-		# 旧档案标注（classes.json 新旧分层后）：不在 class_grades.json 体系内的
-		# 为读档/老关卡兼容保留，新关卡勿选；grades 文件缺失（空集）时不标注
-		if not _grades_ids.is_empty() and not _grades_ids.has(cid):
-			label += "·旧"
-		opt.add_item(label)
-		opt.set_item_metadata(opt.item_count - 1, cid)
+	for c: Dictionary in _characters:
+		var rid := str(c.get("id", "?"))
+		opt.add_item("%s（%s）" % [c.get("name", "?"), rid])
+		opt.set_item_metadata(opt.item_count - 1, rid)
 	return opt
 
 
@@ -335,7 +318,16 @@ func _build_ui() -> void:
 	canvas.hover_changed.connect(_on_canvas_hover)
 	canvas.selection_changed.connect(_on_selection_changed)
 	canvas.unit_move_requested.connect(_on_unit_move)
+	canvas.delete_selected_requested.connect(_on_delete_selected)
 	canvas.bg_region_changed.connect(_on_bg_region_changed)
+	# 角色引用单位的显示名归面板解析（画布纯视图不持目录）
+	canvas.unit_display = func(u: Dictionary) -> Dictionary:
+		var rid := str(u.get("character", ""))
+		if rid != "" and _char_index.has(rid):
+			var prof: Dictionary = _char_index[rid]
+			return {"name": str(prof.get("name", rid)),
+				"team": str(u.get("team", prof.get("team_default", "player")))}
+		return {"name": str(u.get("name", u.get("class", "?"))), "team": str(u.get("team", "player"))}
 	add_child(canvas)
 	# 尺寸行
 	var size_row := HBoxContainer.new()
@@ -420,24 +412,18 @@ func _build_palette() -> void:
 	row1.add_child(_level_spin)
 	_palette.add_child(row1)
 	var row2 := HBoxContainer.new()
-	row2.add_child(_mk_label("职业"))
-	_class_opt = _mk_class_opt()
-	_class_opt.item_selected.connect(_on_palette_class)
-	row2.add_child(_class_opt)
+	row2.add_child(_mk_label("角色"))
+	_char_opt = _mk_character_opt()
+	_char_opt.item_selected.connect(_on_palette_character)
+	row2.add_child(_char_opt)
 	_palette.add_child(row2)
-	_class_preview = Label.new()
-	_class_preview.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-	_palette.add_child(_class_preview)
-	var row3 := HBoxContainer.new()
-	row3.add_child(_mk_label("技能"))
-	_skills_list = ItemList.new()
-	_skills_list.select_mode = ItemList.SELECT_MULTI
-	_skills_list.custom_minimum_size = Vector2(0, 72)
-	_skills_list.item_selected.connect(func(_i: int) -> void: u_skills = _selected_skills(_skills_list))
-	row3.add_child(_skills_list)
-	_palette.add_child(row3)
-	var hint2 := _mk_label("左键放置（绿=合法 红=非法）")
+	_char_preview = Label.new()
+	_char_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_char_preview.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+	_palette.add_child(_char_preview)
+	var hint2 := _mk_label("左键放置（绿=合法 红=非法）· 右键移除光标下单位；同一角色可重复放置")
 	hint2.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
+	hint2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_palette.add_child(hint2)
 	_palette.visible = false
 	add_child(_palette)
@@ -448,21 +434,16 @@ func _build_inspector() -> void:
 	_inspector = VBoxContainer.new()
 	_inspector.name = "UnitInspector"
 	var row1 := HBoxContainer.new()
-	row1.add_child(_mk_label("名字"))
-	_ins_name = LineEdit.new()
-	_ins_name.size_flags_horizontal = SIZE_EXPAND_FILL
-	_ins_name.text_changed.connect(func(_t: String) -> void: _apply_inspector())
-	row1.add_child(_ins_name)
+	row1.add_child(_mk_label("角色"))
+	_ins_character = _mk_character_opt()
+	_ins_character.item_selected.connect(_on_inspector_character)
+	row1.add_child(_ins_character)
 	row1.add_child(_mk_label("队伍"))
 	_ins_team = _mk_team_opt()
 	_ins_team.item_selected.connect(func(_i: int) -> void: _apply_inspector())
 	row1.add_child(_ins_team)
 	_inspector.add_child(row1)
 	var row2 := HBoxContainer.new()
-	row2.add_child(_mk_label("职业"))
-	_ins_class = _mk_class_opt()
-	_ins_class.item_selected.connect(_on_inspector_class)
-	row2.add_child(_ins_class)
 	row2.add_child(_mk_label("等级"))
 	_ins_level = SpinBox.new()
 	_ins_level.min_value = 1
@@ -473,34 +454,25 @@ func _build_inspector() -> void:
 	_ins_size = _mk_size_opt()
 	_ins_size.item_selected.connect(func(_i: int) -> void: _apply_inspector())
 	row2.add_child(_ins_size)
-	_inspector.add_child(row2)
-	var row3 := HBoxContainer.new()
-	row3.add_child(_mk_label("锚点"))
+	row2.add_child(_mk_label("锚点"))
 	_ins_x = SpinBox.new()
 	_ins_x.min_value = 0
 	_ins_x.max_value = 99
 	_ins_x.prefix = "x "
 	_ins_x.value_changed.connect(func(_v: float) -> void: _apply_inspector())
-	row3.add_child(_ins_x)
+	row2.add_child(_ins_x)
 	_ins_y = SpinBox.new()
 	_ins_y.min_value = 0
 	_ins_y.max_value = 99
 	_ins_y.prefix = "y "
 	_ins_y.value_changed.connect(func(_v: float) -> void: _apply_inspector())
-	row3.add_child(_ins_y)
+	row2.add_child(_ins_y)
 	var del_btn := Button.new()
 	del_btn.text = "删除单位"
+	del_btn.tooltip_text = "或选中后按 Delete / Backspace"
 	del_btn.pressed.connect(_on_delete_selected)
-	row3.add_child(del_btn)
-	_inspector.add_child(row3)
-	var row4 := HBoxContainer.new()
-	row4.add_child(_mk_label("技能"))
-	_ins_skills = ItemList.new()
-	_ins_skills.select_mode = ItemList.SELECT_MULTI
-	_ins_skills.custom_minimum_size = Vector2(0, 60)
-	_ins_skills.item_selected.connect(func(_i: int) -> void: _apply_inspector())
-	row4.add_child(_ins_skills)
-	_inspector.add_child(row4)
+	row2.add_child(del_btn)
+	_inspector.add_child(row2)
 	_inspector.visible = false
 	add_child(_inspector)
 
@@ -570,15 +542,19 @@ func _on_mode_selected(i: int) -> void:
 	# 地形笔刷行仅在 paint 模式有意义，但保留可见不强制隐藏（切回即用）
 
 
-func _on_palette_class(i: int) -> void:
-	u_class = str(_class_opt.get_item_metadata(i))
-	_class_preview.text = _class_stats_text(u_class)
-	# 换职业清空技能并回填职业默认技（技能属职业体系，避免脏组合）
-	u_skills = []
-	var c := _class_def(u_class)
-	if c.has("default_skills"):
-		u_skills = (c["default_skills"] as Array).duplicate()
-	_fill_skills_list(_skills_list, u_skills)
+func _on_palette_character(i: int) -> void:
+	u_character = str(_char_opt.get_item_metadata(i))
+	var prof := _char_def(u_character)
+	# 默认等级跟随档案（与档案相同则不写入关卡 JSON，改档案即全关生效）
+	_updating = true
+	_level_spin.set_value_no_signal(int(prof.get("level", 1)))
+	_updating = false
+	u_level = int(prof.get("level", 1))
+	var cls := _character_class_def(u_character)
+	var cname := str(prof.get("name", u_character))
+	_char_preview.text = "%s　%s" % [cname, LevelData.class_stats_text(cls)] if not cls.is_empty() \
+		else "%s　（兵种 %s 缺失！）" % [cname, str(prof.get("class", ""))]
+
 
 
 func _on_profile_selected(i: int) -> void:
@@ -604,8 +580,28 @@ func _on_paint(x: int, y: int) -> void:
 
 
 func _on_erase(x: int, y: int) -> void:
-	if data != null and editor_mode == "paint" and data.erase_terrain(x, y):
+	if data == null:
+		return
+	if editor_mode == "paint":
+		if data.erase_terrain(x, y):
+			_mark_dirty()
+	elif editor_mode == "place":
+		# 右键移除光标下单位（footprint 任一格可中，与点选口径一致）；空格无操作
+		_remove_unit_at(Vector2i(x, y))
+
+
+## 移除指定格上的单位（place 右键 / 检查器「删除单位」按钮共用出口；
+## select 模式 Delete/Backspace 经 _on_delete_selected 转到此处）
+func _remove_unit_at(cell: Vector2i) -> void:
+	var idx: int = data.unit_index_at(cell)
+	if idx < 0:
+		return
+	if data.remove_unit(idx):
+		canvas.selected_unit = -1
+		canvas.drag_target = Vector2i(-1, -1)
+		_on_selection_changed(-1)
 		_mark_dirty()
+		_update_status()
 
 
 func _on_canvas_hover(cell: Vector2i) -> void:
@@ -620,14 +616,19 @@ func _on_selection_changed(index: int) -> void:
 	if index < 0 or data == null or index >= data.get_units().size():
 		return
 	var u: Dictionary = data.get_units()[index]
-	_ins_name.text = str(u.get("name", ""))
-	_select_metadata(_ins_team, str(u.get("team", "player")))
-	_select_metadata(_ins_class, str(u.get("class", "")))
-	_ins_level.value = int(u.get("level", 1))
+	_updating = true
+	var rid := str(u.get("character", ""))
+	if rid != "" and _char_index.has(rid):
+		_select_metadata(_ins_character, rid)
+	else:
+		_ins_character.select(-1)
+	_ins_team.select(0 if str(u.get("team", "player")) == "player" else 1)
+	var prof := _char_def(rid)
+	_ins_level.value = int(u.get("level", prof.get("level", 1)))
 	_select_metadata(_ins_size, clampi(int(u.get("size", 1)), 1, 3))
 	_ins_x.value = int(u.get("x", 0))
 	_ins_y.value = int(u.get("y", 0))
-	_fill_skills_list(_ins_skills, u.get("skills", []))
+	_updating = false
 	_set_msg("")
 
 
@@ -640,6 +641,8 @@ func _select_metadata(opt: OptionButton, meta: Variant) -> void:
 
 ## 属性检查器提交：锚点/体型变更先过出生校验，非法则回退并提示
 func _apply_inspector() -> void:
+	if _updating:
+		return
 	var idx: int = canvas.selected_unit
 	if data == null or idx < 0 or idx >= data.get_units().size():
 		return
@@ -649,61 +652,56 @@ func _apply_inspector() -> void:
 		_set_msg("⚠ 该锚点/体型非法（越界/地形/重叠），已回退")
 		_on_selection_changed(idx)  # 从数据回刷控件
 		return
-	data.update_unit(idx, {
-		"name": _ins_name.text,
+	var rid := ""
+	if _ins_character.selected >= 0:
+		rid = str(_ins_character.get_item_metadata(_ins_character.selected))
+	var fields := {
 		"team": _ins_team.get_item_metadata(_ins_team.selected),
-		"class": _ins_class.get_item_metadata(_ins_class.selected),
 		"level": int(_ins_level.value),
 		"size": sz,
 		"x": anchor.x,
 		"y": anchor.y,
-		"skills": _selected_skills(_ins_skills),
-	})
+	}
+	if rid != "":
+		fields["character"] = rid
+	data.update_unit(idx, fields)
 	_mark_dirty()
 	_update_status()
 
 
-func _on_inspector_class(_i: int) -> void:
-	# 换职业清空技能并回填默认技（同笔刷面板规则）
+## 检查器换角色：写回引用并把等级重置为新档案默认（旧内联字段保留无害，运行时引用优先）
+func _on_inspector_character(_i: int) -> void:
 	_apply_inspector()
-	var idx: int = canvas.selected_unit
-	if data != null and idx >= 0 and idx < data.get_units().size():
-		var cid := str(_ins_class.get_item_metadata(_ins_class.selected))
-		var c := _class_def(cid)
-		var defaults: Array = c.get("default_skills", [])
-		data.update_unit(idx, {"skills": defaults.duplicate()})
-		_fill_skills_list(_ins_skills, defaults)
-		_mark_dirty()
 
 
 func _on_delete_selected() -> void:
-	var idx: int = canvas.selected_unit
-	if data != null and data.remove_unit(idx):
-		canvas.selected_unit = -1
-		_on_selection_changed(-1)
-		_mark_dirty()
-		_update_status()
+	# 检查器「删除单位」按钮与 select 模式 Delete/Backspace 快捷键同一出口
+	if data == null or canvas.selected_unit < 0 \
+			or canvas.selected_unit >= data.get_units().size():
+		return
+	var u: Dictionary = data.get_units()[canvas.selected_unit]
+	_remove_unit_at(Vector2i(int(u.get("x", 0)), int(u.get("y", 0))))
 
 
 func _try_place_unit(cell: Vector2i) -> void:
-	if u_class.is_empty():
-		_set_msg("⚠ 先选职业")
+	if u_character.is_empty():
+		_set_msg("⚠ 先选角色")
 		return
 	if not data.placement_valid(cell, u_size):
 		_set_msg("⚠ 落点非法（越界/地形不可通过/与已有单位重叠）")
 		return
-	var c := _class_def(u_class)
-	var uname := str(c.get("name", u_class))
-	data.add_unit({
+	var prof := _char_def(u_character)
+	var spec := {
+		"character": u_character,
 		"team": u_team,
-		"name": uname,
-		"class": u_class,
-		"level": u_level,
 		"x": cell.x,
 		"y": cell.y,
 		"size": u_size,
-		"skills": u_skills.duplicate(),
-	})
+	}
+	# 等级与档案默认不同才写入覆盖（同省键，改档案即全关生效）
+	if u_level != int(prof.get("level", 1)):
+		spec["level"] = u_level
+	data.add_unit(spec)
 	_set_msg("")
 	_mark_dirty()
 	_update_status()

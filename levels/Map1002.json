@@ -1,0 +1,15 @@
+{
+  "background": "res://assets/maps/level02_world.png",
+  "cell_size": 64,
+  "grid_height": 24,
+  "grid_width": 32,
+  "name": "level02",
+  "objectives": {
+    "defeat": "我方全灭",
+    "must_survive": [],
+    "turn_limit": 0,
+    "victory": "歼灭所有敌人"
+  },
+  "terrains": {},
+  "units": []
+}

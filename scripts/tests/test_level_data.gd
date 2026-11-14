@@ -30,7 +30,7 @@ func _check(cond: bool, label: String) -> void:
 func _run() -> void:
 	_test_format_parse()
 	_test_create_roundtrip()
-	_test_level01_roundtrip()
+	_test_map1001_roundtrip()
 	_test_background()
 	_test_unknown_field_preserved()
 	_test_bounds_and_noop()
@@ -83,28 +83,28 @@ func _test_create_roundtrip() -> void:
 		_check(str(r.get_terrain(4, 4)["type"]) == "plain", "擦除后恢复平地")
 
 
-## 现有 level_01 原样往返（与运行时读取口径一致）
-func _test_level01_roundtrip() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
-	_check(d != null, "level_01 读入")
+## 现有 Map1001 原样往返（与运行时读取口径一致）
+func _test_map1001_roundtrip() -> void:
+	var d: RefCounted = LevelData.load_from_file("res://levels/Map1001.json")
+	_check(d != null, "Map1001 读入")
 	if d == null:
 		return
-	_check(d.get_level_name() == "原型关卡 01", "关卡名")
-	_check(d.get_grid_width() == 12 and d.get_grid_height() == 10, "棋盘尺寸")
-	_check(d.doc["terrains"].size() == 8, "terrains 8 项（只记非平地）")
-	_check(d.doc["units"].size() == 11, "units 11 个")
-	_check(d.save_to_file(TMP), "level_01 另存成功")
+	_check(d.get_level_name() == "Map1001", "关卡名")
+	_check(d.get_grid_width() == 36 and d.get_grid_height() == 22, "棋盘尺寸")
+	_check(d.doc["terrains"].size() == 469, "terrains 469 项（只记非平地）")
+	_check(d.doc["units"].size() == 8, "units 8 个")
+	_check(d.save_to_file(TMP), "Map1001 另存成功")
 	var r: RefCounted = LevelData.load_from_file(TMP)
-	_check(r != null and r.doc == d.doc, "level_01 roundtrip 语义相等")
+	_check(r != null and r.doc == d.doc, "Map1001 roundtrip 语义相等")
 
 
-## 背景底图（美术资源）：level_01 已挂底图+取景框；字典/字符串两格式读写、set/clear roundtrip
+## 背景底图（美术资源）：Map1001 已挂整图底图（字符串格式）；字典/字符串两格式读写、set/clear roundtrip
 func _test_background() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
+	var d: RefCounted = LevelData.load_from_file("res://levels/Map1001.json")
 	_check(d != null and d.get_background() == "res://assets/maps/level01_world.png",
-		"level_01 底图字段读出")
-	_check(d != null and d.get_background_region() == Rect2i(909, 0, 3686, 3072),
-		"level_01 取景框读出（字典格式）")
+		"Map1001 底图字段读出")
+	_check(d != null and d.get_background_region() == Rect2i(),
+		"Map1001 字符串格式底图 = 整图（取景框空 Rect2i）")
 	var s: RefCounted = LevelData.create("无底图", 4, 4)
 	_check(s.get_background() == "" and not s.doc.has("background"), "无底图 = 无键")
 	_check(s.get_background_region() == Rect2i(), "无底图 = 取景框为空 Rect2i")
@@ -154,10 +154,10 @@ func _test_bounds_and_noop() -> void:
 		and r.doc["terrains"] == {} and r.doc["units"] == [], "残档缺省补齐（高/terrains/units）")
 
 
-## 出生校验（3A-2）：与运行时同源——level_01 全部单位反向验证 + 各类非法用例
+## 出生校验（3A-2）：与运行时同源——Map1001 全部单位反向验证 + 各类非法用例
 func _test_placement_valid() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
-	_check(d != null, "校验：level_01 读入")
+	var d: RefCounted = LevelData.load_from_file("res://levels/Map1001.json")
+	_check(d != null, "校验：Map1001 读入")
 	if d == null:
 		return
 	var units: Array = d.get_units()
@@ -166,17 +166,15 @@ func _test_placement_valid() -> void:
 		var anchor := Vector2i(int(u["x"]), int(u["y"]))
 		var usz := clampi(int(u.get("size", 1)), 1, 3)
 		_check(d.placement_valid(anchor, usz, i),
-			"反向验证：level_01 单位 %d（%s %s）合法" % [i, u.get("team", "?"), u.get("name", "?")])
-	# 非法用例：障碍格 / 高度>体型 / 重叠 / 越界（森林高度用例见下方合成关，level_01 的
-	# forest#2 两格都在泰坦 footprint 内，无法作独立用例）
-	_check(not d.placement_valid(Vector2i(3, 2), 1), "障碍格拒绝")
-	_check(not d.placement_valid(Vector2i(8, 0), 3), "泰坦 footprint 与他单位重叠拒绝")
-	_check(not d.placement_valid(Vector2i(11, 9), 2), "footprint 伸出右边界拒绝")
+			"反向验证：Map1001 单位 %d（%s %s）合法" % [i, u.get("team", "?"), u.get("name", "?")])
+	# 非法用例：障碍格 / 与他单位重叠 / 越界（高度>体型用例见下方合成关）
+	_check(not d.placement_valid(Vector2i(3, 0), 1), "障碍格拒绝")
+	_check(not d.placement_valid(Vector2i(13, 13), 2), "2×2 footprint 与枪兵重叠拒绝")
+	_check(not d.placement_valid(Vector2i(35, 21), 2), "footprint 伸出右边界拒绝")
 	_check(not d.placement_valid(Vector2i(-1, 0), 1), "负坐标拒绝")
-	# footprint 任一格反查（与游戏点选口径一致）
-	_check(d.unit_index_at(Vector2i(8, 0)) == 10 and d.unit_index_at(Vector2i(10, 2)) == 10
-		and d.unit_index_at(Vector2i(9, 1)) == 10, "泰坦 footprint 任一格反查 = 下标 10")
-	_check(d.unit_index_at(Vector2i(0, 0)) == -1, "空格反查 = -1")
+	# 单位格反查（与游戏点选口径一致；Map1001 全 1×1 阵容）
+	_check(d.unit_index_at(Vector2i(15, 11)) == 0, "重盾兵格反查 = 下标 0")
+	_check(d.unit_index_at(Vector2i(25, 15)) == -1, "空格反查 = -1")
 	# 高度≤体型（合成关，隔离单位占用干扰）
 	var s: RefCounted = LevelData.create("高度关", 12, 10)
 	s.set_terrain(5, 5, "forest", 2)
@@ -188,16 +186,17 @@ func _test_placement_valid() -> void:
 ## 单位 command（3A-2）：增改迁移删 + 缺省补齐 roundtrip
 func _test_unit_commands() -> void:
 	var d: RefCounted = LevelData.create("单位关", 12, 10)
-	var idx: int = d.add_unit({"team": "player", "name": "法师", "class": "mage",
+	var idx: int = d.add_unit({"team": "player", "name": "策士", "class": "tactician",
 		"level": 3, "x": 3, "y": 6, "skills": ["fireball"]})
 	_check(idx == 0, "add_unit 返回下标")
 	_check(d.get_units()[0]["size"] == 1 and d.get_units()[0]["skills"] == ["fireball"],
 		"size 缺省补 1 / skills 保留")
 	var idx2: int = d.add_unit({"team": "enemy", "name": "泰坦", "class": "titan",
 		"level": 1, "x": 8, "y": 0, "size": 3})
-	_check(d.get_units()[1]["skills"] == [], "skills 缺省补 []")
-	_check(d.update_unit(idx, {"level": 5, "name": "大法师"}), "update_unit 成功")
-	_check(d.get_units()[0]["level"] == 5 and d.get_units()[0]["name"] == "大法师", "update_unit 生效")
+	# 2026-11-08：add_unit 不再默认注入 skills——空 skills 键会经"关卡覆盖档案"清空角色档案技能
+	_check(not d.get_units()[1].has("skills"), "skills 缺省不注入（引用档案时不覆盖）")
+	_check(d.update_unit(idx, {"level": 5, "name": "大策士"}), "update_unit 成功")
+	_check(d.get_units()[0]["level"] == 5 and d.get_units()[0]["name"] == "大策士", "update_unit 生效")
 	_check(d.move_unit(idx, Vector2i(4, 6)) and d.get_units()[0]["x"] == 4, "move_unit 生效")
 	_check(not d.move_unit(99, Vector2i.ZERO), "非法下标拒绝")
 	_check(d.remove_unit(idx2) and d.get_units().size() == 1, "remove_unit 生效")
@@ -208,19 +207,19 @@ func _test_unit_commands() -> void:
 		_check(false, "单位 command roundtrip 语义相等")
 	else:
 		var ru: Dictionary = r.get_units()[0]
-		_check(r.get_units().size() == 1 and str(ru["name"]) == "大法师"
-			and str(ru["team"]) == "player" and str(ru["class"]) == "mage"
+		_check(r.get_units().size() == 1 and str(ru["name"]) == "大策士"
+			and str(ru["team"]) == "player" and str(ru["class"]) == "tactician"
 			and int(ru["level"]) == 5 and int(ru["x"]) == 4 and int(ru["y"]) == 6
 			and ru["skills"] == ["fireball"], "单位 command roundtrip 语义相等")
 
 
 ## 尺寸调整（3A-2）：裁剪计数 + 越界清除 + 放大无裁剪
 func _test_resize() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
+	var d: RefCounted = LevelData.load_from_file("res://levels/Map1001.json")
 	var trim: Dictionary = d.resize(8, 8)
-	_check(trim == {"terrains": 4, "units": 2},
-		"缩到 8×8：裁 4 地形格（x≥8）、删 2 单位（泰坦/萨满）")
-	_check(d.doc["terrains"].size() == 4 and d.get_units().size() == 9, "裁剪后数量正确")
+	_check(trim == {"terrains": 422, "units": 8},
+		"缩到 8×8：裁 422 地形格（x≥8 或 y≥8）、删全部 8 单位（锚点都在 ≥8 区）")
+	_check(d.doc["terrains"].size() == 47 and d.get_units().is_empty(), "裁剪后数量正确")
 	for key: String in d.doc["terrains"]:
 		var parts := key.split(",")
 		_check(int(parts[0]) < 8 and int(parts[1]) < 8, "残留地形全在界内: " + key)
@@ -279,21 +278,20 @@ func _test_objectives() -> void:
 		and int(bare.doc["objectives"].get("turn_limit", -1)) == 0, "旧关读入补齐 objectives 缺省")
 
 
-## 尺寸档位（批次⑤，对标市面成熟战棋地图规格）：三档上限常量 + 现役关卡全落在档内
+## 尺寸档位（批次⑤，对标市面成熟战棋地图规格）：三档上限常量 + 在役关卡档位核查
 func _test_size_tiers() -> void:
 	_check(LevelData.SIZE_SMALL_MAX == Vector2i(16, 12)
 		and LevelData.SIZE_STANDARD_MAX == Vector2i(24, 20)
 		and LevelData.SIZE_LARGE_MAX == Vector2i(30, 22), "尺寸三档上限常量（小/标准/大）")
 	_check(LevelData.DEFAULT_WIDTH <= LevelData.SIZE_SMALL_MAX.x
 		and LevelData.DEFAULT_HEIGHT <= LevelData.SIZE_SMALL_MAX.y, "缺省新建尺寸属小型档")
-	var over := 0
-	for lv in ["level_01", "level_02", "level_03", "level_04"]:
-		var d: RefCounted = LevelData.load_from_file("res://levels/%s.json" % lv)
-		if d == null:
-			continue
-		if d.get_grid_width() > LevelData.SIZE_LARGE_MAX.x or d.get_grid_height() > LevelData.SIZE_LARGE_MAX.y:
-			over += 1
-	_check(over == 0, "现役 4 关尺寸均在大型档上限内")
+	# Map1001/Map1002 均为超档历史地图（档位是编辑器软警告口径，不强制在役关）——钉死尺寸防漂移
+	var m2: RefCounted = LevelData.load_from_file("res://levels/Map1002.json")
+	_check(m2 != null and m2.get_grid_width() == 32 and m2.get_grid_height() == 24,
+		"Map1002 为 32×24 超档历史地图（钉死尺寸防漂移）")
+	var m1: RefCounted = LevelData.load_from_file("res://levels/Map1001.json")
+	_check(m1 != null and m1.get_grid_width() == 36 and m1.get_grid_height() == 22,
+		"Map1001 为 36×22 超档历史地图（钉死尺寸防漂移）")
 	# 新建立即处于档位语义内（create 只夹下限，档位由编辑器软警告把关）
 	var big: RefCounted = LevelData.create("大档关", 30, 22)
 	_check(big.get_grid_width() == 30 and big.get_grid_height() == 22, "30×22 大档上限可建")
@@ -303,9 +301,10 @@ func _test_class_catalog_sync() -> void:
 	var ids := LevelData.load_new_system_class_ids()
 	_check(ids.size() == 16, "class_grades.json 新体系 16 个职业")
 	_check(ids.has("curser") and ids.has("light_infantry"), "新体系含咒刃/轻步兵")
-	_check(not ids.has("titan") and not ids.has("hero"), "泰坦/主角为旧档案（不在新体系集）")
+	_check(not ids.has("titan") and not ids.has("behemoth") and not ids.has("golem"),
+		"泰坦/巨兽/魔像为保留档案（不在新体系集）")
 	var classes: Variant = LevelData.load_json("res://data/classes.json")
-	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 30, "classes.json 30 个（16 新 + 14 旧）")
+	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 19, "classes.json 19 个（16 新 + 3 保留档案）")
 	var bad_shape := 0
 	var legacy_count := 0
 	for c: Variant in classes:
@@ -315,38 +314,39 @@ func _test_class_catalog_sync() -> void:
 		elif not ids.has(str(c["id"])):
 			legacy_count += 1
 	_check(bad_shape == 0, "职业条目齐备 id/name/base")
-	_check(legacy_count == 14, "旧档案恰 14 个（class_grades.json 之外全标注·旧）")
-	# Lv1 预览：新体系 tec 键与旧档案 technique 键同口径；蓝/技随新数值口径入列
+	_check(legacy_count == 3, "保留档案恰 3 个：巨兽/魔像/泰坦（class_grades.json 之外标注·旧）")
+	# Lv1 预览：新体系 tec 键与保留档案 technique 键同口径；蓝/技随新数值口径入列
 	var by_id := {}
 	for c: Variant in classes:
 		by_id[str(c["id"])] = c
-	_check(LevelData.class_stats_text(by_id["light_infantry"]) == "Lv1：血38 蓝8 攻19 防4 技14 移3 射1",
-		"新体系 Lv1 预览（tec 键）")
+	_check(LevelData.class_stats_text(by_id["light_infantry"]) == "Lv1：血30 蓝20 攻18 防6 技10 移3 射1",
+		"新体系 Lv1 预览（tec 键，2026-11-08 数值定义同步）")
 	_check(LevelData.class_stats_text(by_id["titan"]) == "Lv1：血45 蓝0 攻11 防3 技4 移2 射1",
-		"旧档案 Lv1 预览（technique 键回退）")
+		"保留档案 Lv1 预览（technique 键回退）")
 	_check(LevelData.class_stats_text({}) == "Lv1：", "空定义预览为空表")
 
 
 ## 运行时棋盘（GridBoard，2026-11-01 地块纯逻辑化重构）：
-## level_01 有底图 → 底图节点挂载且取景框生效；地块无贴图渲染（逻辑/表现分离）；
+## Map1001 有整图底图 → 底图节点挂载且 region=全图；地块无贴图渲染（逻辑/表现分离）；
 ## 查询语义不变：平地可停留、障碍不可通过；flags 接口（配置表 + 格级覆盖）行为正确
 func _test_board_background() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://levels/level_01.json")
+	var d: RefCounted = LevelData.load_from_file("res://levels/Map1001.json")
 	if d == null:
-		_check(false, "运行时棋盘：level_01 读入")
+		_check(false, "运行时棋盘：Map1001 读入")
 		return
 	var board := GridBoard.new()
 	root.add_child(board)
 	board.setup(d.doc)
 	_check(board._bg_sprite != null, "运行时棋盘：底图节点挂载（texture 可加载）")
 	_check(board._bg_sprite.region_enabled
-		and Rect2i(board._bg_sprite.region_rect) == Rect2i(909, 0, 3686, 3072),
-		"运行时棋盘：取景框 region 生效（非整图拉伸）")
-	_check(board.get_flags(Vector2i(0, 0))["pass"] == true
-		and board.can_stay(Vector2i(0, 0), 1), "运行时棋盘：平地格 flags.pass=true 可停留")
-	var obstacle_cell := Vector2i(3, 2)
-	if not str(d.doc["terrains"].get("3,2", "")).begins_with("obstacle"):
-		obstacle_cell = Vector2i(0, 0)  # 防御：找不到障碍格时用左上角（测试图边界必为障碍）
+		and Rect2i(board._bg_sprite.region_rect) == Rect2i(0, 0, board._bg_sprite.texture.get_width(),
+			board._bg_sprite.texture.get_height()),
+		"运行时棋盘：整图底图 region = 全图（字符串格式缺省 region，grid_board 始终启用 region）")
+	_check(board.get_flags(Vector2i(25, 15))["pass"] == true
+		and board.can_stay(Vector2i(25, 15), 1), "运行时棋盘：平地格 flags.pass=true 可停留")
+	var obstacle_cell := Vector2i(3, 0)
+	if not str(d.doc["terrains"].get("3,0", "")).begins_with("obstacle"):
+		obstacle_cell = Vector2i(0, 0)  # 防御：找不到障碍格时用左上角（Map1001 边界必为障碍）
 	_check(board.can_pass(obstacle_cell, 1) == false
 		and board.get_flags(obstacle_cell)["pass"] == false, "运行时棋盘：障碍格 flags.pass=false 不可通过")
 	board.queue_free()
@@ -423,13 +423,13 @@ func _test_canvas_input_path() -> void:
 	# place 模式：左键点击落位（修复点：_painting=0 时经 place 分支发 paint_requested）
 	p.editor_mode = "place"
 	p.canvas.editor_mode = "place"
-	p.u_class = "light_cavalry"
+	p.u_character = "chr_light_cavalry"  # 2026-11-08 起笔刷按角色档案放置
 	ev.pressed = true
 	ev.position = Vector2(40, 40)  # cell(0,0)
 	p.canvas._gui_input(ev)
 	_check(p.data.get_units().size() == 1
-		and str(p.data.get_units()[0].get("class")) == "light_cavalry",
-		"place 模式点击经完整 UI 路径落位轻骑兵")
+		and str(p.data.get_units()[0].get("character")) == "chr_light_cavalry",
+		"place 模式点击经完整 UI 路径落位轻骑兵（角色引用）")
 	# 同格再点：与已放单位重叠，校验拒绝，不会叠出第二个
 	p.canvas._gui_input(ev)
 	_check(p.data.get_units().size() == 1, "place 同格重叠点击被拒绝（不连刷不叠放）")
@@ -450,6 +450,65 @@ func _test_canvas_input_path() -> void:
 	_check(p.canvas.selected_unit == 0, "select 模式点击选中已放单位")
 	ev.pressed = false
 	p.canvas._gui_input(ev)
+	# place 模式：右键移除光标下单位（与地形"右键擦"同一手势，footprint 任一格可中）
+	p.editor_mode = "place"
+	p.canvas.editor_mode = "place"
+	var evr := InputEventMouseButton.new()
+	evr.button_index = MOUSE_BUTTON_RIGHT
+	evr.pressed = true
+	evr.position = Vector2(40, 40)  # 轻骑兵锚点 cell(0,0)
+	p.canvas._gui_input(evr)
+	_check(p.data.get_units().is_empty(), "place 模式右键移除光标下单位")
+	evr.pressed = false
+	p.canvas._gui_input(evr)  # 松开复位 _painting
+	# 空格右键无操作
+	evr.pressed = true
+	p.canvas._gui_input(evr)
+	evr.pressed = false
+	p.canvas._gui_input(evr)
+	_check(p.data.get_units().is_empty(), "place 模式右键空格无副作用")
+	# 2×2 单位：右键其 footprint 非锚点格也能移除（与点选口径一致）
+	p.u_size = 2
+	p.canvas.place_size = 2
+	ev.pressed = true
+	ev.position = Vector2(120, 40)  # cell(2,0)，2×2 footprint 覆盖 (2,0)-(3,1)
+	p.canvas._gui_input(ev)
+	ev.pressed = false
+	p.canvas._gui_input(ev)
+	_check(p.data.get_units().size() == 1 and int(p.data.get_units()[0].get("size")) == 2,
+		"place 模式放置 2×2 单位")
+	evr.pressed = true
+	evr.position = Vector2(160, 40)  # cell(3,0)：footprint 非锚点格
+	p.canvas._gui_input(evr)
+	_check(p.data.get_units().is_empty(), "place 模式右键 footprint 非锚点格移除")
+	evr.pressed = false
+	p.canvas._gui_input(evr)
+	# 再放一个 1×1，供 select 模式 Delete 键用例
+	p.u_size = 1
+	p.canvas.place_size = 1
+	ev.pressed = true
+	ev.position = Vector2(40, 40)  # cell(0,0)
+	p.canvas._gui_input(ev)
+	ev.pressed = false
+	p.canvas._gui_input(ev)
+	_check(p.data.get_units().size() == 1, "重置 1×1 单位供 Delete 用例")
+	# select 模式：Delete 键删除选中单位（画布快捷键 → 面板共用出口）
+	p.editor_mode = "select"
+	p.canvas.editor_mode = "select"
+	ev.pressed = true
+	ev.position = Vector2(40, 40)
+	p.canvas._gui_input(ev)
+	_check(p.canvas.selected_unit == 0, "select 模式点选待删单位")
+	ev.pressed = false
+	p.canvas._gui_input(ev)
+	var evk := InputEventKey.new()
+	evk.keycode = KEY_DELETE
+	evk.pressed = true
+	p.canvas._gui_input(evk)
+	_check(p.data.get_units().is_empty(), "select 模式 Delete 键删除选中单位")
+	p.canvas._gui_input(evk)  # 无选中时按键无副作用
+	_check(p.data.get_units().is_empty() and p.canvas.selected_unit == -1,
+		"无选中时 Delete 无副作用且选中态复位")
 	# bg 模式：滚轮缩放取景框、拖动平移取景框（画布完整 UI 路径 → 信号 → 数据）
 	p.editor_mode = "bg"
 	p.canvas.editor_mode = "bg"

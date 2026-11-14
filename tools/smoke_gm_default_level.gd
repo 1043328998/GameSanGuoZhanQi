@@ -21,14 +21,14 @@ func _initialize() -> void:
 	if had:
 		backup = FileAccess.open(SaveSystem.GM_SETTINGS_PATH, FileAccess.READ).get_as_text()
 	var f := FileAccess.open(SaveSystem.GM_SETTINGS_PATH, FileAccess.WRITE)
-	f.store_string(JSON.stringify({"default_level": "res://levels/level_04.json"}))
+	f.store_string(JSON.stringify({"default_level": "res://levels/Map1001.json"}))
 	f.close()
 
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(scene)
 	await create_timer(2.0).timeout
-	_check(scene.level_path == "res://levels/level_04.json",
-		"开局 level_path = %s（期望 level_04）" % scene.level_path)
+	_check(scene.level_path == "res://levels/Map1001.json",
+		"开局 level_path = %s（期望 Map1001）" % scene.level_path)
 	_check(scene._hint_extra.contains("gm_default") or scene._hint_extra.contains("GM默认"),
 		"顶部提示含默认关卡标记: %s" % scene._hint_extra)
 

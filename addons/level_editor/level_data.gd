@@ -276,13 +276,12 @@ func unit_index_at(cell: Vector2i) -> int:
 	return -1
 
 
-## 新增单位（spec 需已含 team/name/class/level/x/y 等；调用方先过 placement_valid）。
-## 返回新单位下标；size/skills 缺省 1/[]，缺省补齐后写入
+## 新增单位（spec 由调用方组装：角色引用 {character, team, x, y, size} 或旧内联完整配置；
+## 调用方先过 placement_valid）。返回新单位下标；size 缺省补齐 1。
+## 注意：不默认注入 skills 等可选键——空 skills 会经"关卡同名字段覆盖档案"清空角色档案技能
 func add_unit(spec: Dictionary) -> int:
 	var u := spec.duplicate()
 	u["size"] = clampi(int(u.get("size", 1)), 1, 3)
-	if typeof(u.get("skills")) != TYPE_ARRAY:
-		u["skills"] = []
 	doc["units"].append(u)
 	changed.emit()
 	return doc["units"].size() - 1

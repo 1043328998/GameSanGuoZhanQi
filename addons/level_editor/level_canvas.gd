@@ -4,13 +4,16 @@ extends Control
 ## 纯视图：不持有业务状态，经信号向面板请求修改；数据变化后经 refresh() 重绘。
 ## 四种模式（面板注入 editor_mode）：
 ##   paint  地形笔刷：左键画/右键擦（paint/erase_requested，拖动连刷）
-##   place  单位放置：左键落位（paint_requested 转发，面板路由），悬停 footprint 预览
-##   select 选择/迁移：左键点选（footprint 任一格），按住拖动迁移，右键取消选中
+##   place  单位放置：左键落位（paint_requested 转发，面板路由），右键移除光标下单位
+##          （erase_requested 转发，footprint 任一格可中），悬停 footprint 预览
+##   select 选择/迁移：左键点选（footprint 任一格），按住拖动迁移，右键取消选中，
+##          Delete/Backspace 删除选中单位（delete_selected_requested）
 ##   bg     背景取景：左键拖动平移取景框、滚轮缩放取景框（bg_region_changed 提交面板）
 ## 配色是编辑器示意级（色块 + 高度角标），真实贴图渲染归 3B SubViewport（方案 §3）。
 
 signal paint_requested(x: int, y: int)      # paint 左键 / place 左键（面板按模式路由）
-signal erase_requested(x: int, y: int)       # paint 右键擦除
+signal erase_requested(x: int, y: int)       # paint 右键擦除 / place 右键移除光标下单位
+signal delete_selected_requested()           # select 模式 Delete/Backspace 删除选中单位
 signal hover_changed(cell: Vector2i)         # place 模式悬停移动（面板算合法性后回注）
 signal selection_changed(index: int)         # 选中单位变化（-1 = 取消选中）
 signal unit_move_requested(index: int, to_cell: Vector2i)  # select 模式拖动释放
@@ -41,6 +44,9 @@ var data: RefCounted = null  # LevelData（preload 类型，弱声明避免环�
 # 面板注入的编辑状态
 var editor_mode := "paint"          # paint / place / select
 var place_size := 1                 # place 模式笔刷体型
+## 面板注入的单位显示解析：func(u: Dictionary) -> {name, team}
+## 角色引用单位（character 键）的显示名/队伍缺省归面板解析（画布纯视图不持目录）；未注入走原口径
+var unit_display: Callable = Callable()
 var place_valid := true             # 悬停落点合法性（面板算好后回注，绿/红预览）
 var selected_unit := -1             # select 模式选中单位下标（-1 = 无）
 var drag_target := Vector2i(-1, -1) # select 模式拖动中的目标锚点（x<0 = 未拖动）
@@ -185,16 +191,21 @@ func _draw() -> void:
 		var usz := clampi(int(u.get("size", 1)), 1, 3)
 		var urect := Rect2(pan + Vector2(int(u.get("x", 0)), int(u.get("y", 0))) * cs,
 			Vector2(cs * usz, cs * usz))
-		var is_player := str(u.get("team", "")) == "player"
+		var disp_name := str(u.get("name", u.get("class", "?")))
+		var disp_team := str(u.get("team", ""))
+		if unit_display.is_valid():
+			var disp: Dictionary = unit_display.call(u)
+			disp_name = str(disp.get("name", disp_name))
+			disp_team = str(disp.get("team", disp_team))
+		var is_player := disp_team == "player"
 		draw_rect(urect, COLOR_PLAYER if is_player else COLOR_ENEMY)
 		var edge: Color = COLOR_PLAYER_EDGE if is_player else COLOR_ENEMY_EDGE
 		if i == selected_unit:
 			edge = COLOR_SELECTED
 		draw_rect(urect, edge, false, maxf(1.5, 2.0 * zoom))
-		var uname := str(u.get("name", u.get("class", "?")))
 		var fsize := maxi(9, int(mini(cs * 0.34, 14.0 * zoom + 4.0)))
 		draw_string(font2, urect.position + Vector2(4, urect.size.y / 2.0 + fsize * 0.35),
-			uname, HORIZONTAL_ALIGNMENT_LEFT, urect.size.x - 6, fsize, Color.WHITE)
+			disp_name, HORIZONTAL_ALIGNMENT_LEFT, urect.size.x - 6, fsize, Color.WHITE)
 	# place 模式：悬停 footprint 预览（绿=合法 红=非法）
 	if editor_mode == "place" and hover_cell.x >= 0:
 		var prect := Rect2(pan + Vector2(hover_cell) * cs, Vector2(cs * place_size, cs * place_size))
@@ -282,6 +293,13 @@ func _gui_input(event: InputEvent) -> void:
 				if editor_mode == "place":
 					hover_changed.emit(hover_cell)
 				queue_redraw()
+	elif event is InputEventKey:
+		# select 模式快捷键删除：Delete / Backspace（与检查器「删除单位」按钮同一出口）
+		if editor_mode == "select" and selected_unit >= 0 and event.pressed \
+				and not event.echo \
+				and (event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE):
+			delete_selected_requested.emit()
+			accept_event()
 
 
 func _zoom_at(p: Vector2, factor: float) -> void:

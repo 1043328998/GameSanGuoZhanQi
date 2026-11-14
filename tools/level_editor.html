@@ -38,7 +38,7 @@
     操作说明：左侧选择工具后，在棋盘上<b>点击/拖动绘制地形</b>（地形笔刷可配高度 Ⅰ~Ⅳ，导出为 "forest#3" 格式）；
     选择“玩家单位/敌人单位”后先设<b>新单位体型</b>，在空格上<b>单击放置</b>（2×2/3×3 以点击格为左上角锚点向右下扩展，越界或与已有单位重叠会拒绝放置）；
     <b>再次点击已放置的单位</b>可在右侧面板编辑名称/HP/移动力/攻击力/防御力/攻击距离/体型，或删除。
-    完成后点“导出 JSON”下载关卡文件，请将其保存到 Godot 项目的 <b>levels</b> 目录（如 levels/level_01.json）。
+    完成后点“导出 JSON”下载关卡文件，请将其保存到 Godot 项目的 <b>levels</b> 目录（如 levels/Map1001.json）。
   </div>
 </header>
 
@@ -178,17 +178,6 @@
     { id: "light_cavalry", name: "轻骑兵" },
     { id: "raider_cavalry", name: "掠袭骑兵" },
     { id: "heavy_cavalry", name: "重骑兵" },
-    { id: "sword", name: "剑士" },
-    { id: "hero", name: "主角" },
-    { id: "archer", name: "弓手" },
-    { id: "mage", name: "法师" },
-    { id: "priest", name: "祭司" },
-    { id: "bandit", name: "盗匪" },
-    { id: "warlock", name: "术士" },
-    { id: "berserker", name: "狂战士" },
-    { id: "shaman", name: "萨满" },
-    { id: "witchdoctor", name: "巫医" },
-    { id: "heavy", name: "重盾" },
     { id: "behemoth", name: "巨兽" },
     { id: "golem", name: "魔像" },
     { id: "titan", name: "泰坦" }
@@ -620,7 +609,7 @@
     var blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "level_01.json";
+    a.download = "level_new.json";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
