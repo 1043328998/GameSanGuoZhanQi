@@ -757,6 +757,8 @@ func _on_right_click() -> void:
 				targeting_mode = "attack"
 				hud.switch_menu_content("skill")
 				_set_state(State.COMMAND)
+				if selected != null and is_instance_valid(selected):
+					hud.view_unit_info(selected)  # 恢复角色信息抽屉（进入目标选择时收起，见 _start_skill_targeting）
 				hud.show_command_menu()
 
 
@@ -1039,6 +1041,7 @@ func _back_to_command() -> void:
 		_reset_interaction()
 		return
 	board.clear_highlights()
+	hud.view_unit_info(selected)  # 恢复角色信息抽屉（进入普攻目标选择时收起，见 _on_attack_command_pressed）
 	_enter_command()
 
 
@@ -1049,11 +1052,13 @@ func _back_to_command() -> void:
 ## （失血段闪烁 / 确定击杀红×），释放时镜头推向范围中心——全部不经过中央弹窗
 
 ## 锁定单体目标：出伤害预告（复用预估面板，避让定位不遮目标）+ 镜头转向目标
+## 镜头强制居中目标（2026-11-14 用户口径）：锁定即"看向目标"，不沿用视野安全区的克制规则——
+## 目标居中后预告弹板稳定停在屏幕上方，不会压住单位
 func _lock_target(t: Unit) -> void:
 	_locked_target = t
 	forecast.update_battle_forecast(selected, t, {} if targeting_mode == "attack" else active_skill)
 	_show_forecast_avoiding(board.world_to_grid(t.position), t.position)
-	_focus_camera_on_pos(t.position)
+	_focus_camera_on_pos(t.position, true)
 
 
 ## 撤锁：预告收起 + 镜头明确回拉施法者（force：显式取消，与锁定的"转向"成对，可逆）；
@@ -1128,6 +1133,8 @@ func _on_attack_command_pressed() -> void:
 	# 射程外敌人占格：暗红棕弱高亮，与可点红/橙射程区区分（语义与时机见 _weak_target_cells）
 	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing)
 	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
+	# 与技能同口径（2026-11-14）：进入目标选择显示伤害预告前收起角色信息抽屉，右键返回时恢复
+	hud.hide_info_panel()
 	_set_state(State.TARGETING)
 
 
@@ -1246,6 +1253,9 @@ func _start_skill_targeting(def: Dictionary) -> void:
 	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing, weak_area)
 	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 	hud.hide_command_menu()
+	# 选中技能显示伤害预测时收起角色信息抽屉（单体预告/范围血条预览都不再被横条遮挡）；
+	# 取消返回技能/指令菜单时恢复（见 _on_right_click 的 TARGETING 出口）
+	hud.hide_info_panel()
 	_set_state(State.TARGETING)
 
 

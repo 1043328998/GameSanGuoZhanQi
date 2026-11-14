@@ -242,9 +242,12 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	card["name"].text = u.unit_name
 	var team_color := UITheme.COLOR_TEAM_PLAYER if u.team == main.TEAM_PLAYER else UITheme.COLOR_TEAM_ENEMY
 	card["name"].add_theme_color_override("font_color", team_color)
-	# P2 卡片队伍标识：左缘 4px 队伍色竖条 + 右上角 28px 头像位（正式图 → 角色 down 帧派生空白 → 首字兜底）
+	# 右侧大头像位：角色档案 portrait 优先 → 兵种贴图基名 → 单位名（与 InfoDrawer 同口径）
 	card["strip"].color = team_color
-	var portrait_tex: Texture2D = main.icon_db.get_portrait(u.sprite_id) if main.icon_db != null else null
+	var pid := u.portrait
+	if pid == "":
+		pid = u.sprite_id if u.sprite_id != "" else u.unit_name
+	var portrait_tex: Texture2D = main.icon_db.get_portrait(pid) if main.icon_db != null else null
 	if portrait_tex != null:
 		card["portrait"].texture = portrait_tex
 		card["portrait"].visible = true
@@ -308,8 +311,8 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	card["badge"].visible = lethal
 
 
-## 单侧卡片构建：Panel 264x130 + 左缘队伍色竖条 + 名称/攻防/HP 文字 + 自绘 HP 条 + 伤害标签
-## + 右上角头像位（P2：TextureRect 正式/派生图 + 灰底首字兜底）+ 击杀徽章
+## 单侧卡片构建：Panel 440x217 + 左缘队伍色竖条 + 名称/攻防/HP 文字 + 自绘 HP 条 + 伤害标签
+## + 右侧 120×120 角色头像（正式图/派生图 + 灰底首字兜底，2026-11-14 加大定版）+ 击杀徽章
 func _build_card() -> Dictionary:
 	var card := Panel.new()
 	card.custom_minimum_size = Vector2(440, 217)
@@ -373,26 +376,27 @@ func _build_card() -> Dictionary:
 	dmg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(dmg_label)
 
-	# P2 头像位（右上角）：灰底首字兜底 Label 垫底，TextureRect 有图时盖在上面
+	# 头像位（右侧大图，2026-11-14 用户口径：弹板两侧显示角色头像）：120×120 垂直居中——
+	# TextureRect 正式/派生图 + 灰底首字兜底 Label 同位垫底
 	var portrait_fb := Label.new()
-	portrait_fb.position = Vector2(377, 13)
-	portrait_fb.size = Vector2(47, 47)
-	portrait_fb.add_theme_font_size_override("font_size", UITheme.SPX(16))
+	portrait_fb.position = Vector2(300, 48)
+	portrait_fb.size = Vector2(120, 120)
+	portrait_fb.add_theme_font_size_override("font_size", UITheme.SPX(36))
 	portrait_fb.add_theme_color_override("font_color", Color(0.75, 0.78, 0.75))
 	portrait_fb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	portrait_fb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	portrait_fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fb_bg := ColorRect.new()  # 兜底灰底（压在文字下）
 	fb_bg.position = Vector2.ZERO
-	fb_bg.size = Vector2(47, 47)
+	fb_bg.size = Vector2(120, 120)
 	fb_bg.color = Color(0.16, 0.18, 0.16)
 	fb_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait_fb.add_child(fb_bg)
 	portrait_fb.move_child(fb_bg, 0)
 	card.add_child(portrait_fb)
 	var portrait := TextureRect.new()
-	portrait.position = Vector2(377, 13)
-	portrait.size = Vector2(47, 47)
+	portrait.position = Vector2(300, 48)
+	portrait.size = Vector2(120, 120)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
