@@ -2,7 +2,9 @@ extends SceneTree
 ## 敌人回合行为回归测试（架构重构期间捕获的遗留 bug 固化）：
 ## ① 泰坦（3×3，move=2）必须向玩家移动——旧 AI 落点评估把锚点格当 1×1 算距离，
 ##    大单位身体延伸格的优势被丢弃，导致"永远找不到更近落点"而整局冻结（2026-10-15 修复）
-## ② 敌人回合必须有实际攻击发生（法师掉血）——验证结算链在 AI 侧正常
+## ② 敌人回合必须有实际攻击发生（玩家目标掉血）——验证结算链在 AI 侧正常
+##    （①② 2026-11-05 起为自包含合成场景：清空棋盘障碍 + 合成泰坦/目标，不依赖关卡阵容；
+##     level_01~04 已下线，Map1001 无 3×3 单位）
 ## ③ 障碍迷宫追击（2026-11-01 Map1001 实报）：直线被墙堵死、唯一通路大绕的地形里，
 ##    旧兜底逻辑用曼哈顿贪心挑"本回合更近"的落点，会判"所有可达格都更远"而原地冻结、
 ##    永不接敌；修复后改以目标为多源的纯地形 BFS 步数场（bfs_distance_field）选落点，
@@ -39,38 +41,35 @@ func _mk(team: String, name: String, anchor: Vector2i, sz: int) -> Unit:
 
 
 func _run() -> void:
-	# 关卡钉死 level_01：战役选关依赖本机通关进度（cleared_levels 全通关回第一关、
-	# 新关入役后直接选新关），前置"泰坦在 (8,0)"只成立于 level_01——
-	# campaign 加 level_04 后本测试曾选中 level_04 导致 4 项前置全红（2026-11-01 实报）
-	Main.pending_level_path = "res://levels/level_01.json"
+	# 关卡钉死 Map1001：战役选关依赖本机通关进度（cleared_levels 全通关回第一关），
+	# 不钉住则环境一换选中别的关（2026-11-01 level_04 入役曾致本测试 4 项全红，台账 #29）
+	Main.pending_level_path = "res://levels/Map1001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
 	await process_frame
-	var titan_start := Vector2i(-1, -1)
-	var mage_hp_before := -1
-	for u: Unit in m.units:
-		if not is_instance_valid(u):
-			continue
-		if u.unit_name == "泰坦":
-			titan_start = u.anchor_cell()
-		elif u.unit_name == "法师":
-			mage_hp_before = u.hp
-	_check(titan_start == Vector2i(8, 0), "前置：泰坦出生在 (8,0)（关卡未改动）")
-	_check(mage_hp_before > 0, "前置：法师在场且满血")
-	# 无命中博弈：攻击必中掉血，"法师掉血"断言天然确定（暴击只增伤，不影响掉血成立）
+	# ---- ①② 自包含合成场景：清空棋盘障碍，造 3×3 泰坦 vs 远处玩家目标 ----
+	# 泰坦 (25,8)（footprint y8-10，move=2）→ 玩家 (25,13)：移动 2 步贴身（anchor (25,10)，
+	# footprint 至 y12）后射程 1 内必有目标——一回合内必须既移动又造成伤害
+	m.board.terrains.clear()
+	m.board.heights.clear()
+	m.board.overrides.clear()
+	var titan := _mk("enemy", "泰坦", Vector2i(25, 8), 3)
+	titan.move = 2
+	titan.range = 1
+	titan.atk = 10
+	var prey12 := _mk("player", "目标", Vector2i(25, 13), 1)
+	prey12.hp = 30
+	prey12.max_hp = 30
+	for u: Unit in [titan, prey12]:
+		m.add_child(u)
+	var roster12: Array[Unit] = [titan, prey12]
+	m.units = roster12
+	m.abilities.units = roster12  # guard_for 等扫注入引用（同 ③ 口径）
+	m.game_manager.objectives["must_survive"] = []  # 场景 roster 无「主角」，防误判终局
 	await m._run_enemy_turn()
-	var titan_moved := false
-	var mage_hp_after := -1
-	for u: Unit in m.units:
-		if not is_instance_valid(u):
-			continue
-		if u.unit_name == "泰坦":
-			titan_moved = u.anchor_cell() != titan_start
-		elif u.unit_name == "法师":
-			mage_hp_after = u.hp
-	_check(titan_moved, "3×3 泰坦必须向玩家移动（冻结 bug 回归）")
-	_check(mage_hp_after >= 0 and mage_hp_after < mage_hp_before, "敌人回合必须有攻击结算（法师掉血）")
+	_check(titan.anchor_cell() != Vector2i(25, 8), "3×3 泰坦必须向玩家移动（冻结 bug 回归）")
+	_check(prey12.hp < 30, "敌人回合必须有攻击结算（目标 hp=%d/30）" % prey12.hp)
 	# ---- ③ 障碍迷宫追击（Map1001 回归）：绕路地形不得原地冻结，必须沿真最短路逼近并造成伤害 ----
 	# 陷阱地形（Map1001 实发区域平移 -4,-7；F=森林 #=障碍 .=平原）：追击者 (5,4) 与目标 (2,5)
 	# 直线被墙堵死，唯一通路向东大绕——曼哈顿贪心下所有本回合可达格都比原地"更远"，旧逻辑永冻
@@ -107,8 +106,8 @@ func _run() -> void:
 	var roster3: Array[Unit] = [hunter, prey]
 	m.units = roster3
 	m.abilities.units = roster3  # guard_for 等扫注入引用（同 test_guard_intercept 口径）
-	# 场景 roster 不含 level_01 的 must_survive「主角」——不清空则 hunter 首次出手后
-	# _check_victory → judge 判「主角失踪」直接终局，后续场景（④）的 enemy_act 被
+	# 场景 roster 不含任何 must_survive 名单单位——不清空则 hunter 首次出手后
+	# _check_victory → judge 判「目标单位失踪」直接终局，后续场景（④）的 enemy_act 被
 	# game_over 门控空转（2026-11-01 实报：④路人 hp=30 恒红）
 	m.game_manager.objectives["must_survive"] = []
 	var prey_hp0 := prey.hp

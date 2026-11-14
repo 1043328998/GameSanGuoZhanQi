@@ -10,7 +10,7 @@ extends SceneTree
 var m  # Main 实例（刻意不声明类型，私有函数走动态调用，编译器不查）
 var checks := 0
 var failures := 0
-const CS := 64  # level_01 的 cell_size
+const CS := 64  # Map1001 的 cell_size
 
 
 func _initialize() -> void:
@@ -18,9 +18,9 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	# 钉死启动关卡：本套件断言全部基于 level_01 的 12×10 棋盘（CS=64、开阔区/障碍坐标）。
+	# 钉死启动关卡：本套件断言全部基于 Map1001 的 36×22 棋盘（CS=64、开阔区 (25,11)-(25,14) 一列无障碍）。
 	# GM 默认启动关卡（gm_debug.json）与战役进度会劫持 main.tscn 的自动选关，不钉住则环境一换全盘皆错
-	Main.pending_level_path = "res://levels/level_01.json"
+	Main.pending_level_path = "res://levels/Map1001.json"
 	var packed: PackedScene = load("res://scenes/main.tscn")
 	if packed == null:
 		print("FATAL: scenes/main.tscn 加载失败")
@@ -99,41 +99,41 @@ func _test_eff_range() -> void:
 	_check(m.threat_map.eff_range_of(u) == 1, "MP 不足：eff 回退普攻 1")
 
 
-## for_unit：1×1 敌人 move=2 / range=1，站在开阔平原 (6,3)；玩家远在 (6,6)
-## 关卡地形：障碍 (3,2)/(7,5)，森林#2 (8,2)/(9,2)（1×1 不可入），plain#3 (10,8)/(10,9)——均远离本用例格
+## for_unit：1×1 敌人 move=2 / range=1，站在开阔平原 (25,11)；玩家远在 (25,14)
+## 关卡地形：障碍 (3,0) 远离本用例格（Map1001 中部开阔，无需避让地形）
 func _test_for_unit() -> void:
 	print("[for_unit] 移动 / 攻击射程 / 可攻击目标三层集合")
-	var enemy := _mk_unit(TEAM_ENEMY_C, Vector2i(6, 3), 1)
+	var enemy := _mk_unit(TEAM_ENEMY_C, Vector2i(25, 11), 1)
 	enemy.move = 2
 	enemy.range = 1
-	var player := _mk_unit(TEAM_PLAYER_C, Vector2i(6, 6), 1)
+	var player := _mk_unit(TEAM_PLAYER_C, Vector2i(25, 14), 1)
 	var orig: Array[Unit] = _swap_units([enemy, player])
 	var t: Dictionary = m.threat_map.for_unit(enemy)
 	var landing: Dictionary = t["landing"]
 	var attack: Dictionary = t["attack"]
 	var targets: Dictionary = t["targets"]
-	_check(int(landing.get(Vector2i(6, 3), -1)) == 0, "landing 含起点 = 0 步")
-	_check(int(landing.get(Vector2i(6, 5), -1)) == 2, "landing 含正前方 2 步格 (6,5)")
-	_check(not landing.has(Vector2i(6, 0)), "landing 不含 3 步外格 (6,0)（move=2）")
-	_check(not landing.has(Vector2i(3, 2)), "障碍格 (3,2) 不在 landing")
-	_check(attack.has(Vector2i(3, 3)), "attack 含「移动2+射程1」最远格 (3,3)")
-	_check(not attack.has(Vector2i(2, 3)), "attack 不含射程界外格 (2,3)")
-	_check(targets.has(Vector2i(6, 6)) and targets[Vector2i(6, 6)] == player,
-		"targets：落点 (6,5) 够得着 (6,6)，登记玩家 footprint 格")
+	_check(int(landing.get(Vector2i(25, 11), -1)) == 0, "landing 含起点 = 0 步")
+	_check(int(landing.get(Vector2i(25, 13), -1)) == 2, "landing 含正前方 2 步格 (25,13)")
+	_check(not landing.has(Vector2i(25, 8)), "landing 不含 3 步外格 (25,8)（move=2）")
+	_check(not landing.has(Vector2i(3, 0)), "障碍格 (3,0) 不在 landing")
+	_check(attack.has(Vector2i(22, 11)), "attack 含「移动2+射程1」最远格 (22,11)")
+	_check(not attack.has(Vector2i(21, 11)), "attack 不含射程界外格 (21,11)")
+	_check(targets.has(Vector2i(25, 14)) and targets[Vector2i(25, 14)] == player,
+		"targets：落点 (25,13) 够得着 (25,14)，登记玩家 footprint 格")
 	_restore_units(orig)
 
 
-## union_all：双敌人（move=2/range=1）分居 (6,3) 与 (0,3)，玩家 (6,6)；
+## union_all：双敌人（move=2/range=1）分居 (25,11) 与 (23,14)，玩家 (25,14)；
 ## 并集 ⊇ 各单单位 attack；来源表登记每个危险格的威胁者
 func _test_union_all() -> void:
 	print("[union_all] 危险区并集与来源映射")
-	var e1 := _mk_unit(TEAM_ENEMY_C, Vector2i(6, 3), 1)
+	var e1 := _mk_unit(TEAM_ENEMY_C, Vector2i(25, 11), 1)
 	e1.move = 2
 	e1.range = 1
-	var e2 := _mk_unit(TEAM_ENEMY_C, Vector2i(0, 3), 1)
+	var e2 := _mk_unit(TEAM_ENEMY_C, Vector2i(23, 14), 1)
 	e2.move = 2
 	e2.range = 1
-	var player := _mk_unit(TEAM_PLAYER_C, Vector2i(6, 6), 1)
+	var player := _mk_unit(TEAM_PLAYER_C, Vector2i(25, 14), 1)
 	var orig: Array[Unit] = _swap_units([e1, e2, player])
 	var u: Dictionary = m.threat_map.union_all(TEAM_ENEMY_C)
 	var cells: Array = u["cells"]
@@ -142,8 +142,8 @@ func _test_union_all() -> void:
 	_check(_covers(cells, (t1["attack"] as Dictionary).keys()), "并集 ⊇ 敌人1 attack")
 	var t2: Dictionary = m.threat_map.for_unit(e2)
 	_check(_covers(cells, (t2["attack"] as Dictionary).keys()), "并集 ⊇ 敌人2 attack")
-	_check(sources.has(Vector2i(6, 6)) and (sources[Vector2i(6, 6)] as Array).has(e1),
-		"来源表：玩家格 (6,6) 由敌人1威胁")
+	_check(sources.has(Vector2i(25, 14)) and (sources[Vector2i(25, 14)] as Array).has(e1),
+		"来源表：玩家格 (25,14) 由敌人1威胁")
 	_check(_covers(cells, (t1["landing"] as Dictionary).keys()), "并集 ⊇ 敌人1 landing 锚点")
 	_restore_units(orig)
 
@@ -152,24 +152,24 @@ func _test_union_all() -> void:
 ## 走 main 私有出口（动态调用），覆盖 _enter/_exit_enemy_view、_on_threat_zone_toggled、_on_turn_changed
 func _test_view_smoke() -> void:
 	print("[view_smoke] 查看敌人铺层/退出 · 危险区开关 · 回合切换重铺语义")
-	var enemy := _mk_unit(TEAM_ENEMY_C, Vector2i(6, 3), 1)
+	var enemy := _mk_unit(TEAM_ENEMY_C, Vector2i(25, 11), 1)
 	enemy.move = 2
 	enemy.range = 1
-	var player := _mk_unit(TEAM_PLAYER_C, Vector2i(6, 6), 1)
+	var player := _mk_unit(TEAM_PLAYER_C, Vector2i(25, 14), 1)
 	var orig: Array[Unit] = _swap_units([enemy, player])
 	# 查看敌人：移动格与可攻击目标格都上高亮层
 	m._enter_enemy_view(enemy)
 	var painted: Array = m.board.highlight_layer.get_used_cells()
-	_check(painted.has(Vector2i(6, 4)), "查看态：高亮层含敌人移动格 (6,4)")
-	_check(painted.has(Vector2i(6, 6)), "查看态：高亮层含其可攻击目标格 (6,6)")
+	_check(painted.has(Vector2i(25, 12)), "查看态：高亮层含敌人移动格 (25,12)")
+	_check(painted.has(Vector2i(25, 14)), "查看态：高亮层含其可攻击目标格 (25,14)")
 	m._exit_enemy_view()
 	painted = m.board.highlight_layer.get_used_cells()
-	_check(not painted.has(Vector2i(6, 4)), "退出查看：查看层高亮清除")
+	_check(not painted.has(Vector2i(25, 12)), "退出查看：查看层高亮清除")
 	# 危险区开关：铺暗紫威胁格并记录开关态
 	m._on_threat_zone_toggled(true)
 	painted = m.board.highlight_layer.get_used_cells()
-	_check(m.threat_zone_on and painted.has(Vector2i(6, 6)), "危险区开：威胁格铺上且开关态记录")
-	_check(m.board.highlight_layer.get_cell_atlas_coords(Vector2i(6, 6)) == GridBoard.HL_THREAT,
+	_check(m.threat_zone_on and painted.has(Vector2i(25, 14)), "危险区开：威胁格铺上且开关态记录")
+	_check(m.board.highlight_layer.get_cell_atlas_coords(Vector2i(25, 14)) == GridBoard.HL_THREAT,
 		"危险区格使用 HL_THREAT 图块")
 	m._on_threat_zone_toggled(false)
 	_check(m.board.highlight_layer.get_used_cells().is_empty(), "危险区关：高亮层清空")
@@ -180,7 +180,7 @@ func _test_view_smoke() -> void:
 	_check(m.board.highlight_layer.get_used_cells().is_empty(), "玩家回合（开关关）：高亮层仍为空")
 	m.threat_zone_on = true  # 直置开关态，走 _on_turn_changed 验证开着时的重算重铺
 	m._on_turn_changed(GameManager.Turn.ENEMY)
-	_check(m.board.highlight_layer.get_used_cells().has(Vector2i(6, 6)), "开关开着：回合切换重算重铺危险区")
+	_check(m.board.highlight_layer.get_used_cells().has(Vector2i(25, 14)), "开关开着：回合切换重算重铺危险区")
 	m.threat_zone_on = false  # 兜底复位（断言失败中断时也不留脏开关态）
 	_restore_units(orig)
 

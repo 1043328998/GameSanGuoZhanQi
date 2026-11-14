@@ -22,16 +22,16 @@ func eff_range_of(u: Unit) -> int:
 		if not skill_defs.has(sid):
 			continue
 		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) == "active" and str(sdef.get("target", "")) == "unit_enemy" \
-				and int(u.cooldowns.get(sid, 0)) <= 0 and u.mp >= int(sdef.get("mp_cost", 0)):
-			eff = maxi(eff, int(sdef.get("range", 1)))
+		if str(sdef.get("gameplay", {}).get("type", "active")) == "active" and str(sdef.get("params", {}).get("target", "")) == "unit_enemy" \
+				and int(u.cooldowns.get(sid, 0)) <= 0 and u.mp >= int(sdef.get("params", {}).get("mp_cost", 0)):
+			eff = maxi(eff, int(sdef.get("params", {}).get("range", 1)))
 	return eff
 
 
 ## 单单位威胁集（点看敌人范围用）：
 ## - landing：可落点锚点 -> 步数（含起点 = 0；bfs_landing_map 原样返回，展示层自行展开 footprint 并集）
 ## - attack：从每个落点锚点（含起点）按"假设身体在该锚点"的 footprint 边缘距离 ≤ eff_range 的全部格
-##   （含自身占格——gap=0 ≤ eff；落点格会被 attack 覆盖，展示层先铺移动色再铺射程色即自然分层）
+##   （含自身占格——gap=0 ≤ eff；展示层现扣移动区铺"攻击延伸格"，见 main._enter_enemy_view，与选中态同呈现）
 ## - targets：从"当前位置 + 全部落点"出发、按 eff_range 判定可攻击的敌人 footprint 格 -> Unit
 ##   （targeting.compute_attackable 同口径，射程参数传入 eff_range 覆盖普攻 range）
 func for_unit(u: Unit) -> Dictionary:
@@ -40,11 +40,9 @@ func for_unit(u: Unit) -> Dictionary:
 		Rules.path_blocked(u, units), Rules.land_blocked(u, units))
 	var attack := {}
 	for a: Vector2i in landing:
-		for y in board.grid_height:
-			for x in board.grid_width:
-				var c := Vector2i(x, y)
-				if not attack.has(c) and Rules.rect_gap(a.x, a.y, u.size, c.x, c.y, 1) <= eff:
-					attack[c] = true
+		# 形状覆盖集（diamond = 旧 rect_gap ≤ eff 等价口径；u.range_pattern 驱动 cross/hollow 等）
+		for c: Vector2i in Rules.pattern_cover_cells(a, u.size, eff, u.range_pattern, board):
+			attack[c] = true
 	var landing_only := landing.duplicate()
 	landing_only.erase(board.world_to_grid(u.position))
 	var targets: Dictionary = targeting.compute_attackable(u, landing_only, eff)

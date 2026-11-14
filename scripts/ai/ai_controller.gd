@@ -79,9 +79,9 @@ func enemy_expected_damage(enemy: Unit, target: Unit) -> int:
 		if not skill_defs.has(sid):
 			continue
 		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) != "active" or str(sdef.get("target", "")) != "unit_enemy":
+		if str(sdef.get("gameplay", {}).get("type", "active")) != "active" or str(sdef.get("params", {}).get("target", "")) != "unit_enemy":
 			continue  # 敌方决策只考虑单体伤害技（治疗/aoe 不纳入，见报告遗留限制）
-		if int(enemy.cooldowns.get(sid, 0)) > 0 or enemy.mp < int(sdef.get("mp_cost", 0)):
+		if int(enemy.cooldowns.get(sid, 0)) > 0 or enemy.mp < int(sdef.get("params", {}).get("mp_cost", 0)):
 			continue
 		best = maxi(best, executor.preview_damage(enemy, target, sdef))
 	return best
@@ -158,7 +158,7 @@ func enemy_act(enemy: Unit) -> void:
 	# 则改打够得着的最优者；否则会出现"贴身敌人不打、全程追远处残血"的呆滞感（泰坦类慢速大单位尤其明显）。
 	# 若 best_target 本回合可达（含移动后），不干预——保留追杀优先级
 	var eff_range: int = main.threat_map.eff_range_of(enemy)  # 公式本体在 battle/threat_map.gd（与危险区显示同源）
-	var dist_map := board.bfs_landing_map(enemy_cell, enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
+	var dist_map := board.bfs_landing_map(enemy_cell, enemy.eff_move(), enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_reach := eff_range + 1  # best_target 本回合可达的最近边缘距离（> eff_range = 够不着）
 	for c: Vector2i in dist_map:
 		best_reach = mini(best_reach, Rules.anchor_unit_distance(c, enemy.size, best_target))
@@ -168,8 +168,8 @@ func enemy_act(enemy: Unit) -> void:
 		for u: Unit in main.units:
 			if not is_instance_valid(u) or u.team != TEAM_PLAYER:
 				continue
-			if Rules.unit_distance(enemy, u) > eff_range:
-				continue  # 只考虑当前站位就够得着的目标
+			if not targeting.can_hit_unit(enemy, eff_range, enemy.range_pattern, u):
+				continue  # 只考虑当前站位就够得着的目标（射程形状口径：镂空贴脸不算够得着）
 			var s: float = enemy_target_score(enemy, u)
 			if s > alt_score:
 				alt_score = s
@@ -184,7 +184,7 @@ func enemy_act(enemy: Unit) -> void:
 	var best_cell_score := -1e9
 	var any_can_hit := false
 	for c: Vector2i in dist_map:
-		var can_hit := Rules.anchor_unit_distance(c, enemy.size, best_target) <= eff_range
+		var can_hit := targeting.can_hit_unit_at(c, enemy.size, eff_range, enemy.range_pattern, best_target)
 		var score: float = -float(dist_map[c]) * step_cost \
 			- float(adjacent_player_count(c)) * adj_penalty
 		if can_hit:
@@ -234,14 +234,18 @@ func enemy_act(enemy: Unit) -> void:
 	for u: Unit in main.units:
 		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
 			continue
-		if Rules.unit_distance(enemy, u) > eff_range:
-			continue  # 只考虑移动后站位够得着的目标
+		if not targeting.can_hit_unit(enemy, eff_range, enemy.range_pattern, u):
+			continue  # 只考虑移动后站位够得着的目标（射程形状口径）
 		var s: float = enemy_target_score(enemy, u)
 		if s > alt_score:
 			alt_score = s
 			alt = u
 	if alt != null:
 		await enemy_pick_attack(enemy, alt)
+		return
+	# 纯移动/无可出手（本回合到此）：行动结束结算（火炎 DoT / 医师支援光环）——
+	# 出手路径在 main._finish_action 已结算，这里只补未出手分支
+	main.action_end_upkeep(enemy)
 
 
 ## 敌人移动执行：目标格 != 当前格时 BFS 寻路 + Tween 平滑移动 + 节奏停顿；返回是否发生了移动
@@ -284,8 +288,8 @@ func enemy_try_heal(enemy: Unit) -> bool:
 		if not skill_defs.has(sid):
 			continue
 		var cand: Dictionary = skill_defs[sid]
-		if str(cand.get("type", "active")) == "active" and str(cand.get("target", "")) == "unit_ally" \
-				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
+		if str(cand.get("gameplay", {}).get("type", "active")) == "active" and str(cand.get("params", {}).get("target", "")) == "unit_ally" \
+				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("params", {}).get("mp_cost", 0)):
 			sdef = cand
 			break
 	if sdef.is_empty():
@@ -303,12 +307,12 @@ func enemy_try_heal(enemy: Unit) -> bool:
 	if ally == null or best_ratio > heal_trigger:
 		return false  # 没有残血友军，不施放
 	# 可达站位：BFS 格中距友军 ≤ 治疗射程者（格到单位 footprint 距离），按落点风格打分取最佳
-	var rng: int = int(sdef.get("range", 1))
-	var dist_map := board.bfs_landing_map(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
+	var rng: int = int(sdef.get("params", {}).get("range", 1))
+	var dist_map := board.bfs_landing_map(board.world_to_grid(enemy.position), enemy.eff_move(), enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_cell := Vector2i(-1, -1)
 	var best_score := -1e9
 	for c: Vector2i in dist_map:
-		if Rules.anchor_unit_distance(c, enemy.size, ally) > rng:
+		if not targeting.can_hit_unit_at(c, enemy.size, rng, enemy.range_pattern, ally):
 			continue
 		var score: float = -float(dist_map[c]) * step_cost \
 			- float(adjacent_player_count(c)) * adj_penalty
@@ -339,13 +343,13 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		if not skill_defs.has(sid):
 			continue
 		var cand: Dictionary = skill_defs[sid]
-		if str(cand.get("type", "active")) == "active" and targeting.is_area_skill(cand) \
-				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
+		if str(cand.get("gameplay", {}).get("type", "active")) == "active" and targeting.is_area_skill(cand) \
+				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("params", {}).get("mp_cost", 0)):
 			sdef = cand
 			break
 	if sdef.is_empty():
 		return false
-	var rng: int = int(sdef.get("range", 1))
+	var rng: int = int(sdef.get("params", {}).get("range", 1))
 	var center_mode := targeting.center_mode_of(sdef)
 	# 阈值基准：对评分胜出目标（fallback_target）的 max(普攻期望, 最佳单体技伤害)（当前站位估算）
 	var single_best := resolver.calc_damage(enemy, fallback_target)
@@ -353,22 +357,39 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		if not skill_defs.has(sid):
 			continue
 		var cand: Dictionary = skill_defs[sid]
-		if str(cand.get("type", "active")) == "active" and str(cand.get("target", "")) == "unit_enemy" \
-				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("mp_cost", 0)):
+		if str(cand.get("gameplay", {}).get("type", "active")) == "active" and str(cand.get("params", {}).get("target", "")) == "unit_enemy" \
+				and int(enemy.cooldowns.get(sid, 0)) <= 0 and enemy.mp >= int(cand.get("params", {}).get("mp_cost", 0)):
 			single_best = maxi(single_best, executor.preview_damage(enemy, fallback_target, cand))
-	var dist_map := board.bfs_landing_map(board.world_to_grid(enemy.position), enemy.move, enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
+	var dist_map := board.bfs_landing_map(board.world_to_grid(enemy.position), enemy.eff_move(), enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
 	var best_center := Vector2i(-1, -1)
 	var best_stage := Vector2i(-1, -1)
 	var best_score := -1.0
 	var best_hits := 0
 	var best_kills := 0
 	var best_unit: Unit = null  # unit 模式的施法目标
+	var best_dir := Vector2i.ZERO  # 方向性自身技（巨浪类）评估胜出的施法方向（四向取命中最多的一向）
 	if center_mode == "self":
 		# 自身中心：评估每个可达格作为移动后的自身格（含原地）；
 		# 命中面积按"假设锚点在 sc"预计算（aoe_self_area_at——aoe_area_cells 的 self 分支读当前站位，
-		# 直接调用会把所有候选格都评估成当前位置），与移动到 sc 后的实际结算同口径
+		# 直接调用会把所有候选格都评估成当前位置），与移动到 sc 后的实际结算同口径。
+		# 方向性自身技：面积随面向变化，评估集 = 四向并集（任一方向够得着的都算潜力），
+		# 胜出站位同时记下命中最多的方向（施法前转向该向，与玩家侧"选向施法"同口径）
+		var directional := targeting.is_directional_skill(sdef)
 		for sc: Vector2i in dist_map:
-			var area := targeting.aoe_self_area_at(sc, enemy.size, sdef)
+			var area := {}
+			var sc_dir := Vector2i.ZERO
+			if directional:
+				var dir_best := -1
+				for d: Vector2i in Targeting.DIRS4:
+					var da := targeting.aoe_self_area_at(sc, enemy.size, sdef, d)
+					for c: Vector2i in da:
+						area[c] = true
+					var dv := targeting.aoe_victims_of_area(da, TEAM_PLAYER)
+					if dv.size() > dir_best:
+						dir_best = dv.size()
+						sc_dir = d
+			else:
+				area = targeting.aoe_self_area_at(sc, enemy.size, sdef)
 			var victims := targeting.aoe_victims_of_area(area, TEAM_PLAYER)
 			if victims.is_empty():
 				continue
@@ -379,6 +400,7 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 				best_stage = sc  # self 模式走到哪中心就在哪
 				best_hits = victims.size()
 				best_kills = st["kills"]
+				best_dir = sc_dir
 	elif center_mode == "unit":
 		# 单位中心：以每个玩家单位所在格为中心，走位到其射程内施放
 		for u: Unit in main.units:
@@ -388,7 +410,7 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 			var victims := targeting.aoe_victims(enemy, sdef, pc, TEAM_PLAYER)
 			if victims.is_empty():
 				continue
-			var stage := enemy_find_stage(dist_map, pc, rng, u)
+			var stage := enemy_find_stage(dist_map, pc, rng, enemy.size, targeting.range_pattern_of_skill(sdef, enemy), u)
 			if stage.x < 0:
 				continue  # 本回合移动也够不到该单位的射程
 			var st := enemy_aoe_score(enemy, victims, sdef)
@@ -400,16 +422,20 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 				best_kills = st["kills"]
 				best_unit = u
 	else:
-		# 落点中心：现有逻辑——全图合法落点
+		# 落点中心：现有逻辑——全图合法落点；占位规则与玩家侧 aoe_landing_cells 同口径（2026-11-08）：
+		# 玩家占格可选（点玩家脚下放 AOE），友军占格不可选
 		for y in board.grid_height:
 			for x in board.grid_width:
 				var c := Vector2i(x, y)
-				if not board.can_pass(c, enemy.size) or Rules.unit_at(c, main.units) != null:
+				if not board.can_pass(c, enemy.size):
+					continue
+				var occ := Rules.unit_at(c, main.units)
+				if occ != null and occ.team == enemy.team:
 					continue
 				var victims := targeting.aoe_victims(enemy, sdef, c, TEAM_PLAYER)
 				if victims.is_empty():
 					continue
-				var stage := enemy_find_stage(dist_map, c, rng)
+				var stage := enemy_find_stage(dist_map, c, rng, enemy.size, targeting.range_pattern_of_skill(sdef, enemy))
 				if stage.x < 0:
 					continue  # 本回合移动也覆盖不到这个落点
 				var st := enemy_aoe_score(enemy, victims, sdef)
@@ -440,6 +466,10 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 		cast_target = best_unit
 	elif center_mode == "cell":
 		cast_target = best_center
+	# 方向性自身技（巨浪类）：施法前转向评估胜出的方向——面积/击退按 caster.facing 结算，
+	# 与玩家侧"选四向施法"同一口径（不转向则可能沿旧面向打空）
+	if center_mode == "self" and targeting.is_directional_skill(sdef) and best_dir != Vector2i.ZERO:
+		enemy.face_dir(best_dir)
 	await main._cast_skill(enemy, sdef, cast_target)
 	return true
 
@@ -458,8 +488,9 @@ func enemy_aoe_score(enemy: Unit, victims: Array, sdef: Dictionary) -> Dictionar
 
 
 ## aoe 走位站位：可达格中距中心 ≤ 技能射程的最佳格（森林/邻敌/步数打分），无则返回 (-1,-1)
-## center_unit 非空时按"格到单位 footprint 距离"判定（unit 中心模式），否则按格到格曼哈顿（cell 落点模式）
-func enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, center_unit: Unit = null) -> Vector2i:
+## center_unit 非空时按"覆盖集 ∩ 单位 footprint"判定（unit 中心模式），否则按覆盖集含中心格（cell 落点模式）；
+## pattern 由调用方传 range_pattern_of_skill(sdef, enemy)（技能显式形状优先，缺省继承兵种形状）
+func enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, usz: int, pattern: String, center_unit: Unit = null) -> Vector2i:
 	const CELL_FOREST := 12.0
 	const CELL_ADJ_PENALTY := 2.0
 	const CELL_STEP := 0.2
@@ -469,7 +500,11 @@ func enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, cen
 	var stage := Vector2i(-1, -1)
 	var stage_score := -1e9
 	for sc: Vector2i in dist_map:
-		var in_range := (Rules.cell_unit_distance(sc, center_unit) <= rng) if center_unit != null else (Rules.manhattan(sc, center_cell) <= rng)
+		var in_range: bool
+		if center_unit != null:
+			in_range = targeting.can_hit_unit_at(sc, usz, rng, pattern, center_unit)
+		else:
+			in_range = Rules.pattern_cover_cells(sc, usz, rng, pattern, board).has(center_cell)
 		if not in_range:
 			continue
 		var s: float = -float(dist_map[sc]) * step_cost \
@@ -487,9 +522,9 @@ func enemy_find_stage(dist_map: Dictionary, center_cell: Vector2i, rng: int, cen
 ## 且伤害 ≥ 普攻七成，站远处无反击）→ 用技能；否则普攻（免费）；
 ## 兜底：普攻够不着但技能够得着 → 用技能。已行动返回 true，什么都没做返回 false
 func enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
-	var dist_now := Rules.unit_distance(enemy, target)
 	var basic_dmg := resolver.calc_damage(enemy, target)
-	var basic_can_hit := dist_now <= enemy.range
+	# 够得着判定统一走射程形状覆盖集（diamond = 旧距离口径；镂空/十字兵种按 range_pattern）
+	var basic_can_hit := targeting.can_hit_unit(enemy, enemy.range, enemy.range_pattern, target)
 	var basic_kill := basic_can_hit and basic_dmg >= target.hp
 	var best_skill: Dictionary = {}
 	var best_skill_dmg := 0
@@ -497,11 +532,12 @@ func enemy_pick_attack(enemy: Unit, target: Unit) -> bool:
 		if not skill_defs.has(sid):
 			continue
 		var sdef: Dictionary = skill_defs[sid]
-		if str(sdef.get("type", "active")) != "active" or str(sdef.get("target", "")) != "unit_enemy":
+		if str(sdef.get("gameplay", {}).get("type", "active")) != "active" or str(sdef.get("params", {}).get("target", "")) != "unit_enemy":
 			continue
-		if int(enemy.cooldowns.get(sid, 0)) > 0 or enemy.mp < int(sdef.get("mp_cost", 0)):
+		if int(enemy.cooldowns.get(sid, 0)) > 0 or enemy.mp < int(sdef.get("params", {}).get("mp_cost", 0)):
 			continue
-		if dist_now > int(sdef.get("range", 1)):
+		if not targeting.can_hit_unit(enemy, int(sdef.get("params", {}).get("range", 1)),
+				targeting.range_pattern_of_skill(sdef, enemy), target):
 			continue
 		var sdmg := executor.preview_damage(enemy, target, sdef)
 		if sdmg > best_skill_dmg:

@@ -37,6 +37,7 @@ func _run() -> void:
 	_test_aoe_center_cell()
 	_test_aoe_cross_cells()
 	_test_attackable()          # 大体型施法者攻击登记（#21）
+	_test_range_patterns()      # 射程形状：cross 大十字 / hollow_diamond 镂空 / ring 一圈
 	_test_blocked_sets()        # path_blocked / land_blocked 双集语义（#2 友军可穿不可落）
 
 	print("")
@@ -237,6 +238,72 @@ func _test_attackable() -> void:
 	orig = _swap_units([c1, f2])
 	var atk2: Dictionary = m.targeting.compute_attackable(c1, {})
 	_check(atk2.is_empty(), "1×1 射程 1 打不到边缘距离 2 的 2×2 目标")
+	_restore_units(orig)
+
+
+# ---------------------------------------------------------------- 射程形状
+
+func _test_range_patterns() -> void:
+	print("[range_pattern] 射程形状（十字 2 格 / 镂空菱形 2 格 / 周围一圈）")
+	# 偏移集：形状语义本源
+	var cross2: Array = Rules.range_shape_offsets("cross", 2)
+	_check(cross2.size() == 9, "cross 2 = 中心 + 四臂×2 = 9 格（大十字）")
+	_check(cross2.has(Vector2i(2, 0)) and cross2.has(Vector2i(0, -2)) and cross2.has(Vector2i(0, 0)),
+		"cross 2 含臂端两格与中心")
+	_check(not cross2.has(Vector2i(1, 1)) and not cross2.has(Vector2i(1, -1)),
+		"cross 2 不含斜角格（旧菱形口径的误覆盖格）")
+	var hollow2: Array = Rules.range_shape_offsets("hollow_diamond", 2)
+	_check(hollow2.size() == 8, "hollow_diamond 2 = 曼哈顿外环 8 格")
+	_check(not hollow2.has(Vector2i(1, 0)) and not hollow2.has(Vector2i(0, 0)) and not hollow2.has(Vector2i(0, -1)),
+		"hollow_diamond 2 镂空相邻格与自身格（贴脸打不到）")
+	_check(hollow2.has(Vector2i(1, 1)) and hollow2.has(Vector2i(2, 0)),
+		"hollow_diamond 2 保留外环（斜角与臂端）")
+	var ring1: Array = Rules.range_shape_offsets("ring", 1)
+	_check(ring1.size() == 8, "ring 1 = 周围一圈 8 格（含斜角）")
+	_check(Rules.norm_range_pattern("bogus") == "diamond" and Rules.norm_range_pattern("") == "diamond",
+		"未知/空形状回退 diamond（脏数据防御）")
+
+	# 判定口径：compute_attackable 走覆盖集（十字不再打出斜角）
+	var shooter := _mk_unit("player", Vector2i(5, 5), 1)
+	shooter.range = 2
+	shooter.range_pattern = "cross"
+	var arm := _mk_unit("enemy", Vector2i(7, 5), 1)    # 臂上，距离 2
+	var diag := _mk_unit("enemy", Vector2i(6, 6), 1)   # 斜角，距离 2（菱形旧口径可达）
+	var orig := _swap_units([shooter, arm, diag])
+	var atk: Dictionary = m.targeting.compute_attackable(shooter, {})
+	_check(atk.has(Vector2i(7, 5)), "cross 2：臂上敌人可打")
+	_check(not atk.has(Vector2i(6, 6)), "cross 2：斜角敌人打不到（修复点）")
+	_restore_units(orig)
+
+	# 判定口径：镂空菱形相邻格必须镂空
+	var bow := _mk_unit("player", Vector2i(5, 5), 1)
+	bow.range = 2
+	bow.range_pattern = "hollow_diamond"
+	var near := _mk_unit("enemy", Vector2i(5, 6), 1)   # 相邻 1 格
+	var far := _mk_unit("enemy", Vector2i(5, 7), 1)    # 外环 2 格
+	orig = _swap_units([bow, near, far])
+	var atk2: Dictionary = m.targeting.compute_attackable(bow, {})
+	_check(not atk2.has(Vector2i(5, 6)), "hollow 2：相邻格被镂空，贴脸打不到（修复点）")
+	_check(atk2.has(Vector2i(5, 7)), "hollow 2：外环距离 2 可打")
+	_restore_units(orig)
+
+	# 显示口径与判定同集（范围地砖 = 覆盖集）
+	var display: Array = m.targeting.range_cells_for_targets(2, [shooter], "cross")
+	_check(display.size() == 9 and display.has(Vector2i(7, 5)) and not display.has(Vector2i(6, 6)),
+		"cross 2 范围地砖 = 大十字 9 格（显示 = 判定同口径）")
+	var display2: Array = m.targeting.range_cells_for_targets(2, [bow], "hollow_diamond")
+	_check(display2.size() == 8 and not display2.has(Vector2i(5, 6)),
+		"hollow 2 范围地砖 = 镂空外环 8 格（相邻格不铺）")
+
+	# diamond 等价性回归：2×2 覆盖集 ≡ rect_gap 边缘距离口径（#21 行为零变化承诺）
+	var big := _mk_unit("player", Vector2i(4, 4), 2)
+	big.range = 1
+	big.range_pattern = "diamond"
+	var side := _mk_unit("enemy", Vector2i(6, 4), 2)
+	orig = _swap_units([big, side])
+	var atk3: Dictionary = m.targeting.compute_attackable(big, {})
+	_check(atk3.has(Vector2i(6, 4)) and atk3.has(Vector2i(7, 5)),
+		"diamond：2×2 覆盖集 ≡ rect_gap 口径（#21 回归）")
 	_restore_units(orig)
 
 

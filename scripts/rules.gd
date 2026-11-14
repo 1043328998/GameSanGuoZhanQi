@@ -47,6 +47,63 @@ static func anchor_unit_distance(cell: Vector2i, unit_size: int, u: Unit) -> int
 	return rect_gap(cell.x, cell.y, unit_size, uc.x, uc.y, u.size)
 
 
+## 射程形状枚举（唯一真相源，与 class_designer RANGE_PATTERNS / classes.json range_pattern 同表）：
+## diamond = 实心菱形（曼哈顿 ≤ rng，历史默认行为）；ring = 周围一圈（切比雪夫距离恰好 = rng 的方环）；
+## cross = 大十字（只留两轴臂，中心含自身格）；hollow_diamond = 镂空菱形（曼哈顿恰好 = rng 的外环，
+## 相邻格/自身格全部镂空——最小射程语义，贴脸打不到）
+const RANGE_PATTERNS: Array[String] = ["diamond", "ring", "cross", "hollow_diamond"]
+
+
+## 形状 id 规范化：未知/空值回退 diamond（旧档、脏数据防御）
+static func norm_range_pattern(pattern: String) -> String:
+	return pattern if RANGE_PATTERNS.has(pattern) else "diamond"
+
+
+## 形状相对偏移集：pattern + rng -> 相对偏移数组（diamond/cross 含 (0,0)，ring/hollow_diamond 只含外环）。
+## cross 的 (0,0) 让"自身格恒在射程显示内"，与 diamond 显示惯例一致
+static func range_shape_offsets(pattern: String, rng: int) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	match norm_range_pattern(pattern):
+		"cross":
+			for i in range(1, rng + 1):
+				result.append_array([Vector2i(i, 0), Vector2i(-i, 0), Vector2i(0, i), Vector2i(0, -i)])
+			result.append(Vector2i(0, 0))
+		"ring":
+			for dy in range(-rng, rng + 1):
+				for dx in range(-rng, rng + 1):
+					if maxi(absi(dx), absi(dy)) == rng:
+						result.append(Vector2i(dx, dy))
+		"hollow_diamond":
+			for dy in range(-rng, rng + 1):
+				for dx in range(-rng, rng + 1):
+					if absi(dx) + absi(dy) == rng:
+						result.append(Vector2i(dx, dy))
+		_:
+			for dy in range(-rng, rng + 1):
+				for dx in range(-rng, rng + 1):
+					if absi(dx) + absi(dy) <= rng:
+						result.append(Vector2i(dx, dy))
+	return result
+
+
+## 射程形状覆盖集（pattern 唯一实现，显示/判定/AI/威胁/反击统一调用，禁止另算）：
+## 以 anchor 为锚点的 usz×usz footprint 每格叠加 range_shape_offsets(pattern, rng) 取并集，只收界内格，
+## 返回 Dictionary(Vector2i -> true)。diamond（缺省）下 ≡ rect_gap 边缘距离 ≤ rng
+##（格子对矩形取 clamp = 落到 footprint 最近格，两者同为"最近 footprint 格曼哈顿距离"），
+## 大单位显示与判定因此天然同口径；cross = 四臂并集；ring/hollow = 外环并集
+static func pattern_cover_cells(anchor: Vector2i, usz: int, rng: int, pattern: String, board: GridBoard) -> Dictionary:
+	var result := {}
+	var offsets := range_shape_offsets(pattern, rng)
+	for dy in range(usz):
+		for dx in range(usz):
+			var f := Vector2i(anchor.x + dx, anchor.y + dy)
+			for o: Vector2i in offsets:
+				var c := f + o
+				if not result.has(c) and board.is_in_bounds(c):
+					result[c] = true
+	return result
+
+
 ## 敌方占位集（穿越禁）：敌方单位 footprint 全部格子；排除 unit 自己
 static func path_blocked(unit: Unit, units: Array[Unit]) -> Dictionary:
 	var result := {}
