@@ -19,14 +19,14 @@ func _run() -> void:
 	# 目录加载与校验（与 main 启动同一入口同一口径）
 	var catalog := CatalogDB.new()
 	buff_defs = catalog.load_buffs()
-	_check(buff_defs.size() == 5, "buffs.json 加载 5 条")
+	_check(buff_defs.size() >= 5, "buffs.json 加载 %d 条（≥5，含本批新增）" % buff_defs.size())
 	var executor := SkillExecutor.new()
 	for bf: Variant in buff_defs.values():
 		for err: Variant in executor.validate_buff(bf):
 			_check(false, "目录校验: " + str(err))
-	_check(failures == 0, "目录 5 条全部通过 validate_buff")
-	_check(int(buff_defs["armor_break"].get("duration", 0)) == 1 and bool(buff_defs["armor_break"].get("debuff", false)), "破甲：duration 1 的战前减益")
-	_check(int(buff_defs["wither"].get("duration", 0)) == 2 and str(buff_defs["wither"].get("stack", "")) == "refresh", "虚弱：duration 2 的战后 refresh 减益")
+	_check(failures == 0, "目录 %d 条全部通过 validate_buff" % buff_defs.size())
+	_check(int(buff_defs["armor_break"].get("params", {}).get("duration", 0)) == 1 and bool(buff_defs["armor_break"].get("params", {}).get("debuff", false)), "破甲：duration 1 的战前减益")
+	_check(int(buff_defs["wither"].get("params", {}).get("duration", 0)) == 2 and str(buff_defs["wither"].get("params", {}).get("stack", "")) == "refresh", "虚弱：duration 2 的战后 refresh 减益")
 
 	_test_eff_calc()
 	_test_stack_rules()
@@ -67,9 +67,9 @@ func _test_eff_calc() -> void:
 	u.add_buff(buff_defs["rage"], "测试员")
 	_check(u.eff_atk() == 8, "rage（atk+3）→ eff_atk 8")
 	_check(u.atk == 5, "基础值 atk 不被改写（到期无需回减）")
-	u.add_buff({"id": "double", "duration": 2, "stack": "stack", "modifiers": [{"stat": "atk", "op": "mul", "value": 2.0}]}, "测试员")
+	u.add_buff({"id": "double", "params": {"duration": 2, "stack": "stack"}, "gameplay": {"modifiers": [{"stat": "atk", "op": "mul", "value": 2.0}]}}, "测试员")
 	_check(u.eff_atk() == 16, "add 先加后乘 mul：(5+3)×2 = 16")
-	u.add_buff({"id": "shatter", "duration": 2, "stack": "stack", "modifiers": [{"stat": "def", "op": "add", "value": -2}]}, "测试员")
+	u.add_buff({"id": "shatter", "params": {"duration": 2, "stack": "stack"}, "gameplay": {"modifiers": [{"stat": "def", "op": "add", "value": -2}]}}, "测试员")
 	_check(u.eff_def() == 0, "负值修正 def 2-2 = 0")
 	u.remove_buff("double")
 	u.remove_buff("shatter")
@@ -89,9 +89,9 @@ func _test_stack_rules() -> void:
 	u.add_buff(buff_defs["weaken"], "丙")  # weaken = refresh
 	u.add_buff(buff_defs["weaken"], "丁")
 	_check(u.buffs.size() == 2 and r.remaining == 1, "refresh：不同 id 并存，互不影响")
-	u.add_buff({"id": "triple", "duration": 9, "stack": "stack", "max_stack": 2, "modifiers": []}, "戊")
-	u.add_buff({"id": "triple", "duration": 9, "stack": "stack", "max_stack": 2, "modifiers": []}, "己")
-	u.add_buff({"id": "triple", "duration": 9, "stack": "stack", "max_stack": 2, "modifiers": []}, "庚")
+	u.add_buff({"id": "triple", "params": {"duration": 9, "stack": "stack", "max_stack": 2}, "gameplay": {"modifiers": []}}, "戊")
+	u.add_buff({"id": "triple", "params": {"duration": 9, "stack": "stack", "max_stack": 2}, "gameplay": {"modifiers": []}}, "己")
+	u.add_buff({"id": "triple", "params": {"duration": 9, "stack": "stack", "max_stack": 2}, "gameplay": {"modifiers": []}}, "庚")
 	var triple := 0
 	for b: BattleBuff in u.buffs:
 		if b.id == "triple":

@@ -1,0 +1,64 @@
+{
+  "pugilist": [
+    {
+      "talent": "second_act"
+    }
+  ],
+  "lancer": [
+    {
+      "talent": "cavalry_hunter"
+    }
+  ],
+  "bow_soldier": [
+    {
+      "talent": "deadshot",
+      "rank": 1
+    }
+  ],
+  "long_bowman": [
+    {
+      "talent": "deadshot",
+      "rank": 2
+    }
+  ],
+  "bow_rider": [
+    {
+      "talent": "hit_and_run"
+    }
+  ],
+  "light_cavalry": [
+    {
+      "talent": "light_charge"
+    }
+  ],
+  "raider_cavalry": [
+    {
+      "talent": "momentum"
+    }
+  ],
+  "heavy_cavalry": [
+    {
+      "talent": "heavy_charge"
+    }
+  ],
+  "light_infantry": [
+    {
+      "talent": "guard"
+    }
+  ],
+  "heavy_guard": [
+    {
+      "talent": "guard"
+    }
+  ],
+  "sword_warden": [
+    {
+      "talent": "followup"
+    }
+  ],
+  "catapult": [
+    {
+      "talent": "splash"
+    }
+  ]
+}

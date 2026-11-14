@@ -1,10 +1,35 @@
 {
   "generated_by": "tools/update_asset_manifest.py",
   "categories": {
+    "icons/talents": {
+      "dir": "assets/icons/talents",
+      "note": "按天赋 id（talents.json）；\"icon\" 字段可指向 _pool/<名> 备用图；_pool/ 其余图不在本清单",
+      "items": [
+        {
+          "id": "bloodlust",
+          "icon": "bloodlust",
+          "state": "formal"
+        },
+        {
+          "id": "deadshot",
+          "icon": "deadshot",
+          "state": "formal"
+        },
+        {
+          "id": "savage_charge",
+          "icon": "savage_charge",
+          "state": "formal"
+        }
+      ]
+    },
     "icons/skills": {
       "dir": "assets/icons/skills",
       "note": "技能/被动共用，按技能 id；占位生成图与正式图同路径，替换即升级",
       "items": [
+        {
+          "id": "curse",
+          "state": "missing"
+        },
         {
           "id": "curse_blade",
           "state": "formal"
@@ -16,6 +41,10 @@
         {
           "id": "heal",
           "state": "formal"
+        },
+        {
+          "id": "heal_mass",
+          "state": "missing"
         },
         {
           "id": "meditation",
@@ -116,6 +145,26 @@
           "state": "derived"
         },
         {
+          "id": "bow_rider",
+          "state": "derived"
+        },
+        {
+          "id": "bow_soldier",
+          "state": "derived"
+        },
+        {
+          "id": "catapult",
+          "state": "derived"
+        },
+        {
+          "id": "counselor",
+          "state": "derived"
+        },
+        {
+          "id": "curser",
+          "state": "derived"
+        },
+        {
           "id": "golem",
           "state": "derived"
         },
@@ -124,7 +173,31 @@
           "state": "derived"
         },
         {
+          "id": "heavy_cavalry",
+          "state": "derived"
+        },
+        {
+          "id": "heavy_guard",
+          "state": "derived"
+        },
+        {
           "id": "hero",
+          "state": "derived"
+        },
+        {
+          "id": "lancer",
+          "state": "derived"
+        },
+        {
+          "id": "light_cavalry",
+          "state": "derived"
+        },
+        {
+          "id": "light_infantry",
+          "state": "derived"
+        },
+        {
+          "id": "long_bowman",
           "state": "derived"
         },
         {
@@ -132,7 +205,19 @@
           "state": "derived"
         },
         {
+          "id": "physician",
+          "state": "derived"
+        },
+        {
           "id": "priest",
+          "state": "derived"
+        },
+        {
+          "id": "pugilist",
+          "state": "derived"
+        },
+        {
+          "id": "raider_cavalry",
           "state": "derived"
         },
         {
@@ -141,6 +226,14 @@
         },
         {
           "id": "sword",
+          "state": "derived"
+        },
+        {
+          "id": "sword_warden",
+          "state": "derived"
+        },
+        {
+          "id": "tactician",
           "state": "derived"
         },
         {
@@ -178,6 +271,26 @@
           "state": "formal"
         },
         {
+          "id": "bow_rider",
+          "state": "missing"
+        },
+        {
+          "id": "bow_soldier",
+          "state": "missing"
+        },
+        {
+          "id": "catapult",
+          "state": "missing"
+        },
+        {
+          "id": "counselor",
+          "state": "missing"
+        },
+        {
+          "id": "curser",
+          "state": "missing"
+        },
+        {
           "id": "golem",
           "state": "formal"
         },
@@ -186,16 +299,52 @@
           "state": "formal"
         },
         {
+          "id": "heavy_cavalry",
+          "state": "missing"
+        },
+        {
+          "id": "heavy_guard",
+          "state": "missing"
+        },
+        {
           "id": "hero",
           "state": "formal"
+        },
+        {
+          "id": "lancer",
+          "state": "missing"
+        },
+        {
+          "id": "light_cavalry",
+          "state": "missing"
+        },
+        {
+          "id": "light_infantry",
+          "state": "missing"
+        },
+        {
+          "id": "long_bowman",
+          "state": "missing"
         },
         {
           "id": "mage",
           "state": "formal"
         },
         {
+          "id": "physician",
+          "state": "missing"
+        },
+        {
           "id": "priest",
           "state": "formal"
+        },
+        {
+          "id": "pugilist",
+          "state": "missing"
+        },
+        {
+          "id": "raider_cavalry",
+          "state": "missing"
         },
         {
           "id": "shaman",
@@ -204,6 +353,14 @@
         {
           "id": "sword",
           "state": "formal"
+        },
+        {
+          "id": "sword_warden",
+          "state": "missing"
+        },
+        {
+          "id": "tactician",
+          "state": "missing"
         },
         {
           "id": "titan",
@@ -221,13 +378,139 @@
     },
     "ui/chrome": {
       "dir": "assets/ui/chrome",
-      "note": "面板底板/边框 9-patch（未到位前全部程序 StyleBoxFlat 绘制）",
-      "items": []
+      "note": "面板底板/边框/槽条/资源条框 9-patch；边距见 data/ui_atlas.json nine_patch 字段；未到位前程序 StyleBoxFlat 绘制",
+      "items": [
+        {
+          "id": "backpack_panel",
+          "state": "formal"
+        },
+        {
+          "id": "bar_exp",
+          "state": "formal"
+        },
+        {
+          "id": "bar_hp",
+          "state": "formal"
+        },
+        {
+          "id": "bar_mp",
+          "state": "formal"
+        },
+        {
+          "id": "character_info_drawer",
+          "state": "formal"
+        },
+        {
+          "id": "character_panel",
+          "state": "formal"
+        },
+        {
+          "id": "dialogue_banner",
+          "state": "formal"
+        },
+        {
+          "id": "equipment_panel",
+          "state": "formal"
+        },
+        {
+          "id": "inventory_bar_strip",
+          "state": "formal"
+        },
+        {
+          "id": "minimap_frame",
+          "state": "formal"
+        },
+        {
+          "id": "party_item_bar",
+          "state": "formal"
+        },
+        {
+          "id": "portrait_frame",
+          "state": "formal"
+        },
+        {
+          "id": "quest_item_bar",
+          "state": "formal"
+        },
+        {
+          "id": "shop_panel",
+          "state": "formal"
+        },
+        {
+          "id": "side_menu_panel",
+          "state": "formal"
+        },
+        {
+          "id": "skill_bar_strip",
+          "state": "formal"
+        },
+        {
+          "id": "skill_menu_panel",
+          "state": "formal"
+        },
+        {
+          "id": "slot_ornate_a",
+          "state": "formal"
+        },
+        {
+          "id": "slot_ornate_b",
+          "state": "formal"
+        },
+        {
+          "id": "slot_small",
+          "state": "formal"
+        },
+        {
+          "id": "slot_studded",
+          "state": "formal"
+        },
+        {
+          "id": "sub_panel_frame",
+          "state": "formal"
+        },
+        {
+          "id": "tooltip_panel",
+          "state": "formal"
+        }
+      ]
     },
     "ui/buttons": {
       "dir": "assets/ui/buttons",
-      "note": "主按钮三态 <name>_{normal,hover,disabled}.png（未到位前 StyleBoxFlat 三态）",
-      "items": []
+      "note": "按钮四态 <name>_{normal,hover,pressed,disabled}.png；边距见 data/ui_atlas.json",
+      "items": [
+        {
+          "id": "btn_primary_disabled",
+          "state": "formal"
+        },
+        {
+          "id": "btn_primary_hover",
+          "state": "formal"
+        },
+        {
+          "id": "btn_primary_normal",
+          "state": "formal"
+        },
+        {
+          "id": "btn_primary_pressed",
+          "state": "formal"
+        },
+        {
+          "id": "btn_secondary_disabled",
+          "state": "formal"
+        },
+        {
+          "id": "btn_secondary_hover",
+          "state": "formal"
+        },
+        {
+          "id": "btn_secondary_normal",
+          "state": "formal"
+        },
+        {
+          "id": "btn_secondary_pressed",
+          "state": "formal"
+        }
+      ]
     },
     "fonts": {
       "dir": "assets/fonts",

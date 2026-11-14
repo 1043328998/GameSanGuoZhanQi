@@ -6,13 +6,15 @@ extends RefCounted
 ## 存在性判定 = FileAccess.file_exists + ResourceLoader.exists 双探（台账 #14：内存缓存骗存在性）；
 ## 缓存键 path → Texture2D（null = 已探明缺失，走兜底），懒加载，首次请求才探文件。
 ##
-## 类别目录：skills（技能/被动共用，按技能 id）/ buffs（按 buff id）/ stats（固定五枚 atk/def/technique/move/range）。
+## 类别目录：talents（天赋，按 talents.json id；_pool/ 为未启用备用池）/ skills（技能/被动共用，按技能 id）
+## / buffs（按 buff id）/ stats（固定五枚 atk/def/technique/move/range）。
 ## portraits（P1）：单位头像，assets/portraits/<sprite_id>.png 缺省由 characters/<sprite_id>_down.png
 ## 运行时派生空白资源（压暗 20% + 暗边标识），美术落盘正式图即自动接管——同路径替换，不改代码。
 
 const ICONS_ROOT := "res://assets/icons"
 const PORTRAITS_ROOT := "res://assets/portraits"    # 单位头像（P1：缺省由角色 down 帧自动派生，美术落盘即接管）
 const CHARACTERS_ROOT := "res://assets/characters"  # 派生源：四向像素图
+const CATEGORY_TALENTS := "talents"
 const CATEGORY_SKILLS := "skills"
 const CATEGORY_BUFFS := "buffs"
 const CATEGORY_STATS := "stats"
@@ -33,11 +35,26 @@ func icon_path(category: String, id: String) -> String:
 
 
 ## 解析图标：返回 Texture2D，缺失返回 null（调用方绘制程序色块兜底）。
-## 空 id 防御性返回 null；类别不做白名单（目录即约定，未知目录自然落 null 兜底）
+## 空 id 防御性返回 null；类别不做白名单（目录即约定，未知目录自然落 null 兜底）。
+## 值以 res:// 开头 = 完整资源路径（插件 IconField 手动选取产出），直通 resolve 不拼类别目录；
+## 含 / 的相对值（如天赋 "_pool/<名>"）按约定拼类别目录（现状行为不变）；其余（emoji/裸 id）自然落 null 由调用方兜底
 func get_icon(category: String, id: String) -> Texture2D:
 	if id == "":
 		return null
+	if id.begins_with("res://"):
+		return resolve(id)
 	return resolve(icon_path(category, id))
+
+
+## 策划表配置图标解析（2026-11-08）：显示端统一出口——icon 字段值优先（res:// / _pool / 类别目录裸 id），
+## 解析不到贴图（emoji 或不存在的路径）再按 fallback_id 回退类别目录文件；仍缺失返回 null（调用方字形/首字兜底）。
+## 技能/天赋/buff 各显示端一律经本函数，禁止散装 get_icon(category, 裸 id) 绕过配置值。
+func get_configured(category: String, icon_value: String, fallback_id: String) -> Texture2D:
+	if icon_value.strip_edges() != "":
+		var tex := get_icon(category, icon_value)
+		if tex != null:
+			return tex
+	return get_icon(category, fallback_id)
 
 
 ## 按完整路径解析（核心出口，get_icon 经此调用；测试可直验解析链而 icons/ 目录尚不存在）
@@ -58,6 +75,8 @@ func placeholder_color(category: String, id: String) -> Color:
 	var s := 0.52
 	var v := 0.55
 	match category:
+		CATEGORY_TALENTS:
+			v = 0.60
 		CATEGORY_SKILLS:
 			v = 0.58
 		CATEGORY_BUFFS:
@@ -74,6 +93,27 @@ func first_char(display_name: String) -> String:
 	return display_name.substr(0, 1)
 
 
+## 图标字段值分类（2026-11-08，IconField 预览/校验与 headless 测试共用同一份判定，不再各自拼字符串）：
+## 策划表 icon 字段是字符串，取值形态：空 / emoji 或任意非 ASCII 文本 / URL / res:// 完整路径 /
+## 池内相对路径（天赋 "_pool/<名>"，拼类别目录解析）/ 裸 id（ASCII slug，按类别目录回退解析）
+enum ValueKind { EMPTY, GLYPH, URL, RES_PATH, POOL_PATH, BARE_ID }
+
+static func classify_value(raw: String) -> int:
+	var t := raw.strip_edges()
+	if t == "":
+		return ValueKind.EMPTY
+	if t.begins_with("http://") or t.begins_with("https://"):
+		return ValueKind.URL
+	if t.begins_with("res://"):
+		return ValueKind.RES_PATH
+	if t.contains("/"):
+		return ValueKind.POOL_PATH
+	for i: int in t.length():
+		if t.unicode_at(i) > 127:
+			return ValueKind.GLYPH
+	return ValueKind.BARE_ID
+
+
 # ---------------- 单位头像（ArtDB 泛化：portraits 类目，三级回退同图标） ----------------
 
 ## 头像文件路径（纯映射，不探文件）
@@ -82,12 +122,15 @@ func portrait_path(id: String) -> String:
 
 
 ## 单位头像解析：portraits/<id>.png 正式图 → characters/<id>_down.png 运行时派生空白资源 → null。
+## 值以 res:// 开头 = 完整资源路径（插件 IconField 手动选取产出），直通 resolve 不拼 portraits 目录。
 ## 派生 = 顶对齐居中正方形裁剪（保留头部信息）+ 最近邻放大 96 + 压暗 20% + 2px 暗边：
 ## 与正式图同接口同尺寸，美术把 PNG 丢进 portraits/ 即自动接管（同会话内已派生 id 沿用派生，重开生效）。
 ## id 传单位 sprite_id（职业 id），无贴图单位返回 null（调用方程序空白兜底）。
 func get_portrait(id: String) -> Texture2D:
 	if id == "":
 		return null
+	if id.begins_with("res://"):
+		return resolve(id)
 	var formal := resolve(portrait_path(id))  # 正式图优先（含存在性结论缓存）
 	if formal != null:
 		return formal

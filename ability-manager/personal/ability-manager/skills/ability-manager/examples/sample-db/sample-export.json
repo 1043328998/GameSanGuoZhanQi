@@ -1,0 +1,133 @@
+{
+  "talents": [
+    {
+      "params": {
+        "attackPercent": 0.1,
+        "unlockLevel": 5
+      },
+      "tags": [
+        "被动"
+      ],
+      "status": "enabled",
+      "name": "利刃",
+      "description": "普通攻击伤害提升",
+      "category": "攻击",
+      "rarity": "稀有",
+      "icon": "🗡️",
+      "updatedAt": "2026-11-03T23:46:44",
+      "id": "sharp-blade",
+      "createdAt": "2026-11-03T23:46:44"
+    },
+    {
+      "params": {
+        "defensePercent": 0.15,
+        "unlockLevel": 12
+      },
+      "tags": [],
+      "status": "draft",
+      "name": "铁壁",
+      "description": "受到的伤害降低",
+      "category": "防御",
+      "rarity": "史诗",
+      "icon": "🛡️",
+      "updatedAt": "2026-11-03T23:46:45",
+      "id": "iron-body",
+      "createdAt": "2026-11-03T23:46:45"
+    }
+  ],
+  "skills": [
+    {
+      "params": {
+        "damage": 55,
+        "cooldown": 3,
+        "mpCost": 20,
+        "castRange": 12
+      },
+      "tags": [
+        "法术",
+        "远程"
+      ],
+      "status": "enabled",
+      "name": "火球术",
+      "description": "发射一颗火球，命中后爆炸",
+      "category": "攻击",
+      "rarity": "稀有",
+      "icon": "🔥",
+      "updatedAt": "2026-11-03T23:46:45",
+      "id": "fireball",
+      "createdAt": "2026-11-03T23:46:45"
+    },
+    {
+      "params": {
+        "damage": 40,
+        "cooldown": 8,
+        "mpCost": 30
+      },
+      "tags": [
+        "物理",
+        "近战"
+      ],
+      "status": "draft",
+      "name": "影袭",
+      "description": "瞬移到目标身后并造成伤害",
+      "category": "位移",
+      "rarity": "史诗",
+      "icon": "🌫️",
+      "updatedAt": "2026-11-03T23:46:46",
+      "id": "shadow-step",
+      "createdAt": "2026-11-03T23:46:46"
+    },
+    {
+      "params": {
+        "healAmount": 80,
+        "cooldown": 5,
+        "mpCost": 25
+      },
+      "tags": [
+        "法术",
+        "治疗"
+      ],
+      "status": "enabled",
+      "name": "圣光术",
+      "description": "治疗友方目标",
+      "category": "辅助",
+      "icon": "✨",
+      "updatedAt": "2026-11-03T23:46:47",
+      "id": "holy-light",
+      "createdAt": "2026-11-03T23:46:47"
+    }
+  ],
+  "buffs": [
+    {
+      "params": {
+        "attackPercent": 0.25,
+        "duration": 10,
+        "maxStack": 3
+      },
+      "tags": [],
+      "status": "enabled",
+      "name": "攻击强化",
+      "description": "攻击力提升",
+      "category": "增益",
+      "icon": "💪",
+      "updatedAt": "2026-11-03T23:46:47",
+      "id": "atk-up",
+      "createdAt": "2026-11-03T23:46:47"
+    },
+    {
+      "params": {
+        "dotPerSecond": 5,
+        "duration": 6
+      },
+      "tags": [],
+      "status": "enabled",
+      "name": "中毒",
+      "description": "持续掉血",
+      "category": "减益",
+      "icon": "☠️",
+      "updatedAt": "2026-11-03T23:46:48",
+      "id": "poison",
+      "createdAt": "2026-11-03T23:46:48"
+    }
+  ]
+}

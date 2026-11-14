@@ -1,0 +1,17 @@
+{
+  "displayName": "Ability Manager",
+  "shortDescription": "Manage game talents, skills and buffs by conversation",
+  "longDescription": "Manage character ability configs for games — talents, skills, and buffs: a unified JSON data store, icon asset management, parameter validation, stats and export.",
+  "developerName": "Local developer",
+  "tryPrompts": [
+    "Create a new skill 'Fireball': damage 50, 3s cooldown, with an icon",
+    "List all current buffs and group them by category",
+    "Validate my talent configs and export them as a table"
+  ],
+  "skillOverrides": {
+    "ability-manager": {
+      "displayName": "Ability Manager",
+      "description": "Manage game talent/skill/buff configs (JSON store, icon assets, parameter validation, stats, export)"
+    }
+  }
+}

@@ -40,19 +40,33 @@ def scan() -> dict:
     skills = load_json(DATA / "skills.json")
     buffs = load_json(DATA / "buffs.json")
     classes = load_json(DATA / "classes.json")
+    talents = load_json(DATA / "talents.json")
 
     def ids_of(table: dict) -> list:
         # data 表两种形态兼容：{"id": {...}} 目录 或 [...] 数组
         if isinstance(table, dict):
-            return sorted(table.keys())
+            return sorted(k for k in table.keys() if not k.startswith("_"))
         return sorted(str(e.get("id", "")) for e in table if isinstance(e, dict))
 
     skill_ids = ids_of(skills)
     buff_ids = ids_of(buffs)
     class_ids = ids_of(classes)
+    talent_ids = ids_of(talents)
     stats_dir = ASSETS / "icons" / "stats"
 
     categories = {
+        "icons/talents": {
+            "dir": "assets/icons/talents",
+            "note": "按天赋 id（talents.json）；\"icon\" 字段可指向 _pool/<名> 备用图；_pool/ 其余图不在本清单",
+            "items": [
+                {
+                    "id": i,
+                    "icon": str(talents.get(i, {}).get("icon", i)),
+                    "state": item_state(ASSETS / "icons" / "talents", str(talents.get(i, {}).get("icon", i))),
+                }
+                for i in talent_ids
+            ],
+        },
         "icons/skills": {
             "dir": "assets/icons/skills",
             "note": "技能/被动共用，按技能 id；占位生成图与正式图同路径，替换即升级",
@@ -94,13 +108,19 @@ def scan() -> dict:
         },
         "ui/chrome": {
             "dir": "assets/ui/chrome",
-            "note": "面板底板/边框 9-patch（未到位前全部程序 StyleBoxFlat 绘制）",
-            "items": [],
+            "note": "面板底板/边框/槽条/资源条框 9-patch；边距见 data/ui_atlas.json nine_patch 字段；未到位前程序 StyleBoxFlat 绘制",
+            "items": [
+                {"id": p.stem, "state": "formal"}
+                for p in sorted((ASSETS / "ui" / "chrome").glob("*.png"))
+            ],
         },
         "ui/buttons": {
             "dir": "assets/ui/buttons",
-            "note": "主按钮三态 <name>_{normal,hover,disabled}.png（未到位前 StyleBoxFlat 三态）",
-            "items": [],
+            "note": "按钮四态 <name>_{normal,hover,pressed,disabled}.png；边距见 data/ui_atlas.json",
+            "items": [
+                {"id": p.stem, "state": "formal"}
+                for p in sorted((ASSETS / "ui" / "buttons").glob("*.png"))
+            ],
         },
         # P2：内嵌字体（assets/fonts/）；OFL 授权说明见 OFL-Notice.txt
         "fonts": {

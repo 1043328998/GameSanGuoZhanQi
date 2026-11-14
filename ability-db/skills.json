@@ -1,0 +1,1417 @@
+[
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "射程2的单体法术，造成 atk+7-防御 的伤害，仍受森林减伤；敌人够不着你时无法反击",
+    "gameplay": {
+      "effects": [
+        {
+          "func": "damage",
+          "power": 7.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🔥",
+    "id": "fireball",
+    "name": "火球术",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 3.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "射程2治疗友方（含自己）5 点 HP，不超过上限，不触发反击",
+    "gameplay": {
+      "effects": [
+        {
+          "func": "heal",
+          "power": 5.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "✨",
+    "id": "heal",
+    "name": "治疗术",
+    "params": {
+      "cooldown": 3.0,
+      "mp_cost": 2.0,
+      "range": 2.0,
+      "target": "unit_ally"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "以自身为中心的十字范围 atk+4-防御 伤害，不触发反击、不伤友军",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "cross",
+          "func": "aoe_damage",
+          "power": 4.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌪️",
+    "id": "whirlwind",
+    "name": "旋风斩",
+    "params": {
+      "cooldown": 3.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "轰击2格内一名敌人及其十字邻格",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "cross",
+          "func": "aoe_damage",
+          "power": 4.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "⚡",
+    "id": "thunder_strike",
+    "name": "雷击",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "unit_enemy_cell"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "近战单体强化攻击，atk+5-防御 并照常结算反击，冷却仅 1 回合",
+    "gameplay": {
+      "effects": [
+        {
+          "counter": true,
+          "func": "damage",
+          "power": 5.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "💪",
+    "id": "power_strike",
+    "name": "重击",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 1.0,
+      "range": 1.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "射程2的十字范围暗影伤害，只伤玩家",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "cross",
+          "func": "aoe_damage",
+          "power": 5.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌑",
+    "id": "shadow_burst",
+    "name": "暗影爆发",
+    "params": {
+      "cooldown": 3.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "cell_ground"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "防御",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "被动：防御 +2，常驻生效",
+    "gameplay": {
+      "effects": [
+        {
+          "kind": "stat_boost",
+          "stat": "def",
+          "value": 2.0
+        }
+      ],
+      "type": "passive"
+    },
+    "icon": "🛡️",
+    "id": "toughness",
+    "name": "坚韧",
+    "params": {},
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [
+      "被动"
+    ],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "被动：每回合 MP 回复 +2",
+    "gameplay": {
+      "effects": [
+        {
+          "kind": "mp_regen",
+          "value": 2.0
+        }
+      ],
+      "type": "passive"
+    },
+    "icon": "🧘",
+    "id": "meditation",
+    "name": "冥想",
+    "params": {},
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [
+      "被动"
+    ],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "近战单体：战前施加破甲（目标防御 -2，覆盖本次交战）→ atk+2 伤害并照常反击 → 战后遗留虚弱（目标攻击 -3，持续 2 回合，重复施加刷新）",
+    "gameplay": {
+      "effects": [
+        {
+          "buff": "armor_break",
+          "func": "apply_buff",
+          "to": "target"
+        },
+        {
+          "func": "damage",
+          "power": 2.0
+        },
+        {
+          "buff": "wither",
+          "func": "apply_buff",
+          "to": "target"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🔮",
+    "id": "curse_blade",
+    "name": "咒刃",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 2.0,
+      "range": 1.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "射程2单体：造成 atk+3-防御 的伤害，并附加2回合防御-2",
+    "gameplay": {
+      "effects": [
+        {
+          "func": "damage",
+          "power": 3.0
+        },
+        {
+          "buff": "weaken",
+          "func": "apply_buff",
+          "to": "target"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "💀",
+    "id": "curse",
+    "name": "诅咒",
+    "params": {
+      "cooldown": 3.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-07T01:34:39",
+    "description": "射程2治疗友方（含自己）10 点 HP，不超过上限，不触发反击",
+    "gameplay": {
+      "effects": [
+        {
+          "func": "heal",
+          "power": 10.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "💚",
+    "id": "heal_mass",
+    "name": "痊愈术",
+    "params": {
+      "cooldown": 3.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "unit_ally"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-07T01:34:39"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形1格内敌方造成【/攻击50%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "atk_scale": 0.5,
+          "func": "aoe_damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🗡️",
+    "id": "break_formation",
+    "name": "破阵",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对周围一圈敌方造成【/防御/】点伤害，施加【钝刃】1回合",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "ring",
+          "area_size": 1.0,
+          "flat_from_caster": "def",
+          "func": "aoe_damage"
+        },
+        {
+          "area": "ring",
+          "area_size": 1.0,
+          "buff": "blunt_edge",
+          "func": "apply_buff",
+          "to": "aoe_victims"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌀",
+    "id": "sweep_strike",
+    "name": "席卷",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "获得【锐意】状态3回合（攻击+3，攻击后移除）",
+    "gameplay": {
+      "effects": [
+        {
+          "buff": "keen_edge",
+          "func": "apply_buff",
+          "to": "self"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "⚔️",
+    "id": "keen_focus",
+    "name": "锐意",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击+2/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.0,
+          "func": "damage",
+          "power": 2.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "👊",
+    "id": "fire_fist",
+    "name": "火烈拳",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 2.0,
+      "range": 1.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对面向直线2格内敌方造成【/攻击-3/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "line",
+          "area_size": 2.0,
+          "atk_scale": 1.0,
+          "func": "aoe_damage",
+          "power": -3.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🦵",
+    "id": "chaos_kick",
+    "name": "混元脚",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 2.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "获得【罡气】状态3回合（下一次受伤-50%）",
+    "gameplay": {
+      "effects": [
+        {
+          "buff": "aegis",
+          "func": "apply_buff",
+          "to": "self"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🛡️",
+    "id": "origin_breath",
+    "name": "源罡气",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 2.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对面向直线2格内敌方造成【/攻击/】点伤害，后续敌人伤害-50%",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "line",
+          "area_size": 2.0,
+          "atk_scale": 1.0,
+          "falloff": 0.5,
+          "func": "aoe_damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🔱",
+    "id": "piercing_thrust",
+    "name": "突刺",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形1格内敌方造成【/攻击50%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "atk_scale": 0.5,
+          "func": "aoe_damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🏹",
+    "id": "arrow_rain",
+    "name": "箭雨",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 6.0,
+      "range": 2.0,
+      "target": "cell_ground"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形1格内敌方造成【/攻击50%/】点伤害，施加【破甲】1回合",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "atk_scale": 0.5,
+          "func": "aoe_damage",
+          "power": 0.0
+        },
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "buff": "armor_break",
+          "func": "apply_buff",
+          "to": "aoe_victims"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌧️",
+    "id": "myriad_arrows",
+    "name": "万箭",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 3.0,
+      "target": "unit_enemy_cell"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击200%/】点伤害（十字射程）",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 2.0,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "☀️",
+    "id": "piercing_sun",
+    "name": "贯日",
+    "params": {
+      "cooldown": 3.0,
+      "mp_cost": 6.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "range_pattern": "cross",
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形2格内敌方造成【/攻击30%/】点伤害，施加【迟滞】2回合",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 2.0,
+          "atk_scale": 0.3,
+          "func": "aoe_damage",
+          "power": 0.0
+        },
+        {
+          "area": "diamond",
+          "area_size": 2.0,
+          "buff": "slow",
+          "func": "apply_buff",
+          "to": "aoe_victims"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌪️",
+    "id": "hail_arrows",
+    "name": "乱箭",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 6.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对一圈内敌方造成【/攻击50%/】点伤害，施加【火炎】",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "ring",
+          "area_size": 1.0,
+          "atk_scale": 0.5,
+          "func": "aoe_damage",
+          "power": 0.0
+        },
+        {
+          "area": "ring",
+          "area_size": 1.0,
+          "buff": "fire_blaze",
+          "func": "apply_buff",
+          "to": "aoe_victims"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "☄️",
+    "id": "fire_stone",
+    "name": "火石",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 8.0,
+      "range": 3.0,
+      "target": "cell_ground"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击50%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.5,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🔥",
+    "id": "fire_plan",
+    "name": "火计",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击60%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.6,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "⚡",
+    "id": "thunder_spell",
+    "name": "雷术",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 10.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击40%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.4,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌬️",
+    "id": "gale_force",
+    "name": "狂风",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 3.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击40%/】点伤害，自身获得【/防御/】点护盾",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.4,
+          "func": "damage",
+          "power": 0.0
+        },
+        {
+          "func": "shield",
+          "stat": "def"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🪨",
+    "id": "earth_stone",
+    "name": "土石",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击40%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.4,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌊",
+    "id": "water_burst",
+    "name": "水涌",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击100%/】点伤害，施加【火炎】",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.0,
+          "func": "damage",
+          "power": 0.0
+        },
+        {
+          "buff": "fire_blaze",
+          "func": "apply_buff",
+          "to": "target"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🔥",
+    "id": "raging_fire",
+    "name": "烈火",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击120%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.2,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌩️",
+    "id": "thunder_crash",
+    "name": "轰雷",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 20.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击60%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.6,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌀",
+    "id": "hurricane",
+    "name": "飓风",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 3.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击80%/】点伤害，自身获得【/防御/】点护盾",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.8,
+          "func": "damage",
+          "power": 0.0
+        },
+        {
+          "func": "shield",
+          "stat": "def"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🗿",
+    "id": "stone_reject",
+    "name": "石拒",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击80%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.8,
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌀",
+    "id": "vortex",
+    "name": "漩涡",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 8.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形1格内所有单位造成【/攻击60%/】点伤害，施加【火炎】",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "atk_scale": 0.6,
+          "func": "aoe_damage",
+          "power": 0.0
+        },
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "buff": "fire_blaze",
+          "func": "apply_buff",
+          "to": "aoe_victims"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "💥",
+    "id": "flame_burst",
+    "name": "炎爆",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 2.0,
+      "target": "unit_enemy_cell"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形2格内所有单位造成【/攻击80%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 2.0,
+          "atk_scale": 0.8,
+          "func": "aoe_damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "⛈️",
+    "id": "thunder_fury",
+    "name": "狂雷",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 20.0,
+      "range": 2.0,
+      "target": "unit_enemy_cell"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对一圈内敌方造成【/攻击60%/】点伤害",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "ring",
+          "area_size": 1.0,
+          "atk_scale": 0.6,
+          "func": "aoe_damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌀",
+    "id": "typhoon",
+    "name": "台风",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 3.0,
+      "target": "cell_ground"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形3格内敌方造成【/攻击50%/】点伤害，自身获得【/防御/】点护盾（每命中1个敌人额外1次）",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 3.0,
+          "atk_scale": 0.5,
+          "func": "aoe_damage",
+          "power": 0.0
+        },
+        {
+          "func": "shield",
+          "per_hit": true,
+          "stat": "def"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "⛰️",
+    "id": "rock_forest",
+    "name": "岩林",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对面向直线5×3范围内敌方造成【/攻击60%/】点伤害并击退2格",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "line_wide",
+          "area_size": 5.0,
+          "atk_scale": 0.6,
+          "func": "aoe_damage",
+          "power": 0.0
+        },
+        {
+          "distance": 2.0,
+          "func": "knockback"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌊",
+    "id": "huge_wave",
+    "name": "巨浪",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 8.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "支援",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标施加【无力】1回合（伤害-50%）",
+    "gameplay": {
+      "effects": [
+        {
+          "buff": "enfeeble",
+          "func": "apply_buff",
+          "to": "target"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🥀",
+    "id": "enfeeble_cast",
+    "name": "无力",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "支援",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对菱形1格内目标施加【致盲】1回合（无法暴击）",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "buff": "blind",
+          "func": "apply_buff",
+          "to": "aoe_victims"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🌫️",
+    "id": "blind_cast",
+    "name": "盲目",
+    "params": {
+      "cooldown": 2.0,
+      "mp_cost": 12.0,
+      "range": 2.0,
+      "target": "unit_enemy_cell"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "支援",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击60%/】点伤害，若目标受伤后气血≤50%施加【疑兵之计】1回合",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.6,
+          "below_ratio": 0.5,
+          "buff_if_below": "ruse",
+          "func": "damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🎭",
+    "id": "ruse_cast",
+    "name": "疑兵",
+    "params": {
+      "cooldown": 3.0,
+      "mp_cost": 30.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "支援",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "恢复友方【/攻击/】点生命",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.0,
+          "func": "heal",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "💚",
+    "id": "heal_touch",
+    "name": "疗伤",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "unit_ally"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "支援",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "恢复范围内友方【/攻击50%/】点生命",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "diamond",
+          "area_size": 1.0,
+          "atk_scale": 0.5,
+          "func": "aoe_heal",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "💞",
+    "id": "reinforce",
+    "name": "援军",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "unit_ally"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "支援",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "友方获得【振奋】2回合（移动力+1）",
+    "gameplay": {
+      "effects": [
+        {
+          "buff": "inspire",
+          "func": "apply_buff",
+          "to": "target"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🚩",
+    "id": "inspire_cast",
+    "name": "振奋",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 8.0,
+      "range": 2.0,
+      "target": "unit_ally"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击110%/】点伤害，目标气血低于40%时提升至130%",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.1,
+          "func": "damage",
+          "low_ratio": 0.4,
+          "low_scale": 1.3,
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🗡️",
+    "id": "sneak_attack",
+    "name": "偷袭",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 1.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "对目标造成【/攻击120%/】点伤害，目标气血低于50%时提升至180%",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.2,
+          "func": "damage",
+          "low_ratio": 0.5,
+          "low_scale": 1.8,
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "⚔️",
+    "id": "execute",
+    "name": "斩杀",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 1.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-08T10:50:00",
+    "description": "沿面向突进至首个敌人前，造成【/攻击130%/】点伤害并击退1格；无法击退则180%",
+    "gameplay": {
+      "effects": [
+        {
+          "alt_scale": 1.8,
+          "atk_scale": 1.3,
+          "distance": 1.0,
+          "func": "breakthrough",
+          "reach": 3.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🐗",
+    "id": "breakthrough_charge",
+    "name": "突破",
+    "params": {
+      "cooldown": 1.0,
+      "mp_cost": 6.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-08T10:50:00"
+  }
+]

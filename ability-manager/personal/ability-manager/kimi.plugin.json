@@ -1,0 +1,42 @@
+{
+  "$schema": "https://catalog.msh.team/misc/kimi.plugin.schema.json",
+  "name": "ability-manager",
+  "version": "0.1.0+local.20261103-235532",
+  "description": "管理游戏角色的天赋、技能、Buff 等能力配置：统一的 JSON 数据仓库、图标资源管理、参数合法性校验、统计与导出。",
+  "keywords": [
+    "角色能力",
+    "天赋",
+    "技能",
+    "buff",
+    "游戏配置",
+    "能力管理",
+    "图标资源"
+  ],
+  "author": "Local developer",
+  "license": "MIT",
+  "skillInstructions": "用 ability_db.py 管理游戏天赋/技能/Buff 配置：init 建仓库、add/update/remove 增删改、set-icon 管图标、validate 校验、stats 统计、export/import 导入导出；改前先 list/get 看现状，删除前须经用户确认。",
+  "interface": {
+    "displayName": "角色能力管理器",
+    "shortDescription": "对话式管理游戏天赋、技能、Buff 配置",
+    "longDescription": "管理游戏角色的天赋、技能、Buff 等能力配置：统一的 JSON 数据仓库、图标资源管理、参数合法性校验、统计与导出。",
+    "developerName": "Local developer",
+    "websiteURL": "",
+    "iconUrl": "",
+    "category": "DEVELOPER",
+    "defaultLocale": "zh-CN",
+    "locales": "./locales/",
+    "tryPrompts": [
+      "帮我新建一个火球术技能：伤害 50、冷却 3 秒，配一个图标",
+      "列出当前所有 buff 并按分类统计",
+      "校验我的天赋配置有没有问题，然后导出成表格"
+    ],
+    "skillOverrides": {
+      "ability-manager": {
+        "displayName": "角色能力管理器",
+        "description": "管理游戏天赋/技能/Buff 配置（JSON 仓库、图标资源、参数校验、统计导出）"
+      }
+    }
+  },
+  "skills": "./skills/",
+  "commands": "./commands/"
+}

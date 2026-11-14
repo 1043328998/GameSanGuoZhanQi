@@ -1,19 +1,31 @@
 class_name AbilityResolver
 extends Node
-## 兵种专属能力结算器 v2（第一期改造：触发类能力表驱动化）：
+## 天赋结算器（2026-11-07 单源改造：abilities.json 退役，兵种能力统一为天赋；
+## 2026-11-08 成长线改造：兵种不再携带天赋引用——角色固有天赋在出厂时并入 unit.talents，
+## 本类只认 unit.talents 一个入口）：
 ##
-## 能力的两个新家：
-##   触发类（护卫/追击/击退/溅射）= 效果枚举，挂载点 = classes.json 的 "effects" 字段
-##     （与 skills.json 同一套写法：{"func": ..., 参数...}，按 func 查本文件注册表）。
-##     注册表是这类特殊逻辑的唯一实现处；结算/预估/AI 共用同一入口，禁止另算口径。
-##   条件/行动类（冲锋/不动增幅/反骑/再行动/再移动）= 仍走 abilities.json + 显式分支，
-##     第二期迁入「带生效条件的 buff」体系后再下架这里的分支。
+## 天赋来源（定义都在 ability-db/talents.json，出厂时已全部并入 unit.talents {id: rank}）：
+##   角色固有天赋 = 角色档案 characters.json 的 talents 字段（原"兵种天生引用"，已迁移到角色层）
+##   成长线授予天赋 = growth.json 生效曲线档位（unit_factory.collect_growth 按等级收集）
 ##
-## 效果 func 一览（classes.json effects 可用值）：
+## 载体两类（gameplay 字段，取参统一经 AbilityConfig.effective(entry, rank) 投影）：
+##   条件/行动类（狙击/冲锋/反骑/再行动/再移动）= gameplay.type 显式分支（下方 match）；
+##   触发类（护卫/追击/击退/溅射）= gameplay.effects 效果枚举，表驱动注册表；
+##     职业的触发类效果挂载点 = classes.json "effects" 字段（与本注册表同一套 func 口径；
+##     属于职业底层规则，不在角色层，出厂不并入 unit.talents）。
+##   注册表是这类特殊逻辑的唯一实现处；结算/预估/AI 共用同一入口，禁止另算口径。
+##
+## 效果 func 一览（规范 = docs/能力配置规范.md）：
 ##   {"func": "guard",          "radius": 1}        护卫：radius 格内友军被普攻时代为承受（按已算伤害原值转移）
 ##   {"func": "followup_damage","fixed": 2}         追击：普攻命中后追加 fixed 点固定伤害
 ##   {"func": "splash_damage", "fixed": 1, "radius": 1}  溅射：命中后对承伤者周围一圈所有单位追加 fixed 点固伤（含敌我）
 ##   {"func": "knockback",     "distance": 1, "threshold": 4}  击退：承伤者沿攻击方向退 distance 格（threshold>0 要求攻方本回合移动 ≥ threshold 格；落点非法则无效）
+##
+## 条件/行动类 type 一览（gameplay.type；取参经 AbilityConfig.effective）：
+##   no_move_atk / charge / charge_per_step / anti_cavalry / re_action / bonus_move（见各函数注释）
+##   full_hp_skill_dmg {"bonus":n}  谋划/策术：气血 ≥100% 时技能伤害 +n（skill_damage_bonus，calc_skill_damage 调用）
+##   debuff_bonus {"per":1,"cap":5}  咒法：攻击/技能时目标每带 1 个减益伤害 +per（上限 cap；attack_bonus 与 skill_damage_bonus 共用）
+##   end_action_heal {"radius":1,"scale":0.1}  医师支援：行动结束恢复 radius 格内友方（含自身）scale×上限 的生命（main._action_end_upkeep 调用）
 
 signal hp_changed(u: Unit)       # 追加伤害后刷新面板（main 接 hud.refresh_panel_if_showing）
 signal dead_cleanup(list: Array) # 追加伤害致死统一清理（main 接 _remove_dead）
@@ -21,9 +33,8 @@ signal dead_cleanup(list: Array) # 追加伤害致死统一清理（main 接 _re
 var board: GridBoard            # 注入：击退落位校验用
 var units: Array                # 注入：护卫/溅射的目标扫描
 var vfx: BattleVFX              # 注入：能力飘字演出
-var class_defs: Dictionary = {} # 注入：职业表（classes.json，"effects" 挂载点在此读取）
-var defs: Dictionary = {}       # 注入：abilities.json（兵种原生天赋 + 全部能力的描述文本）
-var talent_defs: Dictionary = {} # 注入：talents.json（可解锁天赋目录；unit.talents 的 id 在此解析）
+var class_defs: Dictionary = {} # 注入：职业表（"effects" 触发类规则挂载点）
+var talent_defs: Dictionary = {} # 注入：ability-db 天赋目录（unit.talents 的 id 都在此解析）
 
 var _registry: Dictionary = {}  # func id -> Callable，_init 装配
 
@@ -46,8 +57,8 @@ func _init() -> void:
 	# 注意：guard 不在注册表——它参与「谁承伤」的判定（guard_for/guard_radius），不是命中后效果
 
 
-## 职业的触发类效果列表（classes.json effects + 已解锁天赋的 effects 合并，天赋按 rank 取参数；
-## 无挂载/无职业 = 空数组）
+## 职业的触发类效果列表（classes.json effects 职业规则 + unit.talents 天赋 effects 合并，
+## 天赋按 rank 取参数；无挂载/无职业 = 空数组）
 func _effects_of(u: Unit) -> Array:
 	if u == null or not is_instance_valid(u) or u.class_id == "":
 		return []
@@ -55,52 +66,36 @@ func _effects_of(u: Unit) -> Array:
 	var out: Array = cdef.get("effects", []).duplicate()
 	for tid: Variant in u.talents:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
-		for eff: Variant in apply_rank(tdef, int(u.talents[tid])).get("effects", []):
+		for eff: Variant in AbilityConfig.effective(tdef, int(u.talents[tid])).get("effects", []):
 			out.append(eff)
 	return out
 
 
-## 天赋定义按 rank 取生效参数（纯函数，headless 可测）：
-## 顶层字段为基底（无 ranks = 恒定 rank 1，原样返回）；档位字段同名覆盖（条件/行动类改数值），
-## 档位带 effects 则整组替换（触发类改数值）；rank 超界钳到末档
-static func apply_rank(tdef: Dictionary, rank: int) -> Dictionary:
-	var ranks: Array = tdef.get("ranks", [])
-	if ranks.is_empty():
-		return tdef
-	var idx := clampi(rank - 1, 0, ranks.size() - 1)
-	var out := tdef.duplicate()
-	out.erase("ranks")
-	for k: Variant in (ranks[idx] as Dictionary):
-		out[k] = ranks[idx][k]
-	return out
+# ---- 条件/行动类天赋（unit.talents 多条目分支；第二期迁入条件 buff 体系）----
 
-
-# ---- 条件/行动类能力（abilities.json 原生天赋 + talents.json 解锁天赋的多条目分支；第二期迁入条件 buff 体系）----
-
-## 单位生效中的能力定义列表：兵种原生（abilities.json 按职业 id）在前，已解锁天赋按 rank 取参在后
+## 单位生效中的条件/行动类天赋列表（出厂时角色固有 + 成长线授予已并入 unit.talents，
+## 按 rank 取参）；显示类天赋（无 type）不参与本列表——它们只经 collect_talents 走面板展示
 func defs_of(u: Unit) -> Array:
 	if u == null or not is_instance_valid(u):
 		return []
 	var out: Array = []
-	var d: Dictionary = defs.get(u.class_id, {})
-	if not d.is_empty():
-		out.append(d)
 	for tid: Variant in u.talents:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
 		if not tdef.is_empty():
-			out.append(apply_rank(tdef, int(u.talents[tid])))
+			var eff_def := AbilityConfig.effective(tdef, int(u.talents[tid]))
+			if str(eff_def.get("type", "")) != "":
+				out.append(eff_def)
 	return out
 
 
-## 单位的能力定义（无则空字典）——单条口径保留给外部调用方；多条场景请用 defs_of
+## 单位的第一个生效天赋定义（无则空字典）——单条口径保留给外部调用方；多条场景请用 defs_of
 func def_of(u: Unit) -> Dictionary:
-	if u == null or not is_instance_valid(u):
-		return {}
-	return defs.get(u.class_id, {})
+	var ds := defs_of(u)
+	return ds[0] if not ds.is_empty() else {}
 
 
 ## 主动攻击加成（普攻与预估/AI 共用；calc_damage 内调用）：
-## no_move_atk + charge / charge_per_step + anti_cavalry 对骑兵的主动攻击部分，逐条求和
+## no_move_atk + charge / charge_per_step + anti_cavalry 对骑兵的主动攻击部分 + debuff_bonus 咒法，逐条求和
 func attack_bonus(attacker: Unit, target: Unit) -> int:
 	var bonus := 0
 	for d: Dictionary in defs_of(attacker):
@@ -116,7 +111,44 @@ func attack_bonus(attacker: Unit, target: Unit) -> int:
 			"anti_cavalry":
 				if _is_cavalry(target, d):
 					bonus += int(d.get("cavalry_bonus", 0))
+			"debuff_bonus":
+				bonus += mini(target.count_debuffs(), int(d.get("cap", 5))) * int(d.get("per", 1))
 	return bonus
+
+
+## 技能伤害加成（calc_skill_damage 内调用；普攻不吃）：谋划/策术（满血 +bonus）与咒法（目标减益数 ×per，上限 cap）
+## 与 attack_bonus 的 debuff_bonus 分支同一口径，保证"预估即结算"
+func skill_damage_bonus(caster: Unit, target: Unit) -> int:
+	var bonus := 0
+	for d: Dictionary in defs_of(caster):
+		match str(d.get("type", "")):
+			"full_hp_skill_dmg":
+				if caster.hp >= caster.max_hp:
+					bonus += int(d.get("bonus", 0))
+			"debuff_bonus":
+				bonus += mini(target.count_debuffs(), int(d.get("cap", 5))) * int(d.get("per", 1))
+	return bonus
+
+
+## 行动结束治疗（医师支援天赋）：恢复 radius 切比雪夫范围内友方（含自身）scale×生命上限 的生命。
+## 返回 [{unit, amount}]（amount = 实际恢复量，满血 = 0 也记录由调用方决定是否飘字）；main._action_end_upkeep 调用
+func action_end_heal(u: Unit) -> Array:
+	var out: Array = []
+	for d: Dictionary in defs_of(u):
+		if str(d.get("type", "")) != "end_action_heal":
+			continue
+		var radius := int(d.get("radius", 1))
+		var scale := float(d.get("scale", 0.1))
+		for other: Unit in units:
+			if not is_instance_valid(other) or other.team != u.team or other.hp <= 0 or other.hp >= other.max_hp:
+				continue
+			var c := other.anchor_cell()
+			var uc := u.anchor_cell()
+			if maxi(absi(c.x - uc.x), absi(c.y - uc.y)) <= radius:
+				var before: int = other.hp
+				other.heal(maxi(1, int(round(other.max_hp * scale))))
+				out.append({"unit": other, "amount": other.hp - before})
+	return out
 
 
 ## 反击加成（calc_counter 内调用）：反骑单位反击+固定值，对骑兵反击+强化值，多条求和
@@ -143,11 +175,11 @@ func grants_re_action(u: Unit) -> bool:
 	return false
 
 
-## 弓骑兵再移动剩余移动力（行动后调用；≤0 表示无再移动）
+## 弓骑兵再移动剩余移动力（行动后调用；≤0 表示无再移动；经 eff_move，吃迟滞/疑兵封印）
 func bonus_move_remaining(u: Unit) -> int:
 	for d: Dictionary in defs_of(u):
 		if str(d.get("type", "")) == "bonus_move":
-			return maxi(0, u.move - u.moved_cells)
+			return maxi(0, u.eff_move() - u.moved_cells)
 	return 0
 
 
@@ -227,11 +259,11 @@ func _fx_splash_damage(ctx: AbilityContext, params: Dictionary) -> void:
 		var c := u.anchor_cell()
 		if maxi(abs(c.x - tc.x), abs(c.y - tc.y)) <= radius:
 			victims.append(u)
+	# 所有溅射目标同一帧受击 + 飘字（同步弹出）
 	for u: Unit in victims:
 		vfx.spawn_damage_text(u.position, fixed, false, false, false)
 		u.take_damage(fixed)
 		flash_and_emit(u)
-		await get_tree().create_timer(0.2).timeout
 	if not victims.is_empty():
 		dead_cleanup.emit(victims)
 
