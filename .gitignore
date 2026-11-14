@@ -10,3 +10,6 @@ NVIDIA Corporation/
 
 # Python 缓存
 __pycache__/
+
+# Office 临时锁文件（~$xxx.xlsx，Excel 打开期间产生）
+~$*
