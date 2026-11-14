@@ -18,10 +18,11 @@ var game_manager: GameManager
 var targeting: Targeting
 var vfx: BattleVFX
 var resolver: CombatResolver
-var abilities: AbilityResolver   # 兵种专属能力结算器（兵种职业设定 v2）：表 = data/abilities.json
+var abilities: AbilityResolver   # 天赋结算器（2026-11-07 单源）：天生引用在 classes.json，定义在 ability-db
 var ai: AIController
 var saver: SaveSystem
 var catalog: CatalogDB
+var ability_cfg: AbilityConfig   # ability-db 设计层配置（天赋/技能/Buff 通用 params）：本体 system/ability_config.gd
 var icon_db: IconDB      # 图标解析服务（底部抽屉图标接口）：技能/被动/buff/属性统一出口
 var text_db: TextDB      # 系统层文本统一出口（批次⓪）：UI 文案/显示名/胜负条件/tooltip 模板全经此查询
 
@@ -29,28 +30,37 @@ var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
 var attackable: Dictionary = {}  # 可攻击目标 Vector2i -> Unit（技能目标选择时复用）
 
-# 技能系统（data/skills.json 驱动，Stage 2.1）
-var skill_defs: Dictionary = {}    # 技能 id -> 定义字典
-var buff_defs: Dictionary = {}     # buff 目录（data/buffs.json，阶段 B）：id -> 定义字典
-# 职业系统（data/classes.json，Stage 2.2）：id -> 职业定义（base/growth/default_skills）
+# 技能系统（ability-db/skills.json 驱动，2026-11-07 单源；params+gameplay 分层）
+var skill_defs: Dictionary = {}    # 技能 id -> 仓库条目
+var buff_defs: Dictionary = {}     # buff 目录（ability-db/buffs.json，阶段 B）：id -> 仓库条目
+# 职业系统（data/classes.json，Stage 2.2）：id -> 职业定义（base/growth/default_skills/talents/effects）
 var class_defs: Dictionary = {}
-# 兵种专属能力目录（data/abilities.json，兵种职业设定 v2）：class_id -> 能力定义
-var ability_defs: Dictionary = {}
-# 可解锁天赋目录（data/talents.json，等级成长 level_kit 引用）：talent_id -> 天赋定义
+# 天赋目录（ability-db/talents.json，单源）：level_kit 解锁与兵种天生引用共用的 id 空间
 var talent_defs: Dictionary = {}
 # AI 性格目录（data/ai_profiles.json，阶段 6）：性格 id -> 权重字典；按关卡 "ai_profile" 字段选
 var ai_profiles: Dictionary = {}
 var ai_profile_id := "standard"  # 当前关卡生效的 AI 性格 id（存档 battle 段记录，读档还原）
-var targeting_mode := "attack"     # attack / skill_dmg / skill_heal / skill_aoe(cell) / skill_aoe_self / skill_aoe_unit
+var targeting_mode := "attack"     # attack / skill_dmg / skill_heal / skill_aoe(cell) / skill_aoe_self / skill_aoe_self_dir / skill_aoe_unit
 var targeting_range := 1           # 当前 TARGETING 指令的射程（无效目标反馈的范围判定用）
 var active_skill: Dictionary = {}  # 当前选定待释放的技能定义
 var aoe_landing: Dictionary = {}   # aoe 合法落点 Vector2i -> true
+var _aoe_landing_hl: Vector2i = GridBoard.HL_ATTACK  # aoe 落点高亮色号：攻击技红 / 召唤预留（cell_empty）绿
+# 自身方向技（巨浪类，targeting_mode = skill_aoe_self_dir）的方向选项格：点技能后铺四向相邻格，
+# 悬停某向预览该向范围，点方向格即沿该向施法
+var _self_dir_options: Array[Vector2i] = []
 var executor: SkillExecutor        # 技能效果执行器（阶段 A 接线）：效果注册表 + 结算编排，effects 表驱动
 # 当前 TARGETING 的射程橙区（damage/heal/aoe_unit/attack 模式）；悬停重绘高亮时补回，
 # 保证"橙=施法者边缘射程（纯展示）、红=可点合法目标"两层语义在悬停前后都不丢
 var _targeting_range_cells: Array[Vector2i] = []
 # 当前 TARGETING 的射程外敌人占格（HL_ENEMY_WEAK，纯展示，与可点集天然互斥）；悬停重绘时补回
 var _targeting_weak_cells: Array[Vector2i] = []
+# 单体目标两段式确认（2026-11-09 交互改版）：TARGETING 内 click1 = 锁定目标——出伤害预告 +
+# 镜头转向目标；click2 点同一目标 = 确认释放（镜头推近看受击）；点其他敌人 = 换锁；
+# 右键/Esc/点地面 = 撤锁——预告收起、镜头回拉施法者（仍在 TARGETING，再右键才走原退出）
+var _locked_target: Unit = null
+# 范围技血条预览的当前展示单位缓存（_aoe_bar_preview 注入 / _aoe_preview_clear 统一清空，
+## 出口：离开 TARGETING、施法开始、悬停移出可预览格）
+var _aoe_preview_units: Array[Unit] = []
 
 # 敌情可视化（2026-11-01）：threat_map = 计算层（battle/threat_map.gd，口径与 AI 决策同源）；
 # threat_zone_on = 顶栏危险区手动开关（玩家回合常驻铺设，敌人回合由 turn_changed 自动接铺）；
@@ -60,7 +70,7 @@ var threat_zone_on := false
 var _threat_cells: Array[Vector2i] = []
 # 查看敌人子态（IDLE/SELECTED 点敌人）：与 selected 正交的查看层，不改状态机枚举——
 # 进入时视觉替换玩家选中高亮，右键 / 再点同一敌人 / 点空地 / 选中己方式退出并恢复；
-# 三层数据存实例变量，悬停重绘 clear 后按 _paint_enemy_view 补回
+# 三层数据存实例变量（attack = 移动区外的攻击延伸格），悬停重绘 clear 后按 _paint_enemy_view 补回
 var _enemy_view: Unit = null
 var _enemy_view_landing: Array[Vector2i] = []
 var _enemy_view_attack: Array[Vector2i] = []
@@ -108,7 +118,7 @@ var last_mouse := Vector2.ZERO
 const LEFT_DRAG_THRESHOLD := 8.0     # 视口像素；低于此位移视为点选而非拖图
 var _left_press_pos := Vector2.ZERO  # 左键按下位置（Vector2.ZERO 表示当前无待决左键）
 var _left_panning := false           # 本次按下已越过阈值、进入拖拽平移
-# 选中避让（2026-11-01）：底部抽屉遮挡区高度（虚拟像素；抽屉 250 + 边距 13 + 少量余量）
+# 选中避让（2026-11-01）：底部抽屉遮挡区兜底下限（虚拟像素；抽屉定版 360 + 底边距 13，升起时另算）
 const DRAWER_BLOCK_H := 267.0  # 兜底下限（原 160 ×5/3，2026-11-01 基准分辨率升级）
 var _focus_tween: Tween = null   # 避让平移补间（手动拖拽可随时打断接管）
 
@@ -117,7 +127,7 @@ var _focus_tween: Tween = null   # 避让平移补间（手动拖拽可随时打
 var hud: HUD
 var _hint_extra := ""      # 顶部提示追加段：已保存时间 / 本关已通关标记 / 读档失败提示
 
-# GM 调试面板（选关重开 + 战场临时加角色）：本体在 ui/gm_panel.gd，F9 开关
+# GM 调试面板（选关重开 + 战场临时加角色）：本体在 ui/gm_panel.gd，P 开关（原 F9 与编辑器快捷键冲突）
 var gm_panel: GMPanel
 
 # 存档槽面板（存读档列表化 2026-11-01）：⚙ 菜单「保存/读取」打开，本体在 ui/slots_panel.gd
@@ -167,9 +177,14 @@ func _ready() -> void:
 	skill_defs = catalog.load_skills()
 	buff_defs = catalog.load_buffs()
 	class_defs = catalog.load_classes()
-	ability_defs = catalog.load_abilities()
 	talent_defs = catalog.load_talents()
 	ai_profiles = catalog.load_ai_profiles()
+	# 角色档案引用硬校验：class/技能/天赋/成长曲线引用悬空或非 enabled = push_error 逐条列出
+	for e: String in catalog.validate_character_refs(talent_defs, skill_defs):
+		push_error("角色档案引用错误: " + e)
+	# ability-db 设计层直查句柄（编辑器插件/Kimi 技能同数据源；validate_all 已在 load_* 内执行）
+	ability_cfg = AbilityConfig.new()
+	ability_cfg.load_all()
 	gm_panel.build()  # 职业/战役目录加载完后装配（职业下拉需要 class_defs）
 	# 存档槽面板（存读档列表化 2026-11-01）：⚙ 菜单「保存/读取」入口；text_db/saver 已就绪，
 	# 数据层全在 saver（list_slots/save_game/delete_slot），面板本体只管行渲染与确认弹窗
@@ -307,16 +322,16 @@ func _build_world(data: Dictionary) -> void:
 	resolver.hp_changed.connect(hud.refresh_panel_if_showing)
 	resolver.dead_cleanup.connect(_remove_dead)
 	resolver.attack_finished.connect(_finish_action)
-	# P1 护卫演出：宣告开场镜头轻推到护卫（复用敌方回合跟随镜头——视野安全区内不动，不晃屏）
-	resolver.guard_perform_started.connect(focus_camera_on)
+	# P1 护卫演出：宣告开场镜头处理——攻击推镜（click2 确认推入）进行中则改向护卫突进落点（不杀推镜），
+	# 无推镜（敌方回合 AI 普攻）则轻推到落点（复用敌方回合跟随镜头的安全区口径，不晃屏）
+	resolver.guard_perform_started.connect(_on_guard_perform_started)
 	add_child(resolver)
 	# 兵种专属能力结算器（兵种职业设定 v2）：注入 resolver——公式层统一从这里取加成/护卫/反击加成
 	abilities = AbilityResolver.new()
 	abilities.board = board
 	abilities.units = units
 	abilities.vfx = vfx
-	abilities.class_defs = class_defs   # 触发类能力挂载点（classes.json "effects" 字段）
-	abilities.defs = ability_defs
+	abilities.class_defs = class_defs   # 触发类效果挂载点（"effects"）+ 天生天赋引用（"talents"）
 	abilities.talent_defs = talent_defs
 	abilities.hp_changed.connect(hud.refresh_panel_if_showing)
 	abilities.dead_cleanup.connect(_remove_dead)
@@ -454,7 +469,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif _left_press_pos == Vector2.ZERO:
 			# 非拖拽平移且无待决左键时处理悬停（TARGETING 状态的战斗预感预览）
 			_handle_hover()
-	elif event is InputEventKey and event.keycode == KEY_F9 and event.pressed and not event.echo:
+	elif event is InputEventKey and event.keycode == KEY_P and event.pressed and not event.echo:
 		gm_panel.toggle()
 	elif event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo:
 		# 地块信息角标开关：关闭后画面 = 纯净美术地图 + 交互高亮（截图/展示用）
@@ -462,6 +477,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			board.set_badges_visible(not board.badges_visible)
 			hud.compose_hint(text_db.plain("ui.main.hint.badge_toggle",
 				{"state": text_db.plain("ui.main.state.on" if board.badges_visible else "ui.main.state.off")}))
+	elif event is InputEventKey and event.keycode == KEY_F7 and event.pressed and not event.echo:
+		# 地图格线开关：与角标独立，仅控制格子边线显隐（排盘/截图用）
+		if board != null:
+			board.set_grid_lines_visible(not board.grid_lines_visible)
+			hud.compose_hint(text_db.plain("ui.main.hint.grid_toggle",
+				{"state": text_db.plain("ui.main.state.on" if board.grid_lines_visible else "ui.main.state.off")}))
 	elif event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
 		# Esc = 右键取消的键盘别名（P1：方案「?」帮助承诺的快捷键；与右键同一分派出口）
 		_on_right_click()
@@ -511,8 +532,8 @@ func _kill_focus_tween() -> void:
 ## 两个关键点：
 ## ① 遮挡判定的对象 = 视觉下缘：Sprite2D 以锚点（格中心）居中，身体+脚下血条组向锚点下方延伸约半格
 ##    （世界 48px），只判锚点会漏掉"锚点在抽屉上方、下半身已被压"的情形（选中态抽屉已升起时常见）。
-## ② 抽屉高度取实测：DRAWER_H=150 是近似值（info_drawer 头注释），用 get_combined_minimum_size
-##    量面板实际最小高（隐藏时也可算，含 StyleBox 边距），160 仅作兜底下限。
+## ② 抽屉高度取定版常量：2026-11-02 抽屉定版 DRAWER_H=360（CharacterInfoWindow），
+##    升起时按 DRAWER_H + 13px 底边距避让，未升起只留 DRAWER_BLOCK_H 兜底下限。
 ## 坐标口径与 command_menu 同一公式（世界→屏幕：单位相对相机的偏移 × 缩放 + 视口半宽）；
 ## 总抬升 = 压线深度 + 16px 呼吸距，刚好压线时偏移约半格。0.2s QUAD 补间。
 ## 返回 true = 启动了平移（_enter_command 需等补间完成再弹指令菜单，避免菜单定位落在滑行途中）
@@ -521,10 +542,11 @@ func _ensure_unit_visible(u: Unit) -> bool:
 		return false
 	var vp := get_viewport_rect().size
 	var screen_pos := (u.position - camera.position) * camera.zoom + vp / 2.0
-	var drawer_h := DRAWER_BLOCK_H  # 兜底下限；抽屉真实高度量面板最小尺寸（比 DRAWER_H 近似值可靠）
-	if hud != null and hud.drawer != null and hud.drawer.info_panel != null:
-		drawer_h = maxf(drawer_h, hud.drawer.info_panel.get_combined_minimum_size().y + 13.0)
-	var block_top := vp.y - drawer_h  # 抽屉上缘（屏幕坐标，y 向下）
+	# 抽屉升起时按其定版高度避让（DRAWER_H + 底边距 13），否则只留兜底下限
+	var drawer_h := DRAWER_BLOCK_H
+	if hud != null and hud.info_window != null and hud.info_window.window.visible:
+		drawer_h = maxf(drawer_h, CharacterInfoWindow.DRAWER_H + 13.0)
+	var block_top := vp.y - drawer_h  # 安全带上缘（屏幕坐标，y 向下）
 	# 视觉下缘 = 锚点 + 锚点下方延伸（世界 48px：半格贴图 + 脚下血条组）× zoom；压住上缘才算被遮挡
 	var below := 48.0 * camera.zoom.y
 	if screen_pos.y + below <= block_top:
@@ -543,31 +565,114 @@ func _ensure_unit_visible(u: Unit) -> bool:
 ## 平移时长按距离伸缩（0.2~0.45s），跨屏长移动不瞬移、近距短平移不拖沓。
 ## 等待用同长定时器而非 tween.finished：补间可被滚轮/拖拽 kill，killed 补间不发 finished 会挂死协程
 func focus_camera_on(u: Unit) -> void:
-	if camera == null or u == null or not is_instance_valid(u):
+	if u == null or not is_instance_valid(u):
 		return
+	var duration := _focus_camera_on_pos(u.position)
+	if duration > 0.0:
+		await get_tree().create_timer(duration + 0.01).timeout
+
+
+## 镜头看向指定世界坐标（2026-11-09 交互改版：单体锁定转向 / 范围技释放推镜共用的位置版）：
+## 与 focus_camera_on 同一套安全区（margin 160px 内不动）与时长伸缩（0.2~0.45s）口径；
+## force = true 时跳过安全区（撤锁回拉：用户显式取消，镜头明确回到施法者，与"指向即预览"的克制规则区分）；
+## 返回补间时长（0.0 = 未启动）。调用方决定等待（focus_camera_on）还是 fire-and-forget
+func _focus_camera_on_pos(world: Vector2, force := false) -> float:
+	if camera == null:
+		return 0.0
 	var vp := get_viewport_rect().size
-	var screen_pos := (u.position - camera.position) * camera.zoom + vp / 2.0
-	var margin := 160.0  # 视野安全区边距：单位在屏幕内且离边 160px（原 96 ×5/3）以上就不动镜头
+	var screen_pos := (world - camera.position) * camera.zoom + vp / 2.0
+	var margin := 160.0  # 视野安全区边距：与 focus_camera_on 同口径
 	var rect := Rect2(Vector2(margin, margin), vp - Vector2(margin, margin) * 2.0)
-	if rect.has_point(screen_pos):
-		return
+	if not force and rect.has_point(screen_pos):
+		return 0.0
 	var target := camera.position + (screen_pos - vp / 2.0) / camera.zoom
 	var duration := clampf((target - camera.position).length() / 2000.0, 0.2, 0.45)
 	_kill_focus_tween()
 	_focus_tween = create_tween()
 	_focus_tween.tween_property(camera, "position", target, duration) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	await get_tree().create_timer(duration + 0.01).timeout
+	return duration
+
+
+# 确认释放推镜（2026-11-09 交互改版）：click2 确认后镜头推向目标——变焦 1.18× 且目标点屏幕位置
+# 保持不动（推近感），演出结束后 _camera_push_release 还原推入前的位置/缩放；手动拖拽/缩放随时
+# 接管（_kill_focus_tween），推入被杀死时 release 以当前位置为基准还原，不突变
+var _push_baseline: Dictionary = {}
+
+
+## 推镜：镜头移向目标（看到目标受击/特效）
+func _camera_push_toward(world: Vector2) -> void:
+	if camera == null:
+		return
+	_kill_focus_tween()
+	_push_baseline = {"pos": camera.position, "zoom": camera.zoom}
+	var vp := get_viewport_rect().size
+	var target_zoom := (camera.zoom * 1.18).clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
+	var screen := (world - camera.position) * camera.zoom + vp / 2.0
+	var target_pos := world - (screen - vp / 2.0) / target_zoom  # 锚定目标点：变焦时其屏幕位置不变
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(camera, "zoom", target_zoom, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(camera, "position", target_pos, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_focus_tween = tw
+
+
+## 护卫演出开场镜头（guard_perform_started 信号处理）：
+## 攻击推镜进行中（玩家 click2 确认推入，护卫代为承伤）——不杀推镜，改向护卫突进落点（实际承伤/
+## 飘字位），推入基线保留原值，演出结束 _camera_push_release 照常回推入前机位；
+## 无推镜（敌方回合 AI 普攻走 focus_camera_on 跟随镜头）——轻推到落点，视野安全区内不动（不晃屏）
+func _on_guard_perform_started(guard: Unit, focus_pos: Vector2) -> void:
+	if camera == null or not is_instance_valid(guard):
+		return
+	if not _push_baseline.is_empty():
+		_camera_push_retarget(focus_pos)
+	else:
+		_focus_camera_on_pos(focus_pos)
+
+
+## 推镜改向：推入进行中换目标（护卫触发时实际承伤的是护卫），0.22s 与原推镜同规格；
+## 缩放目标按推入基线 zoom 算（不叠加 1.18×²），基线不重建——release 仍还原到推入前机位
+func _camera_push_retarget(world: Vector2) -> void:
+	if camera == null or _push_baseline.is_empty():
+		return
+	_kill_focus_tween()
+	var vp := get_viewport_rect().size
+	var base_zoom: Vector2 = _push_baseline["zoom"]
+	var target_zoom := (base_zoom * 1.18).clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
+	var screen := (world - camera.position) * camera.zoom + vp / 2.0
+	var target_pos := world - (screen - vp / 2.0) / target_zoom  # 锚定目标点：变焦时其屏幕位置不变
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(camera, "zoom", target_zoom, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(camera, "position", target_pos, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_focus_tween = tw
+
+
+## 推镜还原：回到推入前的位置/缩放（0.3s 缓出）
+func _camera_push_release() -> void:
+	if camera == null or _push_baseline.is_empty():
+		return
+	var home_pos: Vector2 = _push_baseline["pos"]
+	var home_zoom: Vector2 = _push_baseline["zoom"]
+	_push_baseline = {}
+	_kill_focus_tween()
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(camera, "position", home_pos, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(camera, "zoom", home_zoom, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_focus_tween = tw
 
 
 # ---------------- 玩家交互（火纹式指令流状态机） ----------------
 
 ## 统一状态切换入口：所有状态变更必须经过这里
-## 负责通用清理：离开 TARGETING 隐藏战斗预估面板、非 COMMAND 隐藏指令菜单
+## 负责通用清理：离开 TARGETING 隐藏战斗预估面板、撤目标锁定、清范围血条预览；非 COMMAND 隐藏指令菜单
 ## P1：首次进入 SELECTED / TARGETING 时弹一次性图例气泡（高亮语义提示，3s 自动隐去）
 func _set_state(s: State) -> void:
 	if state == State.TARGETING and s != State.TARGETING:
 		forecast.hide()
+		_locked_target = null
+		_aoe_preview_clear()
 	if s != State.COMMAND:
 		hud.hide_command_menu()
 	state = s
@@ -599,11 +704,14 @@ func _reset_interaction() -> void:
 	active_skill = {}
 	_targeting_range_cells = []
 	_targeting_weak_cells = []
+	_self_dir_options = []
+	_aoe_landing_hl = GridBoard.HL_ATTACK
 	_last_preview_cell = Vector2i(-1, -1)  # 取消交互时复位路径预览去重标记
 	_clear_enemy_view_state()
 	_set_state(State.IDLE)
 	_deselect()
 	hud.hide_info_panel()  # 底部抽屉随取消选中收起（天地劫式：无选中不占屏幕）
+	board.set_cursor_cell(GridBoard.CURSOR_OFF)  # 白框随取消收起（白框生命周期 = 本次点击→取消交互）
 	if tile_tip != null:
 		tile_tip.unpin()  # 地块信息签随取消收起
 	_paint_threat_zone()  # 危险区是常驻模式层：其余高亮全清后垫底重铺（开关关着则零操作）
@@ -634,7 +742,11 @@ func _on_right_click() -> void:
 			# 撤销本次移动：回到移动前格子并恢复选中
 			_undo_move()
 		State.TARGETING:
-			if targeting_mode == "attack":
+			if _locked_target != null:
+				# 两段式确认：锁定中右键/Esc = 先撤锁（预告收起、镜头回拉施法者），
+				# 保持 TARGETING 可重选；再右键一次才走原退出（回指令菜单/技能菜单）
+				_unlock_target()
+			elif targeting_mode == "attack":
 				# 普攻目标选择：返回指令菜单
 				_back_to_command()
 			else:
@@ -664,6 +776,7 @@ func _handle_left_click(at_pos: Vector2) -> void:
 		_on_right_click()
 		return
 	board.play_click_ripple(cell)  # 批次①：任何棋盘内点击先播落点光圈（有手感）
+	board.set_cursor_cell(cell)  # 白框 = 点击落点反馈：仅随点击停放/转移，不再跟随鼠标悬停（11-01 改版）
 	var target := Rules.unit_at(cell, units)
 	match state:
 		State.IDLE:
@@ -675,7 +788,7 @@ func _handle_left_click(at_pos: Vector2) -> void:
 				_set_state(State.SELECTED)
 			elif target != null:
 				if target.team == TEAM_ENEMY:
-					# 点敌人：进入/切换"查看敌人范围"（蓝=移动 橙=攻击射程 红=可攻击目标，白框+抽屉照旧）；
+					# 点敌人：进入/切换"查看敌人范围"（蓝=移动 红=攻击范围延伸格与可攻击目标，白框+抽屉照旧）；
 					# 再点同一敌人 = 退出查看
 					if tile_tip != null:
 						tile_tip.unpin()
@@ -698,6 +811,8 @@ func _handle_left_click(at_pos: Vector2) -> void:
 					_exit_enemy_view()  # 查看敌人中点空地 = 退出查看
 				if tile_tip != null:
 					tile_tip.pin_cell(cell)
+					if not tile_tip.is_pinned():
+						board.set_cursor_cell(GridBoard.CURSOR_OFF)  # 同格再点收起签：白框同步撤掉（点击反馈随交互对象消失）
 				hud.hide_info_panel()
 		State.SELECTED:
 			if target == selected:
@@ -744,20 +859,46 @@ func _handle_left_click(at_pos: Vector2) -> void:
 			# aoe 维持点落点；右键仍是返回上一级的唯一退出
 			var hit_enemy := target != null and attackable.has(cell) and target.team == TEAM_ENEMY
 			var hit_ally := target != null and attackable.has(cell) and target.team == TEAM_PLAYER
-			if targeting_mode == "attack" and hit_enemy:
-				_do_attack(selected, target)
-			elif targeting_mode == "skill_dmg" and hit_enemy:
-				_cast_skill(selected, active_skill, target)
-			elif targeting_mode == "skill_heal" and hit_ally:
-				_cast_skill(selected, active_skill, target)
-			elif targeting_mode == "skill_aoe" and aoe_landing.has(cell):
-				_cast_skill(selected, active_skill, cell)
+			if (targeting_mode == "attack" and hit_enemy) or (targeting_mode == "skill_dmg" and hit_enemy) \
+					or (targeting_mode == "skill_heal" and hit_ally):
+				# 单体目标两段式确认（2026-11-09 改版）：click1 锁定（预告 + 镜头转向），
+				# click2 点同一目标 = 确认（推镜 + 释放）；点其他合法目标 = 换锁（预告/镜头平移切换）
+				if _locked_target != null and _locked_target == target:
+					_camera_push_toward(target.position)  # 确认推镜：镜头移向目标，看受击/特效
+					if targeting_mode == "attack":
+						_do_attack(selected, target)
+					else:
+						_cast_skill(selected, active_skill, target)
+				else:
+					_lock_target(target)
+			elif targeting_mode == "skill_aoe":
+				if aoe_landing.has(cell):
+					_cast_skill(selected, active_skill, cell)
+				elif target != null and target.team == TEAM_PLAYER and not target.moved:
+					# 落点模式下点其他未行动友军：改选该单位（与旧行为一致）
+					_select_unit(target)
+					_set_state(State.SELECTED)
+				elif target != null:
+					# 落点 aoe 模式下点非落点单位：仅查看信息（白框转移到该单位）
+					hud.view_unit_info(target)
+					_ensure_unit_visible(target)  # 同上：仅查看也做抽屉遮挡避让
+			elif targeting_mode == "skill_aoe_self_dir":
+				# 自身方向技（巨浪类）：点四向选项格 = 选该向施放（施法时按点击格定向）；
+				# 点其他格无效反馈，保持 TARGETING，右键返回技能菜单
+				if targeting.dir_vec_for_option_cell(selected, cell) != Vector2i.ZERO:
+					_cast_skill(selected, active_skill, cell)
+				else:
+					vfx.spawn_invalid_text(board.grid_to_world(cell))
 			elif targeting_mode == "skill_aoe_self":
 				# 自身中心 aoe：无需选格，左键任意处确认施放
 				_cast_skill(selected, active_skill, null)
-			elif targeting_mode == "skill_aoe_unit" and hit_enemy:
-				# 单位中心 aoe（逐格判定）：点选射程内的敌人格，以实际点击的那格为十字中心结算
+			elif targeting_mode == "skill_aoe_unit" and (hit_enemy or hit_ally):
+				# 单位中心 aoe（逐格判定）：点选射程内的目标格（敌方伤害技 / 友军中心治疗技），
+				# 以实际点击的那格为面积中心结算
 				_cast_skill(selected, active_skill, cell)
+			elif _locked_target != null:
+				# 锁定态点地面/空白/射程外 = 撤锁（预告收起、镜头回拉施法者），保持 TARGETING 可重选
+				_unlock_target()
 			elif targeting_mode != "skill_aoe" and Rules.cell_unit_distance(cell, selected) <= targeting_range:
 				# 射程内但不是合法目标（空格 / 满血友军 / 错阵营单位等；aoe_unit 逐格判定下
 				# 射程内敌人格必已可点，不会走到这里）：飘字反馈，保持 TARGETING
@@ -770,10 +911,6 @@ func _handle_left_click(at_pos: Vector2) -> void:
 				# 射程外点击（敌人/空地，含 aoe_unit 的射程外敌人格）：无效目标飘字反馈，
 				# 保持 TARGETING，右键才是退出
 				vfx.spawn_invalid_text(board.grid_to_world(cell))
-			elif target != null:
-				# 落点 aoe 模式下点单位：仅查看信息（白框转移到该单位）
-				hud.view_unit_info(target)
-				_ensure_unit_visible(target)  # 同上：仅查看也做抽屉遮挡避让
 
 
 func _select_unit(u: Unit) -> void:
@@ -781,17 +918,24 @@ func _select_unit(u: Unit) -> void:
 	selected = u
 	u.set_selected(true)
 	board.set_anchor_cell(board.world_to_grid(u.position))  # 批次①：选中单位锚点格四角黄标
-	hud.view_unit_info(u)  # 白框跟随信息面板转移（选中单位的白框由黄框优先级压制）
-	# 显示移动范围（蓝）+ 从当前位置与可达格可攻击的敌人（红）
+	hud.view_unit_info(u)  # 角色信息窗口整体升起；白框已由点击出口停放到该单位格（与黄锚标同格共存）
+	# 显示移动范围（蓝，完整）+ 攻击范围红格（只铺移动区之外的延伸格）+ 可攻击敌人（红，盖顶）
 	var reach := {}
 	if not u.moved:
-		reach = board.get_reachable(board.world_to_grid(u.position), u.move, u.size, Rules.path_blocked(u, units), Rules.land_blocked(u, units))
+		reach = board.get_reachable(board.world_to_grid(u.position), u.eff_move(), u.size, Rules.path_blocked(u, units), Rules.land_blocked(u, units))
 	reachable = reach
 	attackable = targeting.compute_attackable(u, reach)
 	_last_preview_cell = Vector2i(-1, -1)  # 换选中单位后强制重绘路径预览
 	_paint_threat_zone()  # 危险区垫底（蓝/红盖顶，语义分层不变）
 	# 蓝区铺"可达锚点的 footprint 并集"（大单位显示与实体一致；1×1 时并集==锚点集，行为等价）
-	board.highlight_cells(targeting.move_display_cells(reach, u), GridBoard.HL_MOVE)
+	# + 移动区域内友军占格补蓝：友军可穿越但不可停靠，原不在落点并集里，不补会被红攻击延伸格
+	# 铺成"可攻击友军"的误读
+	var move_cells := targeting.move_display_cells(reach, u)
+	move_cells += targeting.friendly_corridor_cells(u)
+	board.highlight_cells(move_cells, GridBoard.HL_MOVE)
+	# 红区 = 攻击范围在移动区之外的延伸格（成熟战棋两色呈现：移动区保持全蓝，友军格已被蓝集扣除）；
+	# 可攻击目标 footprint 整只铺红盖顶——站在蓝区内的敌人因此仍可见
+	board.highlight_cells(targeting.attack_range_extension(u, reach, move_cells), GridBoard.HL_ATTACK)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	_ensure_unit_visible(u)  # 选中避让：单位在抽屉遮挡带时镜头最小平移抬出（已可见不动）
 
@@ -898,6 +1042,72 @@ func _back_to_command() -> void:
 	_enter_command()
 
 
+# ---------------- 单体锁定与范围血条预览（2026-11-09 交互改版） ----------------
+## 设计文档：战斗交互-伤害预览状态机设计文档.md
+## 单体（普攻/单体技/治疗）：click1 锁定（预告 + 镜头转向），click2 确认（推镜 + 释放），
+## 换目标 = 换锁，右键/点地面 = 撤锁回拉镜头；范围技：选中即各单位头顶血条"结算后状态"预览
+## （失血段闪烁 / 确定击杀红×），释放时镜头推向范围中心——全部不经过中央弹窗
+
+## 锁定单体目标：出伤害预告（复用预估面板，避让定位不遮目标）+ 镜头转向目标
+func _lock_target(t: Unit) -> void:
+	_locked_target = t
+	forecast.update_battle_forecast(selected, t, {} if targeting_mode == "attack" else active_skill)
+	_show_forecast_avoiding(board.world_to_grid(t.position), t.position)
+	_focus_camera_on_pos(t.position)
+
+
+## 撤锁：预告收起 + 镜头明确回拉施法者（force：显式取消，与锁定的"转向"成对，可逆）；
+## 仍在 TARGETING，可重新选目标；再右键走原退出
+func _unlock_target() -> void:
+	_locked_target = null
+	forecast.hide()
+	_last_target_cell = Vector2i(-1, -1)  # 复位去重：重锁同目标时预告重新定位淡入
+	if selected != null and is_instance_valid(selected):
+		_focus_camera_on_pos(selected.position, true)
+
+
+## 范围技血条预览：对面积集内每个命中单位注入"结算后血条"（targeting.aoe_victims 命中集
+## 与 executor.preview_aoe_damage 伤害 = 结算同口径；治疗走 heal_amount_of 同口径）。
+## dir 非零 = 方向技按该向评估。先清旧缓存再注入，悬停移动时实时刷新
+func _aoe_bar_preview(center: Vector2i, dir: Vector2i = Vector2i.ZERO) -> void:
+	_aoe_preview_clear()
+	if selected == null or not is_instance_valid(selected):
+		return
+	var heal_mode := executor.has_effect(active_skill, "aoe_heal")
+	var victim_team := selected.team if heal_mode \
+		else (TEAM_ENEMY if selected.team == TEAM_PLAYER else TEAM_PLAYER)
+	var victims := targeting.aoe_victims(selected, active_skill, center, victim_team, dir)
+	if heal_mode:
+		var amount := 0
+		for eff: Variant in active_skill.get("gameplay", {}).get("effects", []):
+			if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "aoe_heal":
+				amount = SkillExecutor.heal_amount_of(selected, eff)
+				break
+		for u: Unit in victims:
+			if not is_instance_valid(u):
+				continue
+			u.set_hp_preview(mini(u.max_hp, u.hp + amount), false, true)
+			_aoe_preview_units.append(u)
+	else:
+		var dmgs := executor.preview_aoe_damage(selected, victims, active_skill)
+		for i: int in victims.size():
+			var u: Unit = victims[i]
+			if not is_instance_valid(u):
+				continue
+			var dmg: int = dmgs[i] if i < dmgs.size() else 0
+			var remain := maxi(0, u.hp - dmg)
+			u.set_hp_preview(remain, dmg > 0 and remain <= 0)  # 确定击杀：红×
+			_aoe_preview_units.append(u)
+
+
+## 清空范围技血条预览（统一出口：离开 TARGETING / 施法开始 / 悬停移出可预览格）
+func _aoe_preview_clear() -> void:
+	for u: Unit in _aoe_preview_units:
+		if is_instance_valid(u):
+			u.clear_hp_preview()
+	_aoe_preview_units = []
+
+
 ## 指令菜单：攻击按钮 -> 进入普攻目标选择（两段式：先铺射程范围底色，再点目标）
 func _on_attack_command_pressed() -> void:
 	if state != State.COMMAND or selected == null:
@@ -910,9 +1120,9 @@ func _on_attack_command_pressed() -> void:
 	active_skill = {}
 	board.clear_highlights()
 	_paint_threat_zone()  # 危险区垫底（两段式橙/红/暗红棕盖顶）
-	# 范围区域：以**施法者 footprint 最近边缘格**为基准铺射程地砖（橙红）——
+	# 范围区域：以**施法者 footprint 最近边缘格**为基准、按兵种射程形状铺射程地砖（橙红）——
 	# 两段式语义：橙 = 从这只单位的任意占用格出发够得着的格，红 = 其中合法目标（用大单位也是边缘距离）
-	_targeting_range_cells = targeting.range_cells_for_targets(selected.range, [selected])
+	_targeting_range_cells = targeting.range_cells_for_targets(selected.range, [selected], selected.range_pattern)
 	board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	# 射程外敌人占格：暗红棕弱高亮，与可点红/橙射程区区分（语义与时机见 _weak_target_cells）
@@ -954,53 +1164,86 @@ func _on_skill_picked(def: Dictionary) -> void:
 ## 进入技能目标选择（两段式）：先铺射程范围底色，合法目标格再叠目标色，全部进入 TARGETING
 ## 按 def.target 数据驱动分发（旧 kind 硬编码分支已移除，阶段 A 接线）：
 ## unit_enemy：范围底色 + 射程内敌人叠红；unit_ally：范围底色 + 未满血友方（含自己）叠绿
-## aoe（self/unit_enemy_cell/cell_ground）：维持现状——合法落点即范围（绿高亮），悬停落点十字红预览，不另铺范围底色
+## aoe（unit_enemy_cell/cell_ground）：合法落点即范围，悬停落点面积紫预览，不另铺范围底色；
+## cell_ground 攻击技落点红色（含敌方占格——可点敌人脚下放 AOE），cell_empty（召唤预留）绿色严格空格
 func _start_skill_targeting(def: Dictionary) -> void:
 	if selected == null or not is_instance_valid(selected):
 		return
 	active_skill = def
 	targeting_mode = "attack"
-	var target_kind: String = str(def.get("target", ""))
-	var rng: int = int(def.get("range", 1))
+	_self_dir_options = []
+	var target_kind: String = str(def.get("params", {}).get("target", ""))
+	var rng: int = int(def.get("params", {}).get("range", 1))
 	targeting_range = rng
 	board.clear_highlights()
 	_paint_threat_zone()  # 危险区垫底（技能目标层盖顶）
 	match target_kind:
 		"unit_enemy":
 			targeting_mode = "skill_dmg"
-			attackable = targeting.skill_targets_in_range(selected, TEAM_ENEMY, rng)
-			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected])
+			attackable = targeting.skill_targets_in_range(selected, TEAM_ENEMY, rng, targeting.range_pattern_of_skill(def, selected))
+			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected))
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		"unit_ally":
-			targeting_mode = "skill_heal"
-			attackable = targeting.heal_targets_in_range(selected, rng)
-			board.highlight_cells(targeting.range_cells_for_targets(rng, [selected]), GridBoard.HL_RANGE_HEAL)
-			board.highlight_cells(attackable.keys(), GridBoard.HL_HEAL)
+			if targeting.is_area_skill(def):
+				# 友军中心 AOE（援军式治疗/增幅）：点选射程内友军，以该友军为中心铺面积
+				targeting_mode = "skill_aoe_unit"
+				attackable = targeting.heal_targets_in_range(selected, rng, targeting.range_pattern_of_skill(def, selected))
+				board.highlight_cells(targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected)), GridBoard.HL_RANGE_HEAL)
+				board.highlight_cells(attackable.keys(), GridBoard.HL_HEAL)
+			else:
+				targeting_mode = "skill_heal"
+				attackable = targeting.heal_targets_in_range(selected, rng, targeting.range_pattern_of_skill(def, selected))
+				board.highlight_cells(targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected)), GridBoard.HL_RANGE_HEAL)
+				board.highlight_cells(attackable.keys(), GridBoard.HL_HEAL)
 		"self":
-			# 自身中心：无需选格，进 TARGETING 即铺"footprint 各格面积并集"面积预览 + 命中预估；左键任意处确认
-			targeting_mode = "skill_aoe_self"
+			# 方向性自身技（巨浪/混元脚/突刺，line/line_wide）：两步式——先选自身四向之一（红选项格），
+			# 悬停某向即预览该向范围，点方向格即转向施放（_cast_skill 按点击格定向）。
+			# 非方向自身面积技（旋风斩等）：进 TARGETING 即铺"footprint 各格面积并集"预览 + 命中预估，左键任意处确认；
+			# 非面积自身技（锐意/源罡气等纯 buff 技）不铺面积、不预估，左键任意处直接施放
 			var own := board.world_to_grid(selected.position)
-			board.highlight_cells(targeting.aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
-			forecast.update_aoe_forecast(own, selected, active_skill)
-			_show_forecast_avoiding(own, selected.position)
+			if targeting.is_area_skill(def) and targeting.is_directional_skill(def):
+				targeting_mode = "skill_aoe_self_dir"
+				_self_dir_options = targeting.self_dir_option_cells(selected)
+				board.highlight_cells(_self_dir_options, GridBoard.HL_ATTACK)
+			else:
+				targeting_mode = "skill_aoe_self"
+				if targeting.is_area_skill(def):
+					board.highlight_cells(targeting.aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
+					_aoe_bar_preview(own)  # 血条预览取代中央弹窗（2026-11-09 改版），静态不随悬停变化
 		"unit_enemy_cell":
 			# 单位中心（逐格射程判定）：敌方单位每个 footprint 格单独判"施法者边缘距离→该格 ≤ 射程"，
 			# 只有射程内的格子可点（大单位可能只有边缘格可点）；面积中心 = 实际点击的那格，不再是目标锚点
 			targeting_mode = "skill_aoe_unit"
-			attackable = targeting.aoe_unit_targets_in_range(selected, rng)
-			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected])
+			attackable = targeting.aoe_unit_targets_in_range(selected, rng, targeting.range_pattern_of_skill(def, selected))
+			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected))
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
-		"cell_ground", "cell_empty":
-			# 落点中心：合法落点即范围（绿高亮），悬停落点面积红预览；cell_empty 为阶段 C 召唤预留，同走合法落点集
+		"cell_ground":
+			# 落点中心（攻击技）：合法落点即范围（红高亮，含敌方占格——点敌人脚下放 AOE），悬停落点面积紫预览
 			targeting_mode = "skill_aoe"
-			aoe_landing = targeting.aoe_landing_cells(board.world_to_grid(selected.position), rng, selected.size)
-			board.highlight_cells(aoe_landing.keys(), GridBoard.HL_HEAL)
+			_aoe_landing_hl = GridBoard.HL_ATTACK
+			aoe_landing = targeting.aoe_landing_cells(board.world_to_grid(selected.position), rng, selected.size, \
+				targeting.range_pattern_of_skill(def, selected), selected.team)
+			board.highlight_cells(aoe_landing.keys(), _aoe_landing_hl)
+		"cell_empty":
+			# 落点中心（阶段 C 召唤预留）：严格空格（任何单位占格都不可点），绿色高亮
+			targeting_mode = "skill_aoe"
+			_aoe_landing_hl = GridBoard.HL_HEAL
+			aoe_landing = targeting.aoe_landing_cells(board.world_to_grid(selected.position), rng, selected.size, \
+				targeting.range_pattern_of_skill(def, selected), "", false)
+			board.highlight_cells(aoe_landing.keys(), _aoe_landing_hl)
 		_:
 			push_error("未知技能 target: " + target_kind + "（技能 " + str(def.get("id", "?")) + "）")
-	# 任意 TARGETING 统一铺"射程外敌人占格"暗红棕弱高亮（含 self 模式；与可点集天然互斥，见 _weak_target_cells）
-	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing)
+	# 任意 TARGETING 统一铺"射程外敌人占格"暗红棕弱高亮（含 self 模式；与可点集天然互斥，见 _weak_target_cells）。
+	# 方向技的面积排除集 = 四向并集（任一向够得着的敌人都不算"打不到"），由调用方预计算传入
+	var weak_area := {}
+	if targeting_mode == "skill_aoe_self_dir":
+		var own_cell := board.world_to_grid(selected.position)
+		for d: Vector2i in Targeting.DIRS4:
+			for c: Vector2i in targeting.aoe_area_cells(selected, active_skill, own_cell, d):
+				weak_area[c] = true
+	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing, weak_area)
 	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 	hud.hide_command_menu()
 	_set_state(State.TARGETING)
@@ -1017,31 +1260,48 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	# 校验（与逐格可点判定同口径）；AI 的 unit 模式传目标单位，按 footprint 边缘距离（Rules.unit_distance，
 	# 与 AI 走位判定同口径）。若因敌方寻路失败等边界落在射程外，直接放弃施法——不扣 MP、不进冷却、不卡 busy
 	if targeting.is_area_skill(def):
-		if targeting.center_mode_of(def) == "unit" and target is Unit:
+		var mode: String = targeting.center_mode_of(def)
+		if mode == "self":
+			pass  # 自身中心：无需选格，恒合法（镂空形状不含自身格，不做覆盖校验）
+		elif mode == "unit" and target is Unit:
 			var tu: Unit = target
-			if Rules.unit_distance(caster, tu) > int(def.get("range", 1)):
+			if not targeting.can_hit_unit(caster, int(def.get("params", {}).get("range", 1)), targeting.range_pattern_of_skill(def, caster), tu):
 				return
-		else:
-			var check_center := targeting.aoe_center_cell(caster, def, target)
-			if Rules.cell_unit_distance(check_center, caster) > int(def.get("range", 1)):
+		elif mode == "cell":
+			var check_center: Vector2i = target
+			var cover := Rules.pattern_cover_cells(caster.anchor_cell(), caster.size,
+				int(def.get("params", {}).get("range", 1)), targeting.range_pattern_of_skill(def, caster), board)
+			if not cover.has(check_center):
 				return
 	# 扣除法力：按钮层已按 MP 禁用，这里是双保险；不足直接放弃施法
-	var cost: int = int(def.get("mp_cost", 0))
+	var cost: int = int(def.get("params", {}).get("mp_cost", 0))
 	if not caster.spend_mp(cost):
 		return
 	busy = true
-	# 施法时面向目标：aoe = 中心格（self 中心与自身同格，face_toward 零差值不转向）；其余 = 目标单位格
+	hud.hide_info_panel()  # 技能演出同普攻（2026-11-06）：演出期间收起底部角色信息抽屉，不挡对战表现区
+	forecast.hide()  # 同步收起预伤害面板（与普攻同理由：演出全程面板仍悬在顶部，挡技能表现）
+	_aoe_preview_clear()  # 释放开始清范围血条预览（预览态填充段让位给真实结算）
+	# 施法时面向目标：aoe = 中心格（self 中心与自身同格，face_toward 零差值不转向）；
+	# 方向性自身技（巨浪类）target 为所选方向格——按方向向量直接定向（面积函数读 caster.facing，
+	# 击退等效果同向）；自身非面积技（锐意/源罡气等 buff 技，target=null）面向不变
 	if targeting.is_area_skill(def):
-		caster.face_toward(targeting.aoe_center_cell(caster, def, target))
-	else:
+		if targeting.center_mode_of(def) == "self" and targeting.is_directional_skill(def) and target is Vector2i:
+			caster.face_dir(targeting.dir_vec_for_option_cell(caster, target))
+		else:
+			caster.face_toward(targeting.aoe_center_cell(caster, def, target))
+		# 释放推镜（2026-11-09 改版）：范围技镜头移向范围中心（fire-and-forget，与演出并行；
+		# self 中心 = 施法者自身，安全区内自然不动）
+		_focus_camera_on_pos(board.grid_to_world(targeting.aoe_center_cell(caster, def, target)))
+	elif target is Unit:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
 	caster.play_action("cast")  # 批次③：技能宣告（吟唱）动作（无动画层零副作用）
 	vfx.spawn_skill_banner(caster.position, str(def.get("name", "技能")))  # 技能名宣告横幅
 	# 效果结算：effects 列表顺序即时点（首条 = 释放前，末条 = 释放后）；致死清理与面板刷新走 executor 信号
 	await executor.execute(caster, def, target)
+	_camera_push_release()  # 确认推镜还原（单体技 click2 推入；范围技未推入则零操作）
 	# 冷却从释放当回合开始计
 	if is_instance_valid(caster):
-		caster.cooldowns[sid] = int(def.get("cooldown", 1))
+		caster.cooldowns[sid] = int(def.get("params", {}).get("cooldown", 1))
 	# 武术家再行动：用技能后本回合可再次行动（伤害-50%，每回合1次）
 	# 授予在 _finish_action 之前：收尾会把 moved 置 true，再行动单位随后复位可重新点选
 	var re_action := abilities != null and is_instance_valid(caster) and abilities.grants_re_action(caster)
@@ -1085,6 +1345,8 @@ func _defer_free_unit(u: Unit) -> void:
 ## 弓骑兵：行动后若仍有剩余移动力 → 进入突击移动态（moved 复位 + canto 标记，可移动但不可攻击/技能）
 func _finish_action(u: Unit) -> void:
 	if is_instance_valid(u):
+		if u.hp > 0:
+			action_end_upkeep(u)  # 行动结束结算（DoT/治疗光环）先于置灰，同步执行读到终态
 		u.moved = true
 		u.refresh_tint()
 		hud.refresh_panel_if_showing(u)  # 面板状态更新为"已行动"
@@ -1104,6 +1366,34 @@ func _finish_action(u: Unit) -> void:
 	_check_victory()
 
 
+## 行动结束结算（同步，无 await；玩家与 AI 共用——普攻/技能收尾 _finish_action、
+## 玩家待机、AI 纯移动收尾都会走到）：
+## ① 火炎 DoT：dot_damage 快照伤害结算并消耗 DoT buff（触发即移除，不跨多次行动）
+## ② buff 衰减：tick_buffs 剩余回合 -1（2026-11-08 起 buff 时钟 = 携带者自己的行动数，
+##    替代旧的"队伍回合开始统一衰减"——1 回合减益精确覆盖"下一次行动"，未被行动消耗的增益不再随回合空转浪费）
+## ③ 医师支援天赋：恢复周围友方（ability_resolver.action_end_heal）
+func action_end_upkeep(u: Unit) -> void:
+	if not is_instance_valid(u) or u.hp <= 0:
+		return
+	var dot := u.dot_damage()
+	if dot > 0:
+		vfx.spawn_damage_text(u.position, dot, false, false, false)
+		u.take_damage(dot)
+		u.clear_dot()
+		vfx.flash_hit(u)
+		hud.refresh_panel_if_showing(u)
+		if u.hp <= 0:
+			_remove_dead([u])
+			return  # 阵亡：不再衰减/触发治疗光环
+	u.tick_buffs()  # 行动结束 = buff 时钟走 1 拍
+	if abilities != null:
+		for h: Dictionary in abilities.action_end_heal(u):
+			var healed: Unit = h["unit"]
+			if is_instance_valid(healed) and h["amount"] > 0:
+				vfx.spawn_heal_text(healed.position, h["amount"])
+				hud.refresh_panel_if_showing(healed)
+
+
 ## 指令菜单：待机按钮 -> 本回合行动完毕，回 IDLE
 func _on_wait_pressed() -> void:
 	if state != State.COMMAND or selected == null:
@@ -1112,6 +1402,7 @@ func _on_wait_pressed() -> void:
 	selected.re_action_pending = false    # 待机放弃再行动的减伤窗口
 	selected.moved = true
 	selected.refresh_tint()
+	action_end_upkeep(selected)           # 待机也是行动结束：火炎 DoT / 医师支援光环照常结算
 	hud.update_info_panel(selected)
 	_reset_interaction()
 
@@ -1119,12 +1410,14 @@ func _on_wait_pressed() -> void:
 ## TARGETING 状态悬停：按 targeting_mode 分派预估预览
 ## 普攻/伤害/治疗：悬停高亮目标时显示双方预估卡片；aoe：悬停落点时重绘高亮（可点色盖顶 + 十字紫波及预览）并显示命中预览
 ## SELECTED 状态悬停：移动路径预览（见 _update_move_preview，Stage 2.6）
-## 批次①：任何状态先更新格子光标（IDLE/SELECTED/COMMAND/TARGETING 常显）；地块信息签为点击触发，不在悬停链上
+## 格子白框不进悬停链（11-01 改版）：仅点击停放/转移，见 _handle_left_click；地块信息签同为点击触发
 func _handle_hover() -> void:
 	if board == null:
 		return
+	if busy:
+		return  # 演出/补间进行中（2026-11-06）：悬停预览全暂停——状态仍停在 TARGETING，不拦截会把已收起的预伤害面板/路径预览重新弹出，挡住对战表现
 	var cell := board.world_to_grid(get_global_mouse_position())
-	_update_cursor_and_tip(cell)
+	_cursor_on_game_over()  # 终局兜底清理（常显层归零）
 	if state == State.SELECTED and selected != null:
 		# 移动路径预览：悬停可达格时用 HL_PATH 铺出现算路径 + 落位 footprint 轮廓（1×1 也生效）
 		_update_move_preview(cell)
@@ -1132,9 +1425,24 @@ func _handle_hover() -> void:
 	if state != State.TARGETING or selected == null:
 		return
 	if targeting_mode == "skill_aoe_self":
-		return  # 自身中心：预览静态（自身十字+命中预估已铺好），不随悬停变化
+		return  # 自身中心：预览静态（自身十字已铺，血条预览在进 TARGETING 时注入），不随悬停变化
+	if targeting_mode == "skill_aoe_self_dir":
+		# 自身方向技（巨浪类）：悬停某方向选项格 → 沿该向预览范围（紫，与结算同函数）+ 命中单位血条预览；
+		# 红选项格恒铺（可点集），非选项格清预览。分层铺序：暗红棕 WEAK 垫底 → 紫预览 → 红选项盖顶
+		board.clear_highlights()
+		_paint_threat_zone()
+		board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
+		var dv := targeting.dir_vec_for_option_cell(selected, cell)
+		if dv != Vector2i.ZERO:
+			var own := board.world_to_grid(selected.position)
+			board.highlight_cells(targeting.aoe_area_cells(selected, active_skill, own, dv).keys(), GridBoard.HL_AOE)
+			_aoe_bar_preview(own, dv)  # 血条预览取代中央弹窗（2026-11-09 改版）
+		else:
+			_aoe_preview_clear()
+		board.highlight_cells(_self_dir_options, GridBoard.HL_ATTACK)
+		return
 	if targeting_mode == "skill_aoe_unit":
-		# 单位中心：悬停某格时以该格为十字中心预览命中格 + 命中统计（扫过大单位各格时预览跟着动）。
+		# 单位中心：悬停某格时以该格为十字中心预览命中格 + 命中单位血条预览（扫过大单位各格时预览跟着动）。
 		# 分层铺序：橙射程区 → 暗红棕射程外敌格 → 紫十字 → 红可点集盖顶（红集恒等于可点集；
 		# 紫只在"不可点的波及格"可见，与可点红互不混淆）；危险区恒垫底
 		board.clear_highlights()
@@ -1146,45 +1454,36 @@ func _handle_hover() -> void:
 			board.highlight_cells(targeting.aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
 		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		if attackable.has(cell):
-			forecast.update_aoe_forecast(cell, selected, active_skill)
-			_show_forecast_avoiding(cell, board.grid_to_world(cell))
+			_aoe_bar_preview(cell)  # 血条预览取代中央弹窗（2026-11-09 改版）
 		else:
-			forecast.hide()
+			_aoe_preview_clear()
 		return
 	if targeting_mode == "skill_aoe":
-		# 落点中心：绿 landing 恒等于可点集；悬停落点的十字波及用紫色预览（绿盖顶同理），WEAK 垫底，危险区恒垫底
+		# 落点中心：landing（红=攻击技 / 绿=召唤预留）恒等于可点集；悬停落点的面积波及用紫色预览（可点色盖顶同理），WEAK 垫底，危险区恒垫底
 		board.clear_highlights()
 		_paint_threat_zone()
 		board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
 		if aoe_landing.has(cell):
 			# 紫色预览 = _aoe_area_cells 面积集（cell 模式=落点单十字），与结算同一函数
 			board.highlight_cells(targeting.aoe_area_cells(selected, active_skill, cell).keys(), GridBoard.HL_AOE)
-		board.highlight_cells(aoe_landing.keys(), GridBoard.HL_HEAL)
+		board.highlight_cells(aoe_landing.keys(), _aoe_landing_hl)
 		if aoe_landing.has(cell):
-			forecast.update_aoe_forecast(cell, selected, active_skill)
-			_show_forecast_avoiding(cell, board.grid_to_world(cell))
+			_aoe_bar_preview(cell)  # 血条预览取代中央弹窗（2026-11-09 改版）
 		else:
-			forecast.hide()
+			_aoe_preview_clear()
 		return
-	# 单位目标模式：恢复卡片显示，隐藏 aoe 补充行
-	forecast.show_cards()
-	var skill_arg: Dictionary = {} if targeting_mode == "attack" else active_skill
-	if attackable.has(cell):
-		forecast.update_battle_forecast(selected, attackable[cell], skill_arg)
-		_show_forecast_avoiding(cell, attackable[cell].position)
-	else:
-		forecast.hide()
+	# 单位目标模式（2026-11-09 改版）：悬停不再弹预告——click1 锁定目标才出（见 _lock_target）；
+	# 锁定后悬停其他格不动作：预告与镜头保持稳定，click2 点同一目标确认释放
+	return
 
 
-## 格子光标分派（批次①建，11-01 改版）：光标 IDLE/SELECTED/COMMAND/TARGETING 常显（终局隐藏）；
-## 地块信息签已改为点击触发（main 点击出口直调 tile_tip.pin_cell），本函数只管光标
-func _update_cursor_and_tip(cell: Vector2i) -> void:
+## 终局兜底：棋盘白框与地块信息签归零（悬停链每帧调用；对局进行中零操作——
+## 白框现由点击出口停放/转移，见 _handle_left_click）
+func _cursor_on_game_over() -> void:
 	if game_manager == null or game_manager.game_over:
 		board.set_cursor_cell(GridBoard.CURSOR_OFF)
 		if tile_tip != null:
 			tile_tip.unpin()
-		return
-	board.set_cursor_cell(cell)
 
 
 ## 预估面板统一出口（2026-11-01 修闪动+遮挡）：去重 + 避让定位 + 幂等淡入。
@@ -1200,9 +1499,10 @@ func _show_forecast_avoiding(cell: Vector2i, target_world: Vector2) -> void:
 	_last_target_cell = cell
 	var vp := get_viewport_rect().size
 	var target_screen := (target_world - camera.position) * camera.zoom + vp / 2.0
-	var drawer_h := DRAWER_BLOCK_H  # 底部避让：兜底下限；抽屉实测最小高（含 13px 底边距）
-	if hud != null and hud.drawer != null and hud.drawer.info_panel != null:
-		drawer_h = maxf(drawer_h, hud.drawer.info_panel.get_combined_minimum_size().y + 13.0)
+	# 底部避让：兜底下限；抽屉升起时按其定版高度避让（DRAWER_H + 底边距 13）
+	var drawer_h := DRAWER_BLOCK_H
+	if hud != null and hud.info_window != null and hud.info_window.window.visible:
+		drawer_h = maxf(drawer_h, CharacterInfoWindow.DRAWER_H + 13.0)
 	forecast.place_avoid(target_screen, vp, drawer_h, 56.0 * camera.zoom.y)
 	forecast.show()
 
@@ -1220,8 +1520,11 @@ func _update_move_preview(cell: Vector2i) -> void:
 		# 查看敌人中：玩家路径预览挂起（视觉替换原则），只维持查看层三层高亮
 		_paint_enemy_view()
 		return
-	# 蓝区同样铺并集（与 _select_unit 同一口径；点击判定仍用 reachable 锚点）
-	board.highlight_cells(targeting.move_display_cells(reachable, selected), GridBoard.HL_MOVE)
+	# 蓝区同样铺并集 + 友军走廊补格（与 _select_unit 同一口径；点击判定仍用 reachable 锚点）；红攻击延伸区一并补回
+	var move_cells := targeting.move_display_cells(reachable, selected)
+	move_cells += targeting.friendly_corridor_cells(selected)
+	board.highlight_cells(move_cells, GridBoard.HL_MOVE)
+	board.highlight_cells(targeting.attack_range_extension(selected, reachable, move_cells), GridBoard.HL_ATTACK)
 	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	if not reachable.has(cell):
 		return
@@ -1260,13 +1563,13 @@ func _paint_threat_zone() -> void:
 	board.highlight_cells(_threat_cells, GridBoard.HL_THREAT)
 
 
-## 查看敌人三层高亮补回（盖顶层）：蓝=敌人移动范围 → 橙=攻击射程（含站立格，盖掉落点蓝）→
-## 红=从任一可达落点可攻击到的目标。铺序即分层
+## 查看敌人三层高亮补回（盖顶层）：蓝=敌人移动范围（完整）→ 红=攻击范围在移动区外的延伸格 →
+## 红=从任一可达落点可攻击到的目标（盖顶，蓝区内的目标因此仍可见）。与玩家选中态同一两色呈现
 func _paint_enemy_view() -> void:
 	if board == null or _enemy_view == null or not is_instance_valid(_enemy_view):
 		return
 	board.highlight_cells(_enemy_view_landing, GridBoard.HL_MOVE)
-	board.highlight_cells(_enemy_view_attack, GridBoard.HL_RANGE_ATK)
+	board.highlight_cells(_enemy_view_attack, GridBoard.HL_ATTACK)
 	board.highlight_cells(_enemy_view_targets, GridBoard.HL_ATTACK)
 
 
@@ -1277,12 +1580,21 @@ func _enter_enemy_view(u: Unit) -> void:
 	_enemy_view = u
 	# 蓝区 = 可达锚点的 footprint 并集（与玩家移动蓝区同口径，大单位显示与实体一致）
 	_enemy_view_landing = targeting.move_display_cells(t["landing"], u)
-	_enemy_view_attack = _to_cell_array((t["attack"] as Dictionary).keys())
+	# 红区 = 攻击范围在移动区之外的延伸格（与玩家选中态同一两色呈现，口径仍 = eff_range 威胁）；
+	# 落点格被 attack 覆盖的旧分层（先蓝后橙）改为扣集，蓝区完整可见
+	var landing_set := {}
+	for c: Vector2i in _enemy_view_landing:
+		landing_set[c] = true
+	var attack_ext: Array[Vector2i] = []
+	for c: Vector2i in (t["attack"] as Dictionary).keys():
+		if not landing_set.has(c):
+			attack_ext.append(c)
+	_enemy_view_attack = attack_ext
 	_enemy_view_targets = _to_cell_array((t["targets"] as Dictionary).keys())
 	board.clear_highlights()
 	_paint_threat_zone()
 	_paint_enemy_view()
-	hud.view_unit_info(u)  # 白框转移到该敌人 + 底部抽屉升起（既有"查看"语义不变）
+	hud.view_unit_info(u)  # 白框转移到该敌人 + 角色信息窗口整体升起（既有"查看"语义不变）
 	_ensure_unit_visible(u)  # 抽屉遮挡避让
 	if not _legend_enemy_view_shown:
 		_legend_enemy_view_shown = true
@@ -1295,7 +1607,10 @@ func _exit_enemy_view() -> void:
 	board.clear_highlights()
 	_paint_threat_zone()
 	if state == State.SELECTED and selected != null and is_instance_valid(selected):
-		board.highlight_cells(targeting.move_display_cells(reachable, selected), GridBoard.HL_MOVE)
+		var move_cells := targeting.move_display_cells(reachable, selected)
+		move_cells += targeting.friendly_corridor_cells(selected)
+		board.highlight_cells(move_cells, GridBoard.HL_MOVE)
+		board.highlight_cells(targeting.attack_range_extension(selected, reachable, move_cells), GridBoard.HL_ATTACK)
 		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 
 
@@ -1326,7 +1641,10 @@ func _on_threat_zone_toggled(on: bool) -> void:
 	board.clear_highlights()
 	_paint_threat_zone()
 	if state == State.SELECTED and selected != null and is_instance_valid(selected):
-		board.highlight_cells(targeting.move_display_cells(reachable, selected), GridBoard.HL_MOVE)
+		var move_cells := targeting.move_display_cells(reachable, selected)
+		move_cells += targeting.friendly_corridor_cells(selected)
+		board.highlight_cells(move_cells, GridBoard.HL_MOVE)
+		board.highlight_cells(targeting.attack_range_extension(selected, reachable, move_cells), GridBoard.HL_ATTACK)
 		board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 	_paint_enemy_view()
 
@@ -1350,7 +1668,11 @@ func _on_turn_changed(turn: GameManager.Turn) -> void:
 ## 编排本体在 battle/combat_resolver.gd；阵亡清理/面板刷新/行动收尾由信号回调 main 现有函数
 func _do_attack(attacker: Unit, target: Unit) -> void:
 	busy = true
+	hud.hide_info_panel()  # 对战演出期间收起底部角色信息抽屉（2026-11-06：抽屉会挡住对战表现区）；收尾 _finish_action 的 _reset_interaction 本就收起，无需恢复
+	forecast.hide()  # 演出期间同步收起预伤害面板（离开 TARGETING 的自然隐藏点在 _finish_action 之后，演出全程会悬在画面顶部挡表现）
+	_aoe_preview_clear()  # 释放开始清范围血条预览（防御性出口，正常普攻路径无预览）
 	await resolver.do_attack(attacker, target)
+	_camera_push_release()  # 确认推镜还原（click2 推入看受击，演出结束回到推入前机位）
 
 
 # ---------------- 敌人回合 AI ----------------
@@ -1372,6 +1694,7 @@ func _on_end_turn_pressed() -> void:
 func _run_enemy_turn() -> void:
 	busy = true
 	game_manager.start_enemy_turn()
+	hud.refresh_turn_label()      # 回合行切敌方配色（旧实现漏刷，敌方回合显示滞留玩家态）
 	hud.end_turn_button.disabled = true
 	hud.set_save_enabled(false)   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
 	hud.set_load_enabled(false)   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
@@ -1384,7 +1707,8 @@ func _run_enemy_turn() -> void:
 			e.canto = false
 			for sid: Variant in e.cooldowns:
 				e.cooldowns[sid] = maxi(0, int(e.cooldowns[sid]) - 1)
-			e.tick_buffs()
+			# buff 衰减已迁到各单位"行动结束"（main.action_end_upkeep，2026-11-08）——
+			# buff 时钟 = 携带者行动数；此处只推进冷却与回蓝
 			if e.max_mp > 0:
 				e.restore_mp(ai.mp_regen_amount(e))
 	await ai.run_enemy_turn()
@@ -1411,10 +1735,10 @@ func _run_enemy_turn() -> void:
 			u.re_action_pending = false
 			u.canto = false
 			u.refresh_tint()
-			# 玩家回合开始：所有技能冷却推进 1 回合（最低为 0）+ buff 衰减（与冷却同一边界定义）
+			# 玩家回合开始：所有技能冷却推进 1 回合（最低为 0）。
+			# buff 衰减已于 2026-11-08 迁移到行动结束结算（action_end_upkeep 的 tick_buffs），此处不再统一衰减。
 			for sid: Variant in u.cooldowns:
 				u.cooldowns[sid] = maxi(0, int(u.cooldowns[sid]) - 1)
-			u.tick_buffs()
 			# 法力回复：回合切换处统一回蓝（非单位行动时），封顶 max_mp；max_mp=0 的单位无蓝条跳过
 			if u.max_mp > 0:
 				u.restore_mp(ai.mp_regen_amount(u))

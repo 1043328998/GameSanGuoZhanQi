@@ -39,6 +39,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	panel.offset_top = PANEL_TOP
 	panel.offset_bottom = PANEL_TOP + PANEL_H
 	panel.add_theme_stylebox_override("panel", UITheme.panel_style())
+	UITheme.apply_chrome(panel)
 	var fc_hbox := HBoxContainer.new()
 	fc_hbox.add_theme_constant_override("separation", 27)
 	fc_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -154,9 +155,10 @@ func show_cards() -> void:
 
 
 ## aoe 命中预览：隐藏左右卡，中栏显示技能名与命中统计（X 取命中敌人中的最大伤害）
-## 命中集合与结算完全同函数（targeting.aoe_victims），预览即结算
-func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary) -> void:
-	var hits := targeting.aoe_victims(caster, skill, cell, main.TEAM_ENEMY)  # 玩家施法，命中敌方
+## 命中集合与结算完全同函数（targeting.aoe_victims），预览即结算；
+## dir 非零 = 方向技按该向评估（自身方向技四向悬停预览，不读 caster 当前面向）
+func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary, dir: Vector2i = Vector2i.ZERO) -> void:
+	var hits := targeting.aoe_victims(caster, skill, cell, main.TEAM_ENEMY, dir)  # 玩家施法，命中敌方
 	var dp := executor.damage_params_of(skill)  # 伤害参数（含 power）从 effects 表取，与结算同口径
 	var max_dmg := 0
 	for u: Unit in hits:
@@ -183,7 +185,7 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 		vs.text = _skill_title(skill)
 		_hide_crit()  # 治疗不显示暴击
 		_update_card(atk_card, attacker, 0, "none")
-		var amount: int = mini(executor.heal_power_of(skill), target.max_hp - target.hp)
+		var amount: int = mini(executor.heal_power_of(skill, attacker), target.max_hp - target.hp)
 		_update_card(def_card, target, amount, "heal")
 		return
 	# 伤害显示期望值（不乘暴击）——暴击在结算飘字阶段才揭晓，火纹传统
@@ -225,7 +227,7 @@ func _hide_crit() -> void:
 ##（2026-10-29 从 main.gd 迁入：仅预估面板使用）
 func _skill_title(def: Dictionary) -> String:
 	return main.text_db.plain("forecast.skill.title",
-		{"name": str(def.get("name", "")), "cost": int(def.get("mp_cost", 0))})
+		{"name": str(def.get("name", "")), "cost": int(def.get("params", {}).get("mp_cost", 0))})
 
 
 ## 更新单侧卡片：名称（队伍色）、攻防、HP 文字与自绘 HP 条、伤害/恢复标签、击杀标识
@@ -238,7 +240,7 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	var lethal := not is_heal and value > 0 and remain_hp <= 0
 	# 名称与队伍色（玩家蓝 / 敌人红），18px
 	card["name"].text = u.unit_name
-	var team_color := Color(0.45, 0.65, 1.0) if u.team == main.TEAM_PLAYER else Color(1.0, 0.45, 0.4)
+	var team_color := UITheme.COLOR_TEAM_PLAYER if u.team == main.TEAM_PLAYER else UITheme.COLOR_TEAM_ENEMY
 	card["name"].add_theme_color_override("font_color", team_color)
 	# P2 卡片队伍标识：左缘 4px 队伍色竖条 + 右上角 28px 头像位（正式图 → 角色 down 帧派生空白 → 首字兜底）
 	card["strip"].color = team_color

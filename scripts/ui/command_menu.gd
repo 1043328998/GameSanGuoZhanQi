@@ -24,6 +24,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	command_panel.visible = false
 	command_panel.custom_minimum_size = Vector2(UITheme.SPX(140), 0)
 	command_panel.add_theme_stylebox_override("panel", UITheme.menu_panel_style())
+	UITheme.apply_chrome(command_panel)
 	var menu_vbox := VBoxContainer.new()
 	menu_vbox.add_theme_constant_override("separation", 3)
 	command_vbox = menu_vbox
@@ -48,12 +49,14 @@ func _make_command_button(text: String, on_pressed: Callable) -> Button:
 	b.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
 	b.focus_mode = Control.FOCUS_ALL
 	b.pressed.connect(on_pressed)
+	UITheme.apply_chrome(b)
+	UITheme.fit_button_text(b)
 	return b
 
 
 ## 弹出指令菜单：跟随单位屏幕坐标，钳制在窗口内；按钮保持 STOP 以区分菜单点击与棋盘点击
 ## 高度按按钮数量动态计算（主菜单 3 个按钮，技能菜单 = 技能数 + 返回）；
-## 底部避让：抽屉升起时菜单下缘不得压到抽屉（天地劫式信息区与操作区分层）
+## 底部避让：抽屉升起时菜单下缘不得压到抽屉（信息区与操作区分层；DRAWER_H 取 CharacterInfoWindow 常量）
 ## 弹出后焦点落在首项（键盘导航入口）；隐藏自动释放焦点
 func show(drawer_visible: bool) -> void:
 	if main.selected == null or command_panel == null:
@@ -64,8 +67,8 @@ func show(drawer_visible: bool) -> void:
 	var menu_size := Vector2(UITheme.SPX(140), UITheme.SPX(36) * command_vbox.get_child_count() + UITheme.SPX(12))
 	var pos := screen_pos + Vector2(UITheme.SPX(30), -menu_size.y / 2.0)  # 默认弹在单位右侧
 	pos.x = clampf(pos.x, 7.0, maxf(7.0, vp.x - menu_size.x - 7.0))
-	# 抽屉升起时底部预留 DRAWER_H，否则只留边距
-	var bottom_reserve := InfoDrawer.DRAWER_H + 7.0 if drawer_visible else 7.0
+	# 抽屉升起时底部预留抽屉高 + 边距，否则只留边距
+	var bottom_reserve := CharacterInfoWindow.DRAWER_H + 7.0 if drawer_visible else 7.0
 	pos.y = clampf(pos.y, 7.0, maxf(7.0, vp.y - menu_size.y - bottom_reserve))
 	command_panel.position = pos
 	command_panel.visible = true
@@ -126,17 +129,21 @@ func switch_content(mode: String) -> void:
 ## 按钮本体承载点击与键盘焦点，徽章是右对齐 Label 子节点（不吃事件）
 func _make_skill_row(sid: String, def: Dictionary) -> Button:
 	var cd: int = int(main.selected.cooldowns.get(sid, 0))
-	var cost: int = int(def.get("mp_cost", 0))
+	var cost: int = int(def.get("params", {}).get("mp_cost", 0))
 	var b := Button.new()
 	b.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
 	b.focus_mode = Control.FOCUS_ALL
 	b.text = "　" + str(def.get("name", sid))  # 前置空格给图标留位（icon 在文字左侧）
 	# 技能图标（icon_db 三级回退：正式图 → 占位图 → 无图标纯文字）
-	var tex: Texture2D = icon_db.get_icon(IconDB.CATEGORY_SKILLS, sid) if icon_db != null else null
+	var icon_val := str(def.get("icon", ""))
+	var tex: Texture2D = icon_db.get_configured(IconDB.CATEGORY_SKILLS, icon_val, sid) 		if icon_db != null else null
 	if tex != null:
 		b.icon = tex
 		b.expand_icon = true
-	b.tooltip_text = str(def.get("desc", ""))
+	elif icon_val != "" and IconDB.classify_value(icon_val) == IconDB.ValueKind.GLYPH:
+		b.text = icon_val + " " + str(def.get("name", sid))   # emoji 配置值直显（按钮无贴图位）
+	TipLayer.bind(main.hud.tip_layer, b, str(def.get("name", sid)),
+		[{"text": AbilityDesc.format(str(def.get("description", "")), main.selected), "rich": true}])
 	# 三态徽章：冷却 > MP不足 > 可用（无徽章、不 disabled）
 	var badge := Label.new()
 	badge.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)

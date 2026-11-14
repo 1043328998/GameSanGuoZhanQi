@@ -100,8 +100,10 @@ var overrides: Dictionary = {}      # Vector2i -> {pass?, stay?, cross?} 格级�
 
 var highlight_layer: TileMapLayer   # 范围高亮层（交互反馈；绘制在底图之上）
 var badges_visible := true          # 信息角标层开关（GM/热键切换；截图可关，画面=纯净美术地图）
+var grid_lines_visible := true      # 地图格线层开关（F7 切换；与角标独立，纯装饰）
 var _badge_node: CellBadge = null   # 信息角标层（高度级 + 特殊地块角标，_build_tileset 挂载）
-var _cursor_node: CellCursor = null # 格子光标层（批次①：悬停白框 + 选中黄锚标，_build_tileset 挂载）
+var _grid_lines_node: GridLines = null  # 地图格线层（格子边线，_build_tileset 挂载）
+var _cursor_node: CellCursor = null # 格子光标层（批次①：点击白框 + 选中黄锚标，_build_tileset 挂载）
 var _bg_sprite: Sprite2D = null     # 关卡美术底图（background 字段；等比 contain 居中，铺高亮层之下）
 
 
@@ -288,6 +290,13 @@ func set_badges_visible(v: bool) -> void:
 		_badge_node.visible = v
 
 
+## 地图格线层开关（F7 热键调用）：与角标层独立，仅控制格子边线的显隐
+func set_grid_lines_visible(v: bool) -> void:
+	grid_lines_visible = v
+	if _grid_lines_node != null:
+		_grid_lines_node.visible = v
+
+
 # ---------------- 寻路（BFS） ----------------
 
 ## 整 footprint 可进入性（穿越判定）：每个占用格 可通过 ∧ 不在 blocked
@@ -324,8 +333,26 @@ func _footprint_stayable(anchor: Vector2i, unit_size: int, blocked: Dictionary, 
 ## 锚点可进入 ⟺ 整个 footprint 格全部"可通过 ∧ 不在 path_blocked"；
 ## 可落点额外要求整 footprint 可停留且不压 land_blocked 中任何格（友军格可穿越、不可停靠）
 func bfs_landing_map(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
+	var visited := _bfs_passable_visited(from, move_points, unit_size, path_blocked, unit_can_cross)
+	var dist := {}
+	for c: Vector2i in visited:
+		if not _footprint_blocked(c, unit_size, land_blocked) \
+				and _footprint_stayable(c, unit_size, {}, unit_can_cross):
+			dist[c] = visited[c]  # 整 footprint 可停留且无占位才记入落点候选
+	return dist
+
+
+## move 步内"可穿越区域"（含起点 = 0）：整 footprint 可通过 path_blocked 即入集——友军占位格
+## 可穿越，故其格在集内但不可停靠（不进 bfs_landing_map 落点集）。选中态蓝区补格用：
+## 移动区域内的友军占格补成蓝色，避免红色攻击延伸格铺到友军脚下造成"可攻击友军"的误读
+func bfs_passable_map(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
+	return _bfs_passable_visited(from, move_points, unit_size, path_blocked, unit_can_cross)
+
+
+## BFS 遍历本体（bfs_landing_map / bfs_passable_map 共用同一实现，口径唯一）：
+## 返回全部访问格 -> 步数（含起点 = 0），不施加落点占位约束（落点过滤由调用方按 visited 筛）
+func _bfs_passable_visited(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
 	var visited := {from: 0}   # BFS 访问标记（含可穿越的友军格，仅用于扩展前沿）
-	var dist := {from: 0}      # 结果：仅"可落点"格 -> 步数（调用方遍历这个）
 	var frontier: Array[Vector2i] = [from]
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	while not frontier.is_empty():
@@ -339,10 +366,7 @@ func bfs_landing_map(from: Vector2i, move_points: int, unit_size: int, path_bloc
 				continue
 			visited[nxt] = d + 1
 			frontier.append(nxt)  # 友军占位格可穿越，照常扩展前沿
-			if not _footprint_blocked(nxt, unit_size, land_blocked) \
-					and _footprint_stayable(nxt, unit_size, {}, unit_can_cross):
-				dist[nxt] = d + 1  # 整 footprint 可停留且无占位才记入落点候选
-	return dist
+	return visited
 
 
 ## BFS 计算移动范围：返回可落点的锚点集合 Vector2i -> true（不含起点）
@@ -432,9 +456,10 @@ func clear_highlights() -> void:
 	highlight_layer.clear()
 
 
-# ---------------- 格子光标（批次①：悬停白框 / 选中黄锚标 / 点击光圈） ----------------
+# ---------------- 格子光标（批次①：点击白框 / 选中黄锚标 / 点击光圈） ----------------
 
-## 悬停光标跟随（传界外格或 CURSOR_OFF 隐藏；同格重复调用不重绘）
+## 白框停放格（传界外格或 CURSOR_OFF 隐藏；同格重复调用不重绘）。
+## 仅由 main 点击出口驱动（悬停不触发），语义 = "最近一次点选的格子/单位"
 func set_cursor_cell(cell: Vector2i) -> void:
 	if _cursor_node == null:
 		return
@@ -469,7 +494,7 @@ func play_click_ripple(cell: Vector2i) -> void:
 
 ## 构建高亮图集 TileSet（地块纯逻辑化后只剩高亮程序图集一个 source）：
 ## 高亮 source = 程序生成图集（3 列 × 4 行，atlas 坐标与常量 HL_* 一一对应）
-## 同步挂载：高亮层 / 信息角标层 / 格子光标层（层间 z：底图 -1 < 高亮 0 < 角标 2 < 光标 3 < 光圈 4）
+## 同步挂载：高亮层 / 地图格线层 / 信息角标层 / 格子光标层（层间 z：底图 -1 < 高亮 0 < 格线 1 < 角标 2 < 光标 3 < 光圈 4）
 func _build_tileset() -> void:
 	# 注意：_draw_tile 直接用图集坐标绘制，与下方 create_tile 一一对应，不用 col 序号换算
 	var hl_img := Image.create(cell_size * 3, cell_size * 4, false, Image.FORMAT_RGBA8)
@@ -512,6 +537,13 @@ func _build_tileset() -> void:
 	_badge_node.z_index = 2
 	_badge_node.visible = badges_visible
 	add_child(_badge_node)
+
+	# 地图格线层：整盘格子边线（细半透明深线，纯装饰；开关见 set_grid_lines_visible）
+	_grid_lines_node = GridLines.new()
+	_grid_lines_node.board = self
+	_grid_lines_node.z_index = 1
+	_grid_lines_node.visible = grid_lines_visible
+	add_child(_grid_lines_node)
 
 	# 格子光标层（批次①）：压高亮/角标层之上；CellCursor 内部按 hover/anchor 状态绘制
 	_cursor_node = CellCursor.new()
@@ -589,6 +621,33 @@ func _setup_background(raw: Variant) -> void:
 	add_child(_bg_sprite)
 
 
+# ---------------- 地图格线内部类 ----------------
+
+## 地图格线层：沿棋盘范围画整排格子边线（细线 + 低透明度深灰，压在美术底图/高亮层之上，
+## 角标/光标层之下）。纯 _draw 绘制（Node2D），数据（棋盘尺寸/格子大小）全查 board；
+## 显隐由 board.grid_lines_visible / set_grid_lines_visible 控制（F7 切换）
+class GridLines:
+	extends Node2D
+
+	var board: GridBoard = null
+
+	# 格线颜色/线宽：低透明度深灰细线，底图之上可辨但不抢戏
+	const COLOR := Color(0.08, 0.08, 0.10, 0.22)
+	const WIDTH := 1.0
+
+	func _draw() -> void:
+		if board == null:
+			return
+		var w := board.grid_width * board.cell_size
+		var h := board.grid_height * board.cell_size
+		for x: int in range(board.grid_width + 1):
+			var px := x * board.cell_size
+			draw_line(Vector2(px, 0), Vector2(px, h), COLOR, WIDTH)
+		for y: int in range(board.grid_height + 1):
+			var py := y * board.cell_size
+			draw_line(Vector2(0, py), Vector2(w, py), COLOR, WIDTH)
+
+
 # ---------------- 信息角标内部类（2026-11-01 地块逻辑化：格子唯一外显） ----------------
 
 ## 地块信息角标层：高度 ≥ Ⅱ 的格左上角画"级别角标"（色三角 + 数字），
@@ -651,8 +710,10 @@ class CellBadge:
 
 # ---------------- 格子光标内部类（批次①） ----------------
 
-## 常驻光标绘制层：白色悬停框（整格描边 + 四角斜标）+ 黄色四角锚标（行动选中单位锚点）
+## 常驻光标绘制层：白色点击框（整格描边 + 四角斜标）+ 黄色四角锚标（行动选中单位锚点）
 ## 纯 _draw 绘制（Node2D），不进 TileSet；hover/anchor 为格子坐标，CURSOR_OFF = 隐藏
+## 白框语义 = "点击落点反馈"（11-01 改版）：不再跟随鼠标悬停，仅由 main 点击出口停放/撤掉；
+## 点选单位时白框与该格黄锚标同格共存（白框传达"点选了哪格"，黄标传达"行动锚点"）
 class CellCursor:
 	extends Node2D
 
@@ -664,11 +725,11 @@ class CellCursor:
 	func _draw() -> void:
 		if anchor.x >= 0:
 			_draw_corner_ticks(anchor, GridBoard.COLOR_ANCHOR, 14, 4, 1)
-		if hover.x >= 0 and hover != anchor:
+		if hover.x >= 0:
 			_draw_hover_box(hover)
 
 
-	## 悬停框：内缩 3px 的 2px 白描边 + 四角加粗斜标（梦战式 cursor 角标感）
+	## 点击框：内缩 3px 的 2px 白描边 + 四角加粗斜标（梦战式 cursor 角标感）
 	func _draw_hover_box(cell: Vector2i) -> void:
 		var o := Vector2(cell * cell_size)
 		var inset := 3.0

@@ -9,7 +9,7 @@ extends Node
 signal hp_changed(u: Unit)              # 击打命中掉血后（main 接到 _refresh_panel_if_showing）
 signal dead_cleanup(list: Array)        # 需要阵亡清理（main 接到 _remove_dead）
 signal attack_finished(attacker: Unit)  # 普攻结算编排收尾（main 接到 _finish_action）
-signal guard_perform_started(guard: Unit)  # 护卫演出开场（main 接 focus_camera_on 镜头轻推）
+signal guard_perform_started(guard: Unit, focus_pos: Vector2)  # 护卫演出开场（main 接：攻击推镜改向 focus_pos，无推镜则轻推）
 
 var board: GridBoard
 var vfx: BattleVFX
@@ -40,12 +40,30 @@ func calc_damage(attacker: Unit, target: Unit) -> int:
 	return dmg
 
 
-## 技能伤害公式：max(0, 施法者atk + skill.power - 目标def - 地貌防御加成)
-## 普攻与技能共用地貌加成（表驱动）与零保底，技能额外叠 power 作为爆发来源；
-## 技能不吃普攻类能力增幅，但吃再行动减半
+## 技能伤害公式：max(0, round(攻击 × atk_scale) + power − 目标def − 地貌防御加成)
+## 量化三选一（缺省 atk_scale=1、power=0，旧技能 atk+power 语义不变）：
+##   atk_scale        攻击系数（【攻击50%】=0.5 / 【攻击200%】=2）
+##   power            固定加减值（【攻击+2】/【攻击-3】）
+##   flat_from_caster 取施法者属性值（"def" = 以防御值为伤害，【防御】点伤害）
+## low_ratio + low_scale：目标气血比例 ≤ low_ratio 时按 low_scale 结算（偷袭/斩杀）
+## 技能额外叠 abilities.skill_damage_bonus（谋划/策术满血加成、咒法减益加成——普攻加成不吃）；
+## 普攻与技能共用地貌加成（表驱动）与零保底，均吃再行动减半
 func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 	var terrain_def := board.terrain_defense(target) if target.size == 1 else 0
-	var dmg := maxi(0, caster.eff_atk() + int(def.get("power", 0)) - target.eff_def() - terrain_def)
+	# flat_from_caster（以施法者属性值为伤害，如席卷【防御】）不含攻击基数：atk_scale 缺省 0；否则缺省 1（旧 atk+power 语义）
+	var scale := float(def.get("atk_scale", 0.0 if str(def.get("flat_from_caster", "")) != "" else 1.0))
+	if def.has("low_ratio") and target.max_hp > 0 \
+			and float(target.hp) / float(target.max_hp) <= float(def.get("low_ratio")):
+		scale = float(def.get("low_scale", scale))
+	var power := int(def.get("power", 0))
+	match str(def.get("flat_from_caster", "")):
+		"def":
+			power = caster.eff_def()
+		"atk":
+			power = caster.eff_atk()
+	var dmg := maxi(0, int(round(caster.eff_atk() * scale)) + power - target.eff_def() - terrain_def)
+	if abilities != null:
+		dmg += abilities.skill_damage_bonus(caster, target)
 	if caster.re_action_pending:
 		dmg = int(floor(dmg * 0.5))
 	return dmg
@@ -53,12 +71,20 @@ func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 
 ## 反击判定 + 反击伤害（预估面板与结算共用，保证两处逻辑一致）：
 ## defender = 受击方（潜在反击者），striker = 攻击方；
-## 受击方存活且 striker 处于其攻击距离（footprint 矩形间隙，Stage 2.6）内才反击，返回反击伤害（≥1），否则返回 -1
+## 受击方存活且 striker 处于其射程形状覆盖集内才反击（diamond = 旧 footprint 矩形间隙口径等价；
+## hollow/cross 按 defender.range_pattern——如镂空弓兵贴脸打不到也反不到），返回反击伤害（≥1），否则返回 -1
 ## 反击不走 attack_bonus（不动增幅/冲锋属主动攻击），只叠 abilities.counter_bonus（枪兵反骑）
 func calc_counter(defender: Unit, striker: Unit) -> int:
 	if defender.hp <= 0:
 		return -1
-	if Rules.unit_distance(defender, striker) > defender.range:
+	var cover := Rules.pattern_cover_cells(defender.anchor_cell(), defender.size, defender.range,
+		defender.range_pattern, board)
+	var can_reach := false
+	for f: Vector2i in striker.footprint_cells():
+		if cover.has(f):
+			can_reach = true
+			break
+	if not can_reach:
 		return -1
 	var terrain_def := board.terrain_defense(striker) if striker.size == 1 else 0
 	var dmg := maxi(0, defender.eff_atk() - striker.eff_def() - terrain_def)
@@ -75,7 +101,10 @@ func hit_rate(_attacker: Unit, _target: Unit) -> int:
 
 
 ## 暴击率(%) = clamp(CRIT_BASE + (攻方技巧 - 守方技巧) × CRIT_PER_DIFF, 0, CRIT_MAX)
+## 致盲（攻方 gameplay.no_crit 标记）：无法暴击，恒返回 0
 func crit_rate(attacker: Unit, target: Unit) -> int:
+	if attacker.buff_flag("no_crit") != null:
+		return 0
 	return clampi(CRIT_BASE + (attacker.eff_technique() - target.eff_technique()) * CRIT_PER_DIFF, 0, CRIT_MAX)
 
 
@@ -88,6 +117,11 @@ func crit_damage(dmg: int) -> int:
 ## 先掷命中（randi_range(1,100) ≤ 命中率；当前恒 100% 必中，闪避效果预留见 hit_rate 注释）
 ## -> 灰色"未命中！"飘字、无伤害，返回 false；
 ## 命中再独立掷暴击，暴击 -> 橙色大号"暴击 -X！"飘字（字号 +4），伤害按 crit_damage 计算
+## 状态修正（公式层统一在此，预估即结算）：
+##   无力（攻方 dmg_dealt_mul）——伤害减半类，暴击前结算，造成伤害后移除
+##   罡气（守方 dmg_taken_mul）——受击减半类，暴击后结算，受到伤害后移除
+##   触发式移除（remove_on）：攻方 "attack"（钝刃/锐意，攻击后移除）/"deal_damage"（无力）；
+##   守方 "take_damage"（罡气/疑兵之计，受伤后移除）——均由本函数在击打后统一清
 ## is_counter = 是否反击步（决定飘字措辞与偏移）；guarded = 护卫代伤（蓝白"护卫 -X"飘字 + 盾蓝挡刀闪）；
 ## 返回是否命中，供调用方决定是否触发反击
 func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, guarded := false) -> bool:
@@ -95,10 +129,18 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 		vfx.spawn_miss_text(target.position)
 		return false
 	var dmg := base_dmg
+	# 无力：攻方造成伤害 -50%（类），暴击前结算
+	var dealt_mul := attacker.damage_dealt_mul()
+	if dealt_mul < 1.0:
+		dmg = int(floor(dmg * dealt_mul))
 	var is_crit := randi_range(1, 100) <= crit_rate(attacker, target)
 	if is_crit:
-		dmg = crit_damage(base_dmg)
-	target.take_damage(dmg)
+		dmg = crit_damage(dmg)
+	# 罡气：守方受到的下一次伤害 -50%（类），暴击后结算
+	var taken_mul := target.damage_taken_mul()
+	if taken_mul < 1.0:
+		dmg = maxi(0, int(floor(dmg * taken_mul)))
+	target.take_damage(dmg)  # 护盾先行吸收（unit.take_damage 内）
 	target.play_action("hit")  # 批次③：受击动画（无动画层零副作用）
 	if guarded:
 		vfx.spawn_guard_damage_text(target.position, dmg, is_crit)
@@ -106,6 +148,11 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 	else:
 		vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter, is_crit)
 		vfx.flash_hit(target)
+	# 触发式状态移除：出手即清"攻击后移除"（锐意/钝刃），命中再清"造成伤害后移除"（无力）、
+	# "受到伤害后移除"（罡气/疑兵之计）——先于 hp_changed 发出，面板与 buff 芯片一次刷新即终态
+	attacker.remove_buffs_by_flag("remove_on", "attack")
+	attacker.remove_buffs_by_flag("remove_on", "deal_damage")
+	target.remove_buffs_by_flag("remove_on", "take_damage")
 	hp_changed.emit(target)
 	return true
 
@@ -160,8 +207,8 @@ func _guard_announce_and_dash(attacker: Unit, target: Unit, guard: Unit) -> Arra
 	var home_facing := guard.facing
 	var intercept := target.position + (attacker.position - target.position) * 0.45
 	# ① 宣告：金句横幅 + 蓝白描边闪 + 落点警示圈（落点提前算好，警示圈与突进目标同一点），
-	# 镜头轻推走信号回 main（视野安全区内不动，天然克制）
-	guard_perform_started.emit(guard)
+	# 镜头走信号回 main：推镜进行中改向突进落点（实际承伤/飘字位），无推镜则安全区内轻推（天然克制）
+	guard_perform_started.emit(guard, intercept)
 	vfx.spawn_skill_banner(guard.position, "护卫")
 	vfx.flash_guard_rim(guard)
 	vfx.spawn_guard_ring(intercept, guard.size)
