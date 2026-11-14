@@ -1,22 +1,22 @@
 @tool
 extends ConfirmationDialog
-## 等级成长（level_kit）专用编辑窗口（兵种设计师 2026-11-01 改版）：
-## dock 面板只留一览，本词条出独立大窗口编辑——左档位列表 / 中图标芯片编辑区 / 右实时预览。
+## 成长曲线档位编辑器（角色编辑器 2026-11-08：自兵种设计师 kit_editor 迁移改造）：
+## 编辑 data/growth.json 单条曲线的 tiers——左档位列表 / 中图标芯片编辑区 / 右实时预览。
 ##
-## 数据口径（与运行时 unit_factory 严格同源）：
-##   档位 = {"level": int, "skills": [技能 id...], "talents": [{"id", "rank"}...]}
+## 数据口径（与运行时 unit_factory.collect_growth 严格同源）：
+##   曲线 = {"id": 曲线id, "tiers": [{"level", "skills", "talents"}...]}
 ##   天赋 rank 升级 = 同天赋跨档取最高 rank；rank 参数取 talents.json 的 ranks 表（见 ability_resolver.apply_rank）。
-## 确认（OK）时经 kit_edited 回传编辑后的档位数组（深拷贝），调用方负责写回与标脏；取消不产生任何副作用。
+## 确认（OK）时经 curve_edited(curve_id, tiers) 回传编辑后的档位数组（深拷贝），
+## 调用方负责写回 growth.json 与刷新；取消不产生任何副作用。
 
-signal kit_edited(kit: Array)
+signal curve_edited(curve_id: String, tiers: Array)
 
 const COLOR_ON := Color(0.85, 0.65, 0.25)    # 选中芯片：琥珀边框（与战场技能芯片同族）
 const COLOR_OFF := Color(0.22, 0.24, 0.28)
 const COLOR_BG := Color(0.13, 0.14, 0.17)
 
+var _curve_id := ""
 var _kit: Array = []                 # 工作副本（编辑器内唯一可变状态）
-var _class: Dictionary = {}          # class_grades 条目（评级 → 预览换算）
-var _table: Dictionary = {}          # grade_table.json
 var _skill_names := {}               # 技能 id -> 显示名
 var _talent_defs := {}               # 天赋 id -> 定义（ranks 表在此，预览注入实际数值）
 var _icon_db := IconDB.new()
@@ -34,7 +34,7 @@ var _updating := false               # 程序化刷新守卫
 
 
 func _init() -> void:
-	title = "等级成长编辑器"
+	title = "成长曲线编辑器"
 	ok_button_text = "确定"
 	cancel_button_text = "取消"
 	min_size = Vector2i(960, 600)
@@ -115,7 +115,7 @@ func _init() -> void:
 	right.custom_minimum_size = Vector2(300, 0)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(right)
-	right.add_child(_mk_label("预览（单位实际获得）"))
+	right.add_child(_mk_label("预览（达到等级实际授予）"))
 	var pv_scroll := ScrollContainer.new()
 	pv_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pv_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -127,14 +127,13 @@ func _init() -> void:
 
 # ---------------------------------------------------------------- 打开入口
 
-## 装载数据并打开窗口；kit 为当前兵种的 level_kit 数组（直接深拷贝为工作副本，调用方数据不受影响）
-func open_for(class_def: Dictionary, table: Dictionary, skill_names: Dictionary, talent_defs: Dictionary, kit: Array) -> void:
-	_class = class_def
-	_table = table
+## 装载数据并打开窗口；tiers 直接深拷贝为工作副本，调用方数据不受影响
+func open_for(curve_id: String, skill_names: Dictionary, talent_defs: Dictionary, tiers: Array) -> void:
+	_curve_id = curve_id
 	_skill_names = skill_names
 	_talent_defs = talent_defs
 	_kit = []
-	for tier: Variant in kit:
+	for tier: Variant in tiers:
 		if typeof(tier) != TYPE_DICTIONARY:
 			continue
 		_kit.append(_normalize_tier(tier))
@@ -142,6 +141,7 @@ func open_for(class_def: Dictionary, table: Dictionary, skill_names: Dictionary,
 		return int((a as Dictionary)["level"]) < int((b as Dictionary)["level"]))
 	_tier_idx = 0 if not _kit.is_empty() else -1
 	_focus_talent = ""
+	title = "成长曲线编辑器 — %s" % curve_id
 	_rebuild_all()
 	popup_centered()
 
@@ -250,7 +250,8 @@ func _rebuild_chips() -> void:
 		if _tier_idx >= 0:
 			on = _tier_talent(_kit[_tier_idx], str(tid)) != null
 		var name := str(_talent_defs[tid].get("name", tid))
-		var chip := _make_chip(IconDB.CATEGORY_SKILLS, str(tid), name, on)
+		var icon := str(_talent_defs[tid].get("icon", ""))
+		var chip := _make_chip(IconDB.CATEGORY_TALENTS, icon if icon != "" else str(tid), name, on)
 		chip.gui_input.connect(_on_talent_chip_input.bind(str(tid), chip))
 		_talent_flow.add_child(chip)
 	_refresh_rank_row()
@@ -343,7 +344,7 @@ func _refresh_rank_row() -> void:
 	if not editable:
 		return
 	var tdef: Dictionary = _talent_defs.get(_focus_talent, {})
-	var ranks: Array = tdef.get("ranks", [])
+	var ranks: Array = tdef.get("gameplay", {}).get("ranks", [])
 	_updating = true
 	_rank_spin.max_value = maxi(1, ranks.size())
 	_rank_spin.value = int((entry as Dictionary).get("rank", 1))
@@ -388,18 +389,10 @@ func _refresh_tier_editor() -> void:
 
 # ---------------------------------------------------------------- 预览
 
-## 天赋生效定义（apply_rank 同口径，本地复刻避免编辑器依赖战场脚本）：
-## 顶层字段为基底，ranks[rank-1] 同名覆盖；档位带 effects 整组替换
-func _apply_rank(tdef: Dictionary, rank: int) -> Dictionary:
-	var ranks: Array = tdef.get("ranks", [])
-	if ranks.is_empty():
-		return tdef
-	var idx := clampi(rank - 1, 0, ranks.size() - 1)
-	var out := tdef.duplicate()
-	out.erase("ranks")
-	for k: Variant in (ranks[idx] as Dictionary):
-		out[k] = ranks[idx][k]
-	return out
+## 天赋生效定义 = AbilityConfig.effective（与运行时同一投影：params+gameplay 基底，ranks 档位覆盖；
+## 编辑器直接复用战场类，口径唯一不本地复刻）
+static func _apply_rank(tdef: Dictionary, rank: int) -> Dictionary:
+	return AbilityConfig.effective(tdef, rank)
 
 
 ## desc {参数} 注入（与 info_drawer 同口径：标量字段替换占位）
@@ -417,29 +410,13 @@ func _roman(rank: int) -> String:
 	return NUM[clampi(rank - 1, 0, 9)]
 
 
-## 评级 → 数值（与 plugin.gd/_convert 同公式）
-func _convert(grade: String, cfg: Dictionary) -> int:
-	var p: float = _table["grade_points"][grade]
-	return maxi(int(cfg["min"]), int(round(cfg["base"] + cfg["per_point"] * p)))
-
-
 func _rebuild_preview() -> void:
 	for child: Node in _preview.get_children():
 		child.queue_free()
-	if _class.is_empty():
-		return
-	# Lv1 基准属性（评级换算；v2 兵种 growth 为空，升级不加成——晋升体系未定）
-	var base := "Lv1 基准："
-	for k in ["hp", "mp", "atk", "def", "tec"]:
-		base += "%s%d " % [str(_table["stats"][k]["label"]), _convert(str(_class[k]), _table["stats"][k])]
-	base += "移%d 射%d" % [int(_class["move"]), int(_class["range"]["dist"])]
-	var base_l := Label.new()
-	base_l.text = base
-	base_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_preview.add_child(base_l)
 	if _kit.is_empty():
 		var empty := Label.new()
-		empty.text = "（未配置档位：单位任何等级都不获得额外技能/天赋）"
+		empty.text = "（未配置档位：角色任何等级都不获得额外技能/天赋）"
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_preview.add_child(empty)
 		return
 	# 逐档列出该级新增（累计口径：等级达到即拥有本档与之前所有档）
@@ -467,4 +444,4 @@ func _rebuild_preview() -> void:
 # ---------------------------------------------------------------- 确认
 
 func _on_confirmed() -> void:
-	kit_edited.emit(_kit.duplicate(true))
+	curve_edited.emit(_curve_id, _kit.duplicate(true))

@@ -5,6 +5,10 @@
   1. 按 grade_table.json 把 生命/MP/攻击/防御/技巧 评级换算成数值
   2. 合并进 data/classes.json: 新体系兵种在前, 旧档案(hero/敌方怪等)原样保留
   3. 首次运行时把原始 classes.json 备份为 data/classes_legacy.json
+
+2026-11-08 成长线改造：兵种表为纯底层规则（数值/移动/射程/effects 触发规则），
+  不再生成 default_skills/talents/level_kit——技能/天赋配置全部归角色表 characters.json，
+  等级成长归 growth.json（角色经 growth 字段引用曲线）。旧档案保留条目也剥除这三键。
 用法: python tools/gen_classes.py
 """
 import json, os, shutil, sys
@@ -40,20 +44,24 @@ def main():
 
     out = []
     for g in grades_doc['classes']:
-        base = {k: convert(g[k], stats[k]) for k in ('hp', 'mp', 'atk', 'def', 'tec')}
+        # tec 是设计师侧键名，运行时 Unit.setup 只认 technique——此处统一换算，生成即为运行时口径
+        base = {'technique' if k == 'tec' else k: convert(g[k], stats[k])
+                for k in ('hp', 'mp', 'atk', 'def', 'tec')}
         base['move'] = g['move']
-        base['range'] = g['range']['dist']          # 运行时先用曼哈顿距离, 模式见 range_pattern
+        base['range'] = g['range']['dist']          # 运行时距离; 形状见 range_pattern（Rules.pattern_cover_cells 已实现）
         entry = {
             'id': g['id'], 'name': g['name'], 'base': base,
             'growth': {},                            # 晋升体系未定, 升级不加成
-            'default_skills': [],
-            'range_pattern': g['range']['pattern'],  # diamond/ring/cross/hollow_diamond(预留)
+            'range_pattern': g['range']['pattern'],  # diamond/ring/cross/hollow_diamond（运行时已实现，勿改表意）
         }
-        if 'effects' in g:                           # 触发类专属能力挂载点（表驱动, 见 ability_resolver）
+        if 'effects' in g:                           # 触发类职业规则挂载点（表驱动, 见 ability_resolver；不属于技能/天赋配置）
             entry['effects'] = g['effects']
-        if 'level_kit' in g:                         # 等级成长档位（unit_factory 按等级收集技能/天赋）
-            entry['level_kit'] = g['level_kit']
         out.append(entry)
+
+    # 旧档案剥除已迁移字段（技能/天赋归角色表 characters.json、成长归 growth.json；运行时不再读）
+    for c in keep:
+        for k in ('default_skills', 'talents', 'level_kit'):
+            c.pop(k, None)
 
     out.extend(keep)
     with open(CLASSES_PATH, 'w', encoding='utf-8') as f:
@@ -61,7 +69,7 @@ def main():
     print(f'写出 {len(out)} 个兵种 -> {os.path.relpath(CLASSES_PATH, ROOT)}')
     for c in out[:len(grades_doc['classes'])]:
         b = c['base']
-        print(f"  {c['name']:<5} HP{b['hp']:>3} MP{b['mp']:>3} 攻{b['atk']:>3} 防{b['def']:>2} 技{b['tec']:>3} 移{b['move']} 程{b['range']}({c['range_pattern']})")
+        print(f"  {c['name']:<5} HP{b['hp']:>3} MP{b['mp']:>3} 攻{b['atk']:>3} 防{b['def']:>2} 技{b['technique']:>3} 移{b['move']} 程{b['range']}({c['range_pattern']})")
 
 if __name__ == '__main__':
     sys.exit(main())

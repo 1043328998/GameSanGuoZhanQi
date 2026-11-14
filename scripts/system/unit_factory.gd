@@ -8,6 +8,10 @@ extends RefCounted
 ## 生成单个单位；出生点非法返回 null（内部 push_warning 并附原始 udata）
 ## buff_defs：读档分支重建单位身上的 buff 实例用（阶段 B）；正常开局传空字典即可
 static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, buff_defs: Dictionary, from_save: bool) -> Unit:
+	# 角色档案展开（character 引用）：档案字段为默认值，关卡同名字段覆盖（team/x/y/level 等），
+	# 档案未知的 id 按关卡内联配置生成并告警——与"未知职业退回显式数值"同策略，不阻断开局
+	if udata.has("character"):
+		udata = expand_character(udata)
 	var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 	# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
 	var usz := clampi(int(udata.get("size", 1)), 1, 3)
@@ -26,15 +30,23 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.max_hp = int(udata.get("max_hp", u.hp))
 		u.max_mp = int(udata.get("max_mp", u.mp))
 		u.hp = int(udata.get("hp", u.max_hp))
+		u.shield = mini(int(udata.get("shield", 0)), u.max_hp)  # 护盾（旧档无此字段缺省 0；超气血上限 100% 的旧值钳到顶）
 		u.mp = int(udata.get("mp", u.max_mp))
 		u.atk = int(udata.get("atk", u.atk))
 		u.def = int(udata.get("def", u.def))
 		u.move = int(udata.get("move", u.move))
 		u.range = int(udata.get("range", u.range))
+		# 射程形状：存档显式值 > 职业定义 > setup 缺省（旧档无此字段，由职业定义兜底还原）
+		var saved_pattern := str(udata.get("range_pattern", ""))
+		if saved_pattern == "" and class_defs.has(str(udata.get("class", ""))):
+			saved_pattern = str(class_defs[str(udata.get("class", ""))].get("range_pattern", ""))
+		if saved_pattern != "":
+			u.range_pattern = Rules.norm_range_pattern(saved_pattern)
 		u.technique = int(udata.get("technique", u.technique))
 		u.level = int(udata.get("level", 1))
 		u.cls_name = str(udata.get("class", ""))
 		u.class_id = str(udata.get("class", ""))  # 能力表 key 一并还原（旧档无 class 则为空，能力不生效）
+		u.character_id = str(udata.get("character", ""))  # 角色档案引用还原（v3 起存档写入；旧档为空）
 		u.sprite_id = str(udata["sprite_id"])  # 贴图基名一并存档还原（读档后朝向贴图不丢；v1 旧档缺省在迁移钩子补 ""，见 save_system.gd）
 		u.size = clampi(int(udata["size"]), 1, 3)  # 体型（v1 旧档缺省在迁移钩子补 1）
 		u.moved = bool(udata.get("moved", false))
@@ -61,8 +73,10 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 				continue
 			var b := BattleBuff.create(buff_defs[str(bd.get("buff", ""))], str(bd.get("source", "")))
 			b.remaining = int(bd.get("remaining", b.remaining))
+			b.power = int(bd.get("power", 0))  # DoT 快照值随档保存/还原（旧档无此字段 = 0，DoT 不再触发）
 			u.buffs.append(b)
 		u.refresh_tint()  # 应用 moved 染色（setup 不处理行动标记）
+		u.refresh_shield_bar()  # 读档护盾还原后刷新护盾覆盖段与数值浮签文本（覆盖段起点依赖当前 hp，需显式刷一次）
 	elif udata.has("class"):
 		var cid := str(udata["class"])
 		if class_defs.has(cid):
@@ -71,16 +85,17 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			var base: Dictionary = cdef.get("base", {})
 			var growth: Dictionary = cdef.get("growth", {})
 			for key: Variant in base:
-				if not eff.has(key):
-					eff[key] = int(round(float(base[key]) + float(growth.get(key, 0)) * (lv - 1)))
-			var kit := collect_level_kit(cdef, lv)
-			# 技能并集（保序去重）：关卡显式 skills > default_skills > level_kit 档位
-			# ——敌人只写 class+level 即自动获得全套默认配置；显式与档位同 id 不重复装
+				# 键名归一：设计师侧 tec = 运行时 technique（生成端已统一写 technique，
+				# 此处兜底兼容未重新生成的旧 classes.json/手写 JSON）
+				var stat_key := "technique" if str(key) == "tec" else str(key)
+				if not eff.has(stat_key):
+					eff[stat_key] = int(round(float(base[key]) + float(growth.get(key, growth.get(stat_key, 0))) * (lv - 1)))
+			# 成长线档位（growth.json 曲线，角色档案 growth.active 指定生效线）
+			var kit := collect_growth(eff.get("growth", {}), lv)
+			# 技能并集（保序去重）：显式 skills（角色档案/关卡 JSON）> 成长线档位授予
+			# ——单位只写 character 引用即自动获得全套配置；显式与档位同 id 不重复装
 			var merged: Array = []
 			for sid: Variant in eff.get("skills", []):
-				if not merged.has(str(sid)):
-					merged.append(str(sid))
-			for sid: Variant in cdef.get("default_skills", []):
 				if not merged.has(str(sid)):
 					merged.append(str(sid))
 			for sid: Variant in kit["skills"]:
@@ -91,9 +106,25 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			u.cls_name = str(cdef.get("name", cid))
 			u.level = lv
 			u.class_id = cid  # 能力表 key（abilities.json）
-			u.sprite_id = str(udata.get("sprite", cid))  # 贴图基名 = 职业 id；关卡 JSON 可 "sprite" 覆盖复用旧美术
+			u.character_id = str(udata.get("character", ""))  # 角色档案引用（空 = 关卡内联配置）
+			u.sprite_id = str(udata.get("sprite", ""))  # 贴图基名覆盖（复用旧美术）；空 = 按兵种 id
+			if u.sprite_id.is_empty():
+				u.sprite_id = cid
 			u.setup(eff, board.cell_size)
-			u.talents = kit["talents"]  # 达成档位自动解锁天赋（存 id，结算/面板经 talents.json 解析）
+			# 射程形状取职业定义（class_grades.json → classes.json range_pattern；显式 JSON 可覆盖）
+			u.range_pattern = Rules.norm_range_pattern(str(cdef.get("range_pattern", u.range_pattern)))
+			# 天赋 = 角色固有（档案/关卡显式 talents）∪ 成长线档位授予，rank 取高（跨档升级语义）；
+			# 字典 {id: rank} 或数组 [id,...]（= rank 1，兼容旧写法）两种载体
+			u.talents = {}
+			var inherent: Variant = eff.get("talents", {})
+			if typeof(inherent) == TYPE_DICTIONARY:
+				for tid: Variant in inherent:
+					u.talents[str(tid)] = maxi(1, int(inherent[tid]))
+			elif typeof(inherent) == TYPE_ARRAY:
+				for tid: Variant in inherent:
+					u.talents[str(tid)] = 1
+			for tid: Variant in kit["talents"]:
+				u.talents[tid] = maxi(int(u.talents.get(tid, 0)), int(kit["talents"][tid]))
 			u._apply_passives(skill_defs)  # 被动在职业公式/显式数值之后叠加（先基础值 → 后被动加成）
 		else:
 			push_warning("未知职业 %s，退回显式数值: %s" % [cid, str(udata)])
@@ -106,15 +137,30 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 	return u
 
 
-## 等级成长档位收集（纯函数，headless 可测）：
-## cdef = classes.json 职业定义（可选 "level_kit" 字段，设计师在 class_grades.json 维护、生成时原样带入）；
-## 返回 {"skills": [...], "talents": {id: rank}} ——所有 tier.level ≤ level 的档位并集；
+## 成长线档位收集（纯函数，headless 可测；2026-11-08 成长线改造：数据源从兵种 level_kit
+## 迁到 data/growth.json 曲线，角色档案 growth 字段 {lines, active} 指定生效线）：
+## growth_ref = {"lines": [曲线id...], "active": 生效线id}（active 必须是 lines 成员，单线生效）；
+## 返回 {"skills": [...], "talents": {id: rank}} ——生效线所有 tier.level ≤ level 的档位并集；
+## 无 growth / 空 lines / active 不在 lines / 未知曲线 = 空集（告警后跳过，不阻断开局）；
 ## 档位先按等级升序（书写乱序结果也确定）；技能保序去重；
 ## 天赋条目两种写法：字符串 id（= rank 1）或 {"id", "rank"}，同天赋跨档取最高 rank（升级语义）
-static func collect_level_kit(cdef: Dictionary, level: int) -> Dictionary:
+static func collect_growth(growth_ref: Variant, level: int) -> Dictionary:
 	var skills: Array = []
 	var talents := {}
-	var tiers: Array = (cdef.get("level_kit", []) as Array).duplicate()
+	if typeof(growth_ref) != TYPE_DICTIONARY:
+		return {"skills": skills, "talents": talents}
+	var lines: Array = growth_ref.get("lines", [])
+	var active := str(growth_ref.get("active", ""))
+	if lines.is_empty() or active.is_empty():
+		return {"skills": skills, "talents": talents}
+	if not lines.has(active):
+		push_warning("[unit_factory] growth.active \"%s\" 不在 lines %s 内，按无成长处理" % [active, str(lines)])
+		return {"skills": skills, "talents": talents}
+	_load_growth()
+	if not _growth_doc.has(active):
+		push_warning("[unit_factory] 未知成长曲线 \"%s\"（growth.json 未定义），按无成长处理" % active)
+		return {"skills": skills, "talents": talents}
+	var tiers: Array = (_growth_doc[active] as Dictionary).get("tiers", []).duplicate()
 	tiers.sort_custom(func(a: Variant, b: Variant) -> bool:
 		# 非字典档位排序键视为 0（循环体里照样跳过；防御脏数据 cast 报错）
 		var al := int(a.get("level", 0)) if typeof(a) == TYPE_DICTIONARY else 0
@@ -138,3 +184,84 @@ static func collect_level_kit(cdef: Dictionary, level: int) -> Dictionary:
 				continue
 			talents[tid] = maxi(int(talents.get(tid, 0)), rank)
 	return {"skills": skills, "talents": talents}
+
+
+# ---------------- 成长曲线（data/growth.json，角色编辑器维护） ----------------
+# 成长曲线是跨角色共享资源：tier = {"level", "skills", "talents"}，达到等级自动授予；
+# 角色档案 growth.lines 引用候选池、growth.active 指定当前生效线（转职 = 换 active）。
+
+const GROWTH_PATH := "res://data/growth.json"
+
+static var _growth_doc: Dictionary = {}   # 曲线 id -> 定义
+static var _growth_loaded := false        # 缓存守卫（空曲线库与"未加载"要区分）
+
+
+static func _load_growth() -> void:
+	if _growth_loaded:
+		return
+	_growth_loaded = true
+	_growth_doc = {}
+	if not FileAccess.file_exists(GROWTH_PATH):
+		push_warning("[unit_factory] 缺少 %s，成长线引用全部按无成长处理" % GROWTH_PATH)
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(GROWTH_PATH))
+	if typeof(parsed) != TYPE_DICTIONARY or typeof(parsed.get("curves")) != TYPE_ARRAY:
+		push_warning("[unit_factory] %s 解析失败，成长线引用按无成长处理" % GROWTH_PATH)
+		return
+	for c: Variant in parsed["curves"]:
+		if typeof(c) == TYPE_DICTIONARY and c.has("id"):
+			_growth_doc[str(c["id"])] = c
+
+
+# ---------------- 角色档案（data/characters.json，角色编辑器维护） ----------------
+# 关卡单位写 {"character": "<id>", ...} 即引用档案：档案给 name/class/level/skills/talents/
+# portrait/sprite/team_default 默认值，关卡同名字段覆盖（摆放位置、临时改阵营/等级等场景）。
+# 会话内缓存一次（档案在运行时不变；编辑器改档后重开游戏即生效）。
+
+const CHARACTERS_PATH := "res://data/characters.json"
+
+static var _char_defs: Dictionary = {}   # id -> 档案字典
+static var _char_loaded := false         # 缓存守卫（空档案库与"未加载"要区分）
+
+
+static func _load_characters() -> void:
+	if _char_loaded:
+		return
+	_char_loaded = true
+	_char_defs = {}
+	if not FileAccess.file_exists(CHARACTERS_PATH):
+		push_warning("[unit_factory] 缺少 %s，character 引用全部按关卡内联配置生成" % CHARACTERS_PATH)
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(CHARACTERS_PATH))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("[unit_factory] %s 解析失败，character 引用按关卡内联配置生成" % CHARACTERS_PATH)
+		return
+	for c: Variant in parsed.get("characters", []):
+		if typeof(c) == TYPE_DICTIONARY and c.has("id"):
+			_char_defs[str(c["id"])] = c
+
+
+## 展开 character 引用为完整的单位配置字典（纯函数，不改入参）
+static func expand_character(udata: Dictionary) -> Dictionary:
+	_load_characters()
+	var cid := str(udata["character"])
+	if not _char_defs.has(cid):
+		push_warning("[unit_factory] 未知角色 %s，按关卡内联配置生成: %s" % [cid, str(udata)])
+		return udata
+	var eff: Dictionary = (_char_defs[cid] as Dictionary).duplicate()
+	for k: Variant in udata:  # 关卡显式字段覆盖档案默认值
+		eff[k] = udata[k]
+	# 关卡可临时切换生效成长线（精英怪变体入口）：growth_active 覆盖档案 growth.active；
+	# 注意同名杂兵共享一份档案，覆盖对同 id 所有副本同时生效
+	var ga := str(eff.get("growth_active", ""))
+	if ga != "" and typeof(eff.get("growth")) == TYPE_DICTIONARY:
+		(eff["growth"] as Dictionary)["active"] = ga
+	eff.erase("growth_active")
+	# 阵营缺省映射：team_default 是档案默认值，关卡未显式给 team 时才生效
+	if not udata.has("team"):
+		eff["team"] = str(eff.get("team_default", "player"))
+	# "character" 键保留：spawn 据此给单位挂 character_id（存档还原用）；setup 只认已知键，无误判
+	eff.erase("id")          # 档案 id 是角色标识，不是单位字段（防 setup 误读）
+	eff.erase("notes")       # 策划备注不进运行时
+	eff.erase("team_default")  # 已映射为 team，不残留在单位数据里
+	return eff

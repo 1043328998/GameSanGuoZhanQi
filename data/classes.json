@@ -3,21 +3,20 @@
   "id": "light_infantry",
   "name": "轻步兵",
   "base": {
-   "hp": 38,
-   "mp": 8,
-   "atk": 19,
-   "def": 4,
-   "tec": 14,
+   "hp": 30,
+   "mp": 20,
+   "atk": 18,
+   "def": 6,
    "move": 3,
-   "range": 1
+   "range": 1,
+   "technique": 10
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond",
   "effects": [
    {
 	"func": "guard",
-	"radius": 1
+	"radius": 1.0
    }
   ]
  },
@@ -25,21 +24,20 @@
   "id": "heavy_guard",
   "name": "重盾兵",
   "base": {
-   "hp": 46,
-   "mp": 6,
-   "atk": 19,
+   "hp": 38,
+   "mp": 16,
+   "atk": 18,
    "def": 8,
-   "tec": 12,
    "move": 3,
-   "range": 1
+   "range": 1,
+   "technique": 9
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond",
   "effects": [
    {
 	"func": "guard",
-	"radius": 2
+	"radius": 2.0
    }
   ]
  },
@@ -47,21 +45,20 @@
   "id": "sword_warden",
   "name": "剑卫",
   "base": {
-   "hp": 42,
-   "mp": 8,
-   "atk": 21,
-   "def": 4,
-   "tec": 14,
+   "hp": 34,
+   "mp": 20,
+   "atk": 19,
+   "def": 6,
    "move": 3,
-   "range": 1
+   "range": 1,
+   "technique": 10
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond",
   "effects": [
    {
-	"func": "followup_damage",
-	"fixed": 2
+	"fixed": 2.0,
+	"func": "followup_damage"
    }
   ]
  },
@@ -69,129 +66,96 @@
   "id": "pugilist",
   "name": "武术家",
   "base": {
-   "hp": 36,
-   "mp": 10,
-   "atk": 21,
-   "def": 1,
-   "tec": 16,
+   "hp": 28,
+   "mp": 24,
+   "atk": 19,
+   "def": 5,
    "move": 3,
-   "range": 1
+   "range": 1,
+   "technique": 11
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "ring"
  },
  {
   "id": "lancer",
   "name": "枪兵",
   "base": {
-   "hp": 44,
-   "mp": 7,
-   "atk": 20,
-   "def": 5,
-   "tec": 14,
+   "hp": 36,
+   "mp": 18,
+   "atk": 19,
+   "def": 7,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "technique": 10
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "cross"
  },
  {
   "id": "bow_soldier",
   "name": "弓兵",
   "base": {
-   "hp": 30,
-   "mp": 8,
-   "atk": 23,
-   "def": 0,
-   "tec": 18,
+   "hp": 22,
+   "mp": 20,
+   "atk": 20,
+   "def": 4,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "technique": 12
   },
   "growth": {},
-  "default_skills": [],
-  "range_pattern": "hollow_diamond",
-  "level_kit": [
-   {
-	"level": 5,
-	"skills": [
-     "thunder_strike"
-	],
-	"talents": [
-	 {
-	  "id": "deadshot",
-	  "rank": 1
-	 }
-	]
-   },
-   {
-	"level": 10,
-	"talents": [
-	 {
-	  "id": "deadshot",
-	  "rank": 2
-	 },
-	 {
-	  "id": "bloodlust",
-	  "rank": 1
-	 }
-	]
-   }
-  ]
+  "range_pattern": "hollow_diamond"
  },
  {
   "id": "long_bowman",
   "name": "长弓兵",
   "base": {
-   "hp": 38,
-   "mp": 9,
-   "atk": 21,
-   "def": 4,
-   "tec": 15,
+   "hp": 30,
+   "mp": 22,
+   "atk": 19,
+   "def": 6,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "technique": 11
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "hollow_diamond"
  },
  {
   "id": "bow_rider",
   "name": "弓骑兵",
   "base": {
-   "hp": 40,
-   "mp": 8,
-   "atk": 20,
-   "def": 4,
-   "tec": 15,
+   "hp": 32,
+   "mp": 20,
+   "atk": 19,
+   "def": 6,
    "move": 5,
-   "range": 2
+   "range": 2,
+   "technique": 11
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "hollow_diamond"
  },
  {
   "id": "catapult",
   "name": "投石机",
   "base": {
-   "hp": 36,
-   "mp": 7,
-   "atk": 23,
-   "def": 2,
-   "tec": 17,
+   "hp": 28,
+   "mp": 18,
+   "atk": 20,
+   "def": 5,
    "move": 2,
-   "range": 3
+   "range": 3,
+   "technique": 12
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "hollow_diamond",
   "effects": [
    {
+	"fixed": 1.0,
 	"func": "splash_damage",
-	"fixed": 1,
-	"radius": 1
+	"radius": 1.0
    }
   ]
  },
@@ -199,394 +163,113 @@
   "id": "counselor",
   "name": "谋士",
   "base": {
-   "hp": 34,
-   "mp": 12,
-   "atk": 21,
-   "def": 2,
-   "tec": 12,
+   "hp": 26,
+   "mp": 28,
+   "atk": 19,
+   "def": 5,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "technique": 9
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond"
  },
  {
   "id": "tactician",
   "name": "策士",
   "base": {
-   "hp": 36,
-   "mp": 13,
-   "atk": 22,
-   "def": 2,
-   "tec": 13,
+   "hp": 28,
+   "mp": 30,
+   "atk": 20,
+   "def": 5,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "technique": 10
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond"
  },
  {
   "id": "curser",
   "name": "咒师",
   "base": {
-   "hp": 38,
-   "mp": 14,
-   "atk": 19,
-   "def": 4,
-   "tec": 10,
+   "hp": 30,
+   "mp": 32,
+   "atk": 18,
+   "def": 6,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "technique": 8
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond"
  },
  {
   "id": "physician",
   "name": "医师",
   "base": {
-   "hp": 38,
-   "mp": 12,
-   "atk": 21,
-   "def": 4,
-   "tec": 12,
+   "hp": 30,
+   "mp": 28,
+   "atk": 19,
+   "def": 6,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "technique": 9
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond"
  },
  {
   "id": "light_cavalry",
   "name": "轻骑兵",
   "base": {
-   "hp": 38,
-   "mp": 6,
-   "atk": 21,
-   "def": 2,
-   "tec": 14,
+   "hp": 30,
+   "mp": 16,
+   "atk": 19,
+   "def": 5,
    "move": 5,
-   "range": 1
+   "range": 1,
+   "technique": 10
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond"
  },
  {
   "id": "raider_cavalry",
   "name": "掠袭骑兵",
   "base": {
-   "hp": 38,
-   "mp": 6,
-   "atk": 22,
-   "def": 2,
-   "tec": 15,
+   "hp": 30,
+   "mp": 16,
+   "atk": 20,
+   "def": 5,
    "move": 5,
-   "range": 1
+   "range": 1,
+   "technique": 11
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond"
  },
  {
   "id": "heavy_cavalry",
   "name": "重骑兵",
   "base": {
-   "hp": 46,
-   "mp": 3,
-   "atk": 22,
-   "def": 6,
-   "tec": 12,
+   "hp": 38,
+   "mp": 6,
+   "atk": 20,
+   "def": 7,
    "move": 4,
-   "range": 1
+   "range": 1,
+   "technique": 9
   },
   "growth": {},
-  "default_skills": [],
   "range_pattern": "diamond",
   "effects": [
    {
+	"distance": 1.0,
 	"func": "knockback",
-	"distance": 1,
-	"threshold": 4
+	"threshold": 4.0
    }
   ]
- },
- {
-  "id": "sword",
-  "name": "剑士",
-  "base": {
-   "hp": 18,
-   "mp": 0,
-   "atk": 7,
-   "def": 3,
-   "move": 4,
-   "range": 1,
-   "technique": 7
-  },
-  "growth": {
-   "hp": 2,
-   "mp": 0,
-   "atk": 1,
-   "def": 0.5,
-   "move": 0,
-   "range": 0,
-   "technique": 0.8
-  },
-  "default_skills": [
-   "power_strike"
-  ]
- },
- {
-  "id": "hero",
-  "name": "主角",
-  "role": "玩家主角 1×1 近战：剑士模板的微调版（hp 略高），hero 四向贴图演示单位",
-  "base": {
-   "hp": 19,
-   "mp": 0,
-   "atk": 7,
-   "def": 3,
-   "move": 4,
-   "range": 1,
-   "technique": 7
-  },
-  "growth": {
-   "hp": 2.1,
-   "mp": 0,
-   "atk": 1,
-   "def": 0.5,
-   "move": 0,
-   "range": 0,
-   "technique": 0.8
-  },
-  "default_skills": [
-   "power_strike"
-  ]
- },
- {
-  "id": "archer",
-  "name": "弓手",
-  "base": {
-   "hp": 16,
-   "mp": 0,
-   "atk": 6,
-   "def": 2,
-   "move": 4,
-   "range": 2,
-   "technique": 8
-  },
-  "growth": {
-   "hp": 1.6,
-   "mp": 0,
-   "atk": 1,
-   "def": 0.4,
-   "move": 0,
-   "range": 0,
-   "technique": 0.9
-  },
-  "default_skills": []
- },
- {
-  "id": "mage",
-  "name": "法师",
-  "base": {
-   "hp": 14,
-   "mp": 10,
-   "atk": 8,
-   "def": 0,
-   "move": 4,
-   "range": 1,
-   "technique": 8
-  },
-  "growth": {
-   "hp": 2,
-   "mp": 1,
-   "atk": 1,
-   "def": 0.2,
-   "move": 0,
-   "range": 0,
-   "technique": 0.8
-  },
-  "default_skills": [
-   "fireball"
-  ]
- },
- {
-  "id": "priest",
-  "name": "祭司",
-  "base": {
-   "hp": 16,
-   "mp": 8,
-   "atk": 5,
-   "def": 1,
-   "move": 4,
-   "range": 1,
-   "technique": 7
-  },
-  "growth": {
-   "hp": 2,
-   "mp": 1,
-   "atk": 0.8,
-   "def": 0.4,
-   "move": 0,
-   "range": 0,
-   "technique": 0.7
-  },
-  "default_skills": [
-   "heal"
-  ]
- },
- {
-  "id": "bandit",
-  "name": "盗匪",
-  "base": {
-   "hp": 13,
-   "mp": 0,
-   "atk": 5,
-   "def": 0,
-   "move": 5,
-   "range": 1,
-   "technique": 6
-  },
-  "growth": {
-   "hp": 1.8,
-   "mp": 0,
-   "atk": 0.9,
-   "def": 0.3,
-   "move": 0,
-   "range": 0,
-   "technique": 0.6
-  },
-  "default_skills": []
- },
- {
-  "id": "warlock",
-  "name": "术士",
-  "base": {
-   "hp": 12,
-   "mp": 10,
-   "atk": 7,
-   "def": 0,
-   "move": 4,
-   "range": 1,
-   "technique": 7
-  },
-  "growth": {
-   "hp": 1.6,
-   "mp": 1,
-   "atk": 1,
-   "def": 0.2,
-   "move": 0,
-   "range": 0,
-   "technique": 0.7
-  },
-  "default_skills": [
-   "fireball"
-  ]
- },
- {
-  "id": "berserker",
-  "name": "狂战士",
-  "role": "玩家前排 AOE 近战：高血高攻顶在前面，旋风斩扫十字",
-  "base": {
-   "hp": 20,
-   "mp": 6,
-   "atk": 7,
-   "def": 2,
-   "move": 4,
-   "range": 1,
-   "technique": 6
-  },
-  "growth": {
-   "hp": 2.2,
-   "mp": 0.5,
-   "atk": 1,
-   "def": 0.4,
-   "move": 0,
-   "range": 0,
-   "technique": 0.6
-  },
-  "default_skills": [
-   "whirlwind",
-   "power_strike"
-  ]
- },
- {
-  "id": "shaman",
-  "name": "萨满",
-  "role": "敌方后排 AOE 炮：脆皮十字范围输出，靠走位覆盖密集玩家",
-  "base": {
-   "hp": 12,
-   "mp": 12,
-   "atk": 6,
-   "def": 0,
-   "move": 4,
-   "range": 1,
-   "technique": 7
-  },
-  "growth": {
-   "hp": 1.6,
-   "mp": 1,
-   "atk": 0.8,
-   "def": 0.2,
-   "move": 0,
-   "range": 0,
-   "technique": 0.6
-  },
-  "default_skills": [
-   "shadow_burst"
-  ]
- },
- {
-  "id": "witchdoctor",
-  "name": "巫医",
-  "role": "敌方治疗：跟随大军，友军残血（≤60%）时优先抬血",
-  "base": {
-   "hp": 14,
-   "mp": 10,
-   "atk": 4,
-   "def": 1,
-   "move": 4,
-   "range": 1,
-   "technique": 6
-  },
-  "growth": {
-   "hp": 1.8,
-   "mp": 1,
-   "atk": 0.6,
-   "def": 0.3,
-   "move": 0,
-   "range": 0,
-   "technique": 0.6
-  },
-  "default_skills": [
-   "heal"
-  ]
- },
- {
-  "id": "heavy",
-  "name": "重盾",
-  "base": {
-   "hp": 16,
-   "mp": 0,
-   "atk": 5,
-   "def": 4,
-   "move": 3,
-   "range": 1,
-   "technique": 4
-  },
-  "growth": {
-   "hp": 2.2,
-   "mp": 0,
-   "atk": 0.8,
-   "def": 0.6,
-   "move": 0,
-   "range": 0,
-   "technique": 0.4
-  },
-  "default_skills": []
  },
  {
   "id": "behemoth",
@@ -609,8 +292,7 @@
    "move": 0,
    "range": 0,
    "technique": 0.4
-  },
-  "default_skills": []
+  }
  },
  {
   "id": "golem",
@@ -633,10 +315,7 @@
    "move": 0,
    "range": 0,
    "technique": 0.3
-  },
-  "default_skills": [
-   "whirlwind"
-  ]
+  }
  },
  {
   "id": "titan",
@@ -659,7 +338,6 @@
    "move": 0,
    "range": 0,
    "technique": 0.3
-  },
-  "default_skills": []
+  }
  }
 ]

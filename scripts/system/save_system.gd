@@ -47,19 +47,23 @@ func save_game(slot := 1) -> void:
 			"team": u.team,
 			"name": u.unit_name,
 			"class": u.cls_name,
+			"character": u.character_id,
 			"sprite_id": u.sprite_id,
+			"portrait": u.portrait,
 			"size": u.size,
 			"level": u.level,
 			"x": cell.x,
 			"y": cell.y,
 			"hp": u.hp,
 			"max_hp": u.max_hp,
+			"shield": u.shield,
 			"mp": u.mp,
 			"max_mp": u.max_mp,
 			"atk": u.atk,
 			"def": u.def,
 			"move": u.move,
 			"range": u.range,
+			"range_pattern": u.range_pattern,
 			"technique": u.technique,
 			"skills": u.skills.duplicate(),
 			"talents": u.talents.duplicate(),
@@ -303,11 +307,11 @@ func _migrate_v4_to_v5(save: Dictionary) -> void:
 	save["version"] = 5
 
 
-## 单位 buff 序列化：只存 id/remaining/source，修正数值读档后经 buff_defs 现查
+## 单位 buff 序列化：id/remaining/source + power（DoT 快照值，读档后不重算——施加者攻击已不可考）
 func _serialize_buffs(u: Unit) -> Array:
 	var out: Array = []
 	for b: BattleBuff in u.buffs:
-		out.append({"buff": b.id, "remaining": b.remaining, "source": b.source})
+		out.append({"buff": b.id, "remaining": b.remaining, "source": b.source, "power": b.power})
 	return out
 
 

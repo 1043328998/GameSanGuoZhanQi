@@ -1,14 +1,19 @@
 @tool
 extends EditorPlugin
-## 兵种设计师：编辑 data/class_grades.json（设计师视角：评级/移动力/射程模式），
+## 兵种设计师（2026-11-08 成长线改造后：纯底层规则编辑器）：
+## 只编辑 data/class_grades.json 的 名称/五维评级/移动/射程模式，
 ## 保存时按 data/grade_table.json 换算数值并重建 data/classes.json（运行时视角）。
 ## 与 tools/gen_classes.py 逻辑一致；常数唯一来源 = grade_table.json。
+##
+## 定位边界（本插件不涉及任何天赋/技能/成长配置）：
+##   技能/天赋归属 = data/characters.json（角色编辑器维护）
+##   等级成长曲线 = data/growth.json（角色编辑器维护，角色经 growth 字段引用）
+##   天赋图标 = ability-db/talents.json（能力管理器面板维护）
+## 兵种表仅保留 effects 触发类职业规则的只读透传（class_grades.json 定义、UI 不编辑）。
 
 const GRADES_PATH := "res://data/class_grades.json"
 const TABLE_PATH := "res://data/grade_table.json"
 const CLASSES_PATH := "res://data/classes.json"
-const SKILLS_PATH := "res://data/skills.json"    # level_kit 技能选项目录
-const TALENTS_PATH := "res://data/talents.json"  # level_kit 天赋选项目录
 
 const STAT_KEYS := ["hp", "mp", "atk", "def", "tec"]
 const RANGE_PATTERNS := [
@@ -30,14 +35,6 @@ var _move_spin: SpinBox
 var _range_pattern: OptionButton
 var _range_dist: SpinBox
 var _dirty := false
-
-# 等级成长（level_kit）：dock 只留一览，编辑走专用弹出窗口（kit_editor.gd）
-var _kit: Array = []          # 当前选中兵种的档位数组 [{level, skills[], talents[{id,rank}]...]}（工作副本）
-var _kit_summary: Label       # 一览行（"Lv5 · Lv10"）
-var _kit_editor: ConfirmationDialog # 懒加载的等级成长编辑器窗口
-var _skill_names := {}        # 技能 id -> 显示名（编辑器窗口选项目录，打开时加载）
-var _talent_defs := {}        # 天赋 id -> 定义（含 ranks；编辑器 rank 上限与预览数值用）
-
 
 var _dock: Control
 
@@ -112,14 +109,10 @@ func _enter_tree() -> void:
 	_range_dist.value_changed.connect(func(_v): _dirty = true)
 	range_row.add_child(_range_dist)
 
-	# ---- 等级成长（level_kit）：dock 一览 + 专用编辑窗口（图标芯片/多天赋/rank/实时预览） ----
-	right.add_child(_mk_label("等级成长（达到等级自动获得技能/天赋）"))
-	_kit_summary = _mk_label("")
-	right.add_child(_kit_summary)
-	var kit_btn := Button.new()
-	kit_btn.text = "编辑等级成长…"
-	kit_btn.pressed.connect(_on_kit_edit_open)
-	right.add_child(kit_btn)
+	var hint := _mk_label("技能/天赋/成长不属兵种配置：\n角色表 characters.json 与成长表 growth.json（角色编辑器维护）")
+	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(hint)
 
 	var btns := HBoxContainer.new()
 	dock.add_child(btns)
@@ -129,7 +122,7 @@ func _enter_tree() -> void:
 	btns.add_child(save_btn)
 	var reload_btn := Button.new()
 	reload_btn.text = "重新载入"
-	reload_btn.pressed.connect(func(_b = null): _load_jsons(); _refresh_list())
+	reload_btn.pressed.connect(_on_reload)
 	btns.add_child(reload_btn)
 
 	_refresh_list()
@@ -139,9 +132,6 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
-	if _kit_editor != null and is_instance_valid(_kit_editor):
-		_kit_editor.queue_free()
-		_kit_editor = null
 	if _dock:
 		remove_control_from_docks(_dock)
 		_dock.queue_free()
@@ -163,23 +153,6 @@ func _load_jsons() -> void:
 	_classes = JSON.parse_string(FileAccess.get_file_as_string(GRADES_PATH))["classes"]
 
 
-## 编辑器选项目录（技能名/天赋定义）：打开编辑窗口时加载并缓存；天赋目录本插件不修改，只读
-func _load_kit_catalogs() -> void:
-	_skill_names = {}
-	if FileAccess.file_exists(SKILLS_PATH):
-		for sk: Variant in JSON.parse_string(FileAccess.get_file_as_string(SKILLS_PATH)):
-			if typeof(sk) == TYPE_DICTIONARY and sk.has("id"):
-				_skill_names[str(sk["id"])] = str(sk.get("name", ""))
-	_talent_defs = {}
-	if FileAccess.file_exists(TALENTS_PATH):
-		var talents: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TALENTS_PATH))
-		for tid: Variant in talents:
-			if str(tid).begins_with("_"):
-				continue
-			if typeof(talents[tid]) == TYPE_DICTIONARY:
-				_talent_defs[str(tid)] = talents[tid]
-
-
 func _refresh_list() -> void:
 	_list.clear()
 	for c in _classes:
@@ -195,11 +168,6 @@ func _select_class(i: int) -> void:
 	_move_spin.set_value_no_signal(c["move"])
 	_range_pattern.select(_pattern_index(c["range"]["pattern"]))
 	_range_dist.set_value_no_signal(c["range"]["dist"])
-	_kit = []
-	for tier: Variant in c.get("level_kit", []):
-		if typeof(tier) == TYPE_DICTIONARY:
-			_kit.append(tier.duplicate(true))
-	_update_kit_summary()
 	_update_previews()
 	_dirty = false
 
@@ -231,38 +199,9 @@ func _convert(grade: String, cfg: Dictionary) -> int:
 	return maxi(int(cfg["min"]), int(round(cfg["base"] + cfg["per_point"] * p)))
 
 
-# ---- 等级成长（level_kit）：专用编辑窗口 ----
-
-## dock 一览行：档位等级列表（未配置 = 提示文案）
-func _update_kit_summary() -> void:
-	if _kit.is_empty():
-		_kit_summary.text = "（未配置：单位不随等级获得额外技能/天赋）"
-		return
-	var lvs: Array = []
-	for tier: Dictionary in _kit:
-		lvs.append("Lv%d" % int(tier.get("level", 0)))
-	lvs.sort()
-	_kit_summary.text = "档位：%s" % " · ".join(lvs)
-
-
-## 打开等级成长编辑器：懒加载窗口 + 挂载编辑器基控 + 装载当前兵种工作副本
-func _on_kit_edit_open() -> void:
-	if _idx < 0:
-		return
-	if _skill_names.is_empty() or _talent_defs.is_empty():
-		_load_kit_catalogs()
-	if _kit_editor == null:
-		_kit_editor = preload("res://addons/class_designer/kit_editor.gd").new()
-		get_editor_interface().get_base_control().add_child(_kit_editor)
-		_kit_editor.kit_edited.connect(_on_kit_editor_confirmed)
-	_kit_editor.open_for(_classes[_idx], _table, _skill_names, _talent_defs, _kit)
-
-
-## 窗口确认：工作副本写回 + 一览刷新 + 标脏（保存仍走 dock 的"保存并生成"）
-func _on_kit_editor_confirmed(kit: Array) -> void:
-	_kit = kit
-	_update_kit_summary()
-	_dirty = true
+func _on_reload(_b = null) -> void:
+	_load_jsons()
+	_refresh_list()
 
 
 # ---- 保存 ----
@@ -279,10 +218,6 @@ func _on_save() -> void:
 		"pattern": RANGE_PATTERNS[_range_pattern.selected][0],
 		"dist": int(_range_dist.value),
 	}
-	if _kit.is_empty():
-		c.erase("level_kit")
-	else:
-		c["level_kit"] = _kit
 
 	var old: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GRADES_PATH))
 	var f := FileAccess.open(GRADES_PATH, FileAccess.WRITE)
@@ -316,7 +251,8 @@ func _regen_classes() -> void:
 func _to_runtime(g: Dictionary) -> Dictionary:
 	var base := {}
 	for k in STAT_KEYS:
-		base[k] = _convert(g[k], _table["stats"][k])
+		# tec 是设计师侧键名，运行时 Unit.setup 只认 technique——生成即换算，两处口径一致
+		base["technique" if k == "tec" else k] = _convert(g[k], _table["stats"][k])
 	base["move"] = g["move"]
 	base["range"] = g["range"]["dist"]
 	var entry := {
@@ -324,11 +260,8 @@ func _to_runtime(g: Dictionary) -> Dictionary:
 		"name": g["name"],
 		"base": base,
 		"growth": {},
-		"default_skills": [],
 		"range_pattern": g["range"]["pattern"],
 	}
-	if g.has("effects"):  # 触发类专属能力挂载点（表驱动, 见 ability_resolver；UI 暂不编辑, 原样保留）
+	if g.has("effects"):  # 触发类职业规则挂载点（表驱动, 见 ability_resolver；UI 不编辑, 原样保留）
 		entry["effects"] = g["effects"]
-	if g.has("level_kit"):  # 等级成长档位（运行时 unit_factory 按等级收集；本插件"等级成长"区编辑）
-		entry["level_kit"] = g["level_kit"]
 	return entry

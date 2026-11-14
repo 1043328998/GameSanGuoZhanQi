@@ -1,0 +1,431 @@
+{
+  "characters": [
+    {
+      "class": "lancer",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "1034",
+      "level": 1.0,
+      "name": "张绣",
+      "notes": "",
+      "portrait": "",
+      "skills": [],
+      "sprite": "",
+      "talents": {},
+      "team_default": "player"
+    },
+    {
+      "class": "light_infantry",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_light_infantry",
+      "level": 1.0,
+      "name": "轻步兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "break_formation"
+      ],
+      "sprite": "",
+      "talents": {
+        "guard": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "heavy_guard",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_heavy_guard",
+      "level": 1.0,
+      "name": "重盾兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "sweep_strike"
+      ],
+      "sprite": "",
+      "talents": {
+        "guard": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "sword_warden",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_sword_warden",
+      "level": 1.0,
+      "name": "剑卫",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "keen_focus"
+      ],
+      "sprite": "",
+      "talents": {
+        "followup": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "pugilist",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_pugilist",
+      "level": 1.0,
+      "name": "武术家",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "fire_fist",
+        "chaos_kick",
+        "origin_breath"
+      ],
+      "sprite": "",
+      "talents": {
+        "second_act": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "lancer",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_lancer",
+      "level": 1.0,
+      "name": "枪兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "piercing_thrust"
+      ],
+      "sprite": "",
+      "talents": {
+        "cavalry_hunter": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "bow_soldier",
+      "growth": {
+        "active": "line_bow_soldier",
+        "lines": [
+          "line_bow_soldier"
+        ]
+      },
+      "id": "chr_bow_soldier",
+      "level": 1.0,
+      "name": "弓兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "arrow_rain"
+      ],
+      "sprite": "",
+      "talents": {
+        "steady_aim": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "long_bowman",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_long_bowman",
+      "level": 1.0,
+      "name": "长弓兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "myriad_arrows",
+        "piercing_sun"
+      ],
+      "sprite": "",
+      "talents": {
+        "piercing_aim": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "bow_rider",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_bow_rider",
+      "level": 1.0,
+      "name": "弓骑兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "hail_arrows"
+      ],
+      "sprite": "",
+      "talents": {
+        "hit_and_run": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "catapult",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_catapult",
+      "level": 1.0,
+      "name": "投石机",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "fire_stone"
+      ],
+      "sprite": "",
+      "talents": {
+        "splash": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "counselor",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_counselor",
+      "level": 1.0,
+      "name": "谋士",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "fire_plan",
+        "thunder_spell",
+        "gale_force",
+        "earth_stone",
+        "water_burst",
+        "heal_touch"
+      ],
+      "sprite": "",
+      "talents": {
+        "counselor_plan": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "tactician",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_tactician",
+      "level": 1.0,
+      "name": "策士",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "raging_fire",
+        "thunder_crash",
+        "hurricane",
+        "stone_reject",
+        "vortex",
+        "flame_burst",
+        "thunder_fury",
+        "typhoon",
+        "rock_forest",
+        "huge_wave"
+      ],
+      "sprite": "",
+      "talents": {
+        "tactician_art": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "curser",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_curser",
+      "level": 1.0,
+      "name": "咒师",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "enfeeble_cast",
+        "blind_cast",
+        "ruse_cast"
+      ],
+      "sprite": "",
+      "talents": {
+        "curse_weaving": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "physician",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_physician",
+      "level": 1.0,
+      "name": "医师",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "heal_touch",
+        "reinforce",
+        "inspire_cast"
+      ],
+      "sprite": "",
+      "talents": {
+        "support_aura": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "light_cavalry",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_light_cavalry",
+      "level": 1.0,
+      "name": "轻骑兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "sneak_attack"
+      ],
+      "sprite": "",
+      "talents": {
+        "light_charge": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "raider_cavalry",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_raider_cavalry",
+      "level": 1.0,
+      "name": "掠袭骑兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "execute"
+      ],
+      "sprite": "",
+      "talents": {
+        "momentum": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "heavy_cavalry",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_heavy_cavalry",
+      "level": 1.0,
+      "name": "重骑兵",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "breakthrough_charge"
+      ],
+      "sprite": "",
+      "talents": {
+        "heavy_charge": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "behemoth",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_behemoth",
+      "level": 1.0,
+      "name": "巨兽",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [],
+      "sprite": "",
+      "talents": {},
+      "team_default": "enemy"
+    },
+    {
+      "class": "golem",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_golem",
+      "level": 1.0,
+      "name": "魔像",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [
+        "whirlwind"
+      ],
+      "sprite": "",
+      "talents": {},
+      "team_default": "enemy"
+    },
+    {
+      "class": "titan",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_titan",
+      "level": 1.0,
+      "name": "泰坦",
+      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+      "portrait": "",
+      "skills": [],
+      "sprite": "",
+      "talents": {},
+      "team_default": "enemy"
+    },
+    {
+      "class": "light_infantry",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "99999999",
+      "level": 1,
+      "name": "GM测试角色",
+      "notes": "",
+      "portrait": "",
+      "skills": [],
+      "sprite": "",
+      "talents": {},
+      "team_default": "player"
+    }
+  ],
+  "comment": "角色档案：角色编辑器（addons/character_designer）唯一数据源，schema v2。关卡单位以 \"character\": \"<id>\" 引用档案，同名字段覆盖（team/x/y/level/growth_active 等），同一 id 可重复引用生成多名同名单位。growth = {lines: [成长曲线id...], active: 生效线}，空 lines = 无成长；技能/天赋来源 = 角色固有 ∪ 生效成长线档位（rank 取高）。portrait = assets/portraits/<名>.png 基名（空 = 回退兵种贴图）；sprite = assets/characters 贴图基名覆盖（空 = 兵种 id）。",
+  "schema_version": 2.0
+}

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "comment": "成长曲线：tier.level ≤ 角色等级时授予 skills/talents（跨档 rank 取高）；角色表 characters.json 经 growth.lines 引用、growth.active 指定生效线（单线生效，转职 = 换线）。",
+  "curves": [
+    {
+      "id": "line_bow_soldier",
+      "tiers": [
+        {
+          "level": 5,
+          "skills": [
+            "thunder_strike"
+          ],
+          "talents": [
+            {
+              "id": "steady_aim",
+              "rank": 1
+            }
+          ]
+        },
+        {
+          "level": 10,
+          "talents": [
+            {
+              "id": "steady_aim",
+              "rank": 2
+            },
+            {
+              "id": "bloodlust",
+              "rank": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
