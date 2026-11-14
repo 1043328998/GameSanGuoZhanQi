@@ -16,7 +16,11 @@ const COLOR_ENEMY := Color(0.85, 0.33, 0.29)   # 敌人：红
 const HP_FILL_PLAYER := Color(0.35, 0.85, 0.40)  # 己方血条填充：绿（"绿=血"直觉保留给己方；提亮一档衬暗底）
 const HP_FILL_ENEMY := Color(0.92, 0.34, 0.28)   # 敌方血条填充：红（火纹式"填充色=阵营"）
 const HP_FRAME_PLAYER := Color(0.10, 0.20, 0.34)  # 己方条底：暗蓝（亮蓝底吃绿填充对比，压暗成"暗底+亮填充"）
-const HP_FRAME_ENEMY := Color(0.36, 0.12, 0.10)   # 敌方条底：暗红（同口径；空血段暗底，数字右对齐常驻其上）
+const HP_FRAME_ENEMY := Color(0.36, 0.12, 0.10)   # 敌方条底：暗红（同口径；空血段暗底）
+const MP_FILL := Color(0.45, 0.65, 1.00)          # 蓝条填充（P0-4 提亮一档：(0.30,0.55,1.00) 压近黑暗底对比偏弱）
+const SHIELD_FILL := Color(0.82, 0.87, 0.93, 0.85)  # 护盾覆盖段（P0-2：血条空血段上的白段，TFT/LOL 式；敌我同色系）
+const BAR_PLATE := Color(0.04, 0.05, 0.07, 0.78)  # 条组悬浮衬底（圆角感靠深色低透明压地形，与单位贴图彻底分离）
+const BAR_TICK := Color(0.05, 0.08, 0.06)         # 血条分段刻度（P0-3：XCOM/TFT 式 4 段，1px 深色竖线）
 # 单位贴图目录与像素基准（四向像素战棋基准 32×32，允许只交侧面一张自动翻转）
 const CHAR_DIR := "res://assets/characters/"
 const TEX_SIZE := 32
@@ -32,6 +36,7 @@ var move := 3            # 移动力（每回合最多移动格数）
 var atk := 5             # 攻击力
 var def := 0             # 防御力
 var range := 1           # 攻击距离（到目标 footprint 最近边缘的曼哈顿间隙，单位：格）
+var range_pattern := "diamond"  # 射程形状（Rules.RANGE_PATTERNS；classes.json range_pattern 装配，未知回退 diamond）
 var moved := false       # 本回合是否已移动过
 var technique := 5       # 技巧（影响暴击率——与目标技巧的差值决定暴击率；高技巧 = 高暴击低被暴击）
 var cls_name := ""       # 职业名（class 制单位在属性面板显示，空 = 无职业/手动数值）
@@ -39,22 +44,27 @@ var level := 1           # 等级（class 制成长公式用）
 # 体型（Stage 2.6 多体型系统）：1=1×1、2=2×2、3=3×3，锚点 = 占用矩形的左上角格。
 # 单位 position 语义不变（= 锚点格中心）；**不支持旋转**（轴对齐矩形），非法值钳制到 1~3
 var size := 1
-var skills: Array = []   # 已装备技能 id 列表（对应 data/skills.json）
+var skills: Array = []   # 已装备技能 id 列表（对应 ability-db/skills.json）
 var cooldowns: Dictionary = {}  # 技能 id -> 剩余冷却回合数（0 表示可用）
 var mp := 0              # 当前法力值
 var max_mp := 0          # 法力上限（0 = 无蓝条，不创建 MP 显示）
 var mp_regen_bonus := 0  # 被动 mp_regen 累加值（main.gd 回蓝公式用）
 var buffs: Array = []    # 进行中的 BattleBuff 实例（阶段 B）：属性修正经 eff_* 读取，不改基础值
+var shield := 0          # 护盾值（土石/石拒/岩林）：take_damage 先扣护盾再扣 HP；不参与 buff 体系，
+					   # 可叠加累计，但封顶 = max_hp 的 100%（add_shield 强制截断，旧档读档亦钳制）
 
 var cell_size := 64
 
 # Stage 2.5 美术接入层状态
 var facing: int = Facing.DOWN   # 当前朝向（移动/攻击时由 main.gd 更新）
-var sprite_id := ""             # 贴图基名 = 职业 class id（如 "mage"），空 = 无贴图走色块回退
+var sprite_id := ""             # 贴图基名 = 职业 class id（如 "bow_soldier"），空 = 无贴图走色块回退
+var portrait := ""              # 角色头像基名（assets/portraits/<名>.png；角色档案 character 引用装配，
+								# 空 = 信息抽屉按 sprite_id → 单位名回退，见 info_drawer.update_info_panel）
 
 # ---- 兵种职业设定 v2：专属能力支撑字段 ----
 var class_id := ""          # 职业 id（classes.json 的 id，能力表 abilities.json 的 key；工厂写入）
-var talents := {}           # 已解锁天赋 id -> rank（data/talents.json；level_kit 达成档位自动授予，
+var character_id := ""      # 角色档案 id（characters.json 引用装配；工厂写入，存档一并还原）
+var talents := {}           # 已解锁天赋 id -> rank（ability-db/talents.json；level_kit 达成档位自动授予，
 							# 同天赋跨档取最高 rank = 升级语义；无 ranks 的天赋恒为 1）
 var moved_cells := 0        # 本回合已移动格数（冲锋/不动增幅能力用；回合开始复位）
 var re_action_used := false # 武术家再行动已用过（每回合1次；回合开始复位）
@@ -68,7 +78,10 @@ var _info_backing: ColorRect       # 信息查看衬底（P1）：footprint 范�
 var _selected := false              # 行动选中（黄框）状态——白框优先级判定用
 var info_highlighted := false       # 信息查看白框开关（被行动选中时由 _refresh_info_border 压制）
 var _pulse_t := 0.0                 # 选中呼吸动画相位（P1：选中框透明度正弦脉动）
-var _hp_text: Label           # HP 数字（P2：画进 HP 条内，白字黑描边——头顶大数字标签已删除）
+# 激活态呼吸晃动（贴图层自带正弦微晃）：未行动单位持续轻晃，行动结束/阵亡立即冻结回正。
+# 与选中框脉动共用 _process（_selected or _sway_active 任一即开表）
+var _sway_t := 0.0                  # 晃动相位（秒，累计）
+var _sway_active := false           # 晃动开关（refresh_tint/play_action(death) 统一驱动）
 var _hp_inset := 1.0          # HP 条填充内边距（1=常规；大型单位 3，给 2px 金框留位）
 var _sprite: Sprite2D        # 贴图渲染层（有贴图时显示、隐藏 _body；无贴图隐藏）
 # ---- 序列帧动画层（批次③）：目录约定 assets/characters/<sprite_id>/<action>_<dir>.png 横向条带 ----
@@ -79,15 +92,28 @@ var _anim_attempted := false          # 帧集探测只做一次（防每帧探�
 var _anim_meta: Dictionary = {}       # anim.json 元数据（动作级 fps/loop 覆盖）
 var _anim_flip: Dictionary = {}       # 动画名 -> 是否水平翻转（left/right 互为回退时）
 var _anim_tex_size := 32              # 帧边长（条带方形帧，首条装载记录）
+var _anim_tex_sizes: Dictionary = {}  # 动画名 -> 帧边长：混帧尺寸单位（如新 46px 与旧 32px 共存）按各自动画实际边长缩放
 var _anim_action := "idle"            # 当前动作（face_toward 换向时保持动作只换方向）
 var _anim_dead := false               # 阵亡态：death 播完停末帧，拒绝再切动作
 var _buff_marks: HBoxContainer  # 常驻 buff 指示行（单位头顶上方；红框减益/绿框增益 + 剩余回合角标）
 var icon_db: IconDB         # P3 职业图标解析（main._spawn_unit 注入；测试裸建 Unit 时为 null，走首字兜底）
 var _class_chip: PanelContainer  # P3 敌我识别第一层：血条左侧职业图标芯片（边框 = 队伍色；图标缺省职业首字兜底）
-var _hp_bar_bg: ColorRect    # HP 条底框/条底（色块内部顶缘；常规单位 = 暗化队伍色，大型单位为 2px 金框）
+var _hp_bar_bg: ColorRect    # HP 条底框/条底（悬浮条组内；常规单位 = 暗化队伍色，大型单位为 2px 金框）
 var _hp_bar_fill: ColorRect  # HP 条填充段（P3 分阵营：绿=己方 / 红=敌方）
 var _mp_bar_bg: ColorRect    # MP 条底色（max_mp=0 时不创建）
 var _mp_bar_fill: ColorRect  # MP 条蓝色填充段
+var _shield_overlay: ColorRect  # 护盾覆盖段（P0-2：血条空血段上的白段，起点=填充末端；血条子节点随 HP 刷新位移，条组几何不再随护盾伸缩）
+var _bar_plate: ColorRect    # 条组悬浮衬底（P0-1：footprint 顶缘上方 2px 的深底，压住地形/贴图保证条可读）
+var _bar_group_h := 0.0      # 条组总高（HP 条 + 间隙 + MP 条几何高；buff 指示行定位用）
+# ---- 伤害预览层（2026-11-09 交互改版）：范围技选中时头顶血条显示"结算后状态"，取代中央弹窗 ----
+# _hp_preview_remain ≥ 0 = 预览态开启（值 = 结算后血量）；失血段半透明红闪烁，治疗段半透明绿，
+# 确定击杀血条上方红×。数据由 main._aoe_bar_preview 经与结算同口径的公式计算后注入
+var _hp_preview_remain := -1        # 预览态：结算后剩余血量（-1 = 预览关闭）
+var _hp_preview_heal := false       # 治疗预览（绿段）/ 伤害预览（红段）
+var _hp_preview_lethal := false     # 确定击杀（红×外显）
+var _hp_preview_t := 0.0            # 闪烁相位
+var _hp_preview_seg: ColorRect      # 结算前后差值段（失血=红闪烁 / 恢复=绿）
+var _hp_preview_kill: Label         # 确定击杀红×（血条上方）
 
 
 ## 用 JSON 字典初始化属性（必须在加入场景树之前调用）
@@ -101,6 +127,7 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 	atk = int(data.get("atk", 5))
 	def = int(data.get("def", 0))
 	range = int(data.get("range", 1))
+	range_pattern = Rules.norm_range_pattern(str(data.get("range_pattern", "diamond")))
 	technique = int(data.get("technique", data.get("skill", 5)))  # 旧键名 "skill"（重命名前的手写关卡 JSON）兼容
 	# 技能与冷却：冷却统一初始化为 0（可使用）
 	skills = []
@@ -112,6 +139,8 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 	max_mp = mp
 	# 体型：缺省 1（向后兼容旧关卡/旧存档），非法值钳制 1~3
 	size = clampi(int(data.get("size", 1)), 1, 3)
+	# 头像基名：缺省 ""（角色档案可配；旧关卡/旧档无此字段，信息抽屉走回退链）
+	portrait = str(data.get("portrait", ""))
 
 
 ## 锚点格（position 语义 = 锚点格中心；占用矩形从锚点向右下延伸 size 格）
@@ -204,32 +233,48 @@ func _build_visuals() -> void:
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_body)
 
-	# P2 状态条组（头顶合并）：HP 数字画进 HP 条内（白字黑描边），整组贴色块内部顶缘。
-	# 常规：HP 条高 12（条底 = 暗化队伍色 1px 边），数字 8px 右对齐；大型单位（size≥2）：HP 条高 16 + 2px 金框，数字 10px。
-	# 位置约束：组顶 = -s/2 + 3 ≥ -cell_size×size/2 + 3，全部视觉元素仍在 footprint 内。
-	# MP 条（4px 高 + 2px 暗边）紧随 HP 条下方（间隙 2px）；max_mp=0 的单位不创建不显示（预留几何不变）。
-	# 每组 = 底框 ColorRect + 填充段（内缩 _hp_inset，宽按比例）+ HP 条内数字 Label（最后加，压在填充之上）
-	# P3 布局：组左端加职业图标芯片（阵营标识第一层），血条/蓝条右移让位，整组仍水平居中。
-	# 芯片高度 = 血条+蓝条总高（顶对齐血条顶、底对齐蓝条底，垂直拉满不留白）；血蓝条间隙 1px 贴紧。
+	# P0 状态条组（2026-11-08 重构，详见 docs/战场单位状态条组调整方案.md）：
+	# 条组沉入自身 footprint 顶缘下方 4px（组底贴自身色块顶缘上方 2px）——2026-11-08 五调（实机反馈）：
+	# 宁可微遮自身角色、不越界遮挡上方格子的角色；衬底压地形/贴图保证条在任何底色上可读。
+	# 自上而下 = HP 条（含护盾覆盖段 + 分段刻度）→ MP 条；条宽 = cell_size×size − 20（1×1@64 = 44，较旧 22 翻倍）。
+	# 常规：HP 条高 7（inset 1）；大型单位（size≥2）：HP 条高 11 + 2px 金框（inset 3）。
+	# MP 条（2px 填充 + 2px 暗边）紧随 HP 条下方（间隙 1px）；max_mp=0 的单位不创建不显示（预留几何不变）。
+	# 2026-11-08 二调（实机反馈"太厚遮角色"）：血/蓝条压扁 12→8 / 6→4（Boss 16→12），扁条 + 衬底保可读
+	# 2026-11-08 三调（实机反馈"整体还是太高"）：再压 8→7 / 4→3（Boss 12→11），条组总高 13→11
+	# 2026-11-08 五调（实机反馈"别遮上方角色"）：蓝条回退 3→4；条组由悬浮顶缘上方 2px 改为沉入顶缘下方 4px
+	# 血条 4 段刻度（P0-3：XCOM/TFT 式 1px 暗线）——掉血以"格"为单位可感知，无数值也能量化。
+	# P3 布局：组左端职业图标芯片（阵营第一层），缩至 10px 不再挤压条宽，整组水平居中。
 	var is_boss := size >= 2
-	var hp_h := 16 if is_boss else 12
+	var hp_h := 11 if is_boss else 7
 	_hp_inset = 3.0 if is_boss else 1.0
-	var chip_box := 12  # 职业图标芯片宽度（高度另算 = 组总高；12×19 竖条卡视觉）
+	var chip_box := 10  # 职业图标芯片宽度（P0-1：12→10，高度 = 组总高；横向预算让给血条）
 	var gap := 2  # 芯片与血条横向间隙
 	var bar_gap := 1  # 血条与蓝条纵向间隙（1px 贴紧，仍在两色间留一道暗缝）
-	var bar_w := cell_size - 26 - chip_box  # 1×1@64 = 26：组宽 12+2+26 = 40，血条内容"25"级数字仍可读
-	var group_y := -s / 2.0 + 3.0  # 组顶贴色块内部顶缘（色块顶 = -s/2）
-	var group_h := hp_h + bar_gap + 6  # HP 条 + 间隙 + MP 条几何高 = 芯片拉高目标（max_mp=0 也保持同高）
-	var bar_x := -((chip_box + gap + bar_w) / 2.0) + chip_box + gap  # 血条/蓝条左缘（组水平居中）
+	var bar_w := cell_size * size - 20  # 条宽（1×1@64 = 44 / 2×2@64 = 108，随体型线性放大）
+	var group_h := hp_h + bar_gap + 4  # HP 条 + 间隙 + MP 条几何高 = 芯片拉高目标（max_mp=0 也保持同高；MP 条高 4）
+	_bar_group_h = group_h
+	var group_top := -cell_size * size / 2.0 + 4.0 - group_h  # 组顶：组底 = footprint 顶缘 + 4（沉入自身格子，微遮自身不遮上方）
+	var total := chip_box + gap + bar_w  # 条组总宽（1×1 = 56）
+	var chip_x := -total / 2.0  # 芯片左缘（组水平居中）
+	var bar_x := chip_x + chip_box + gap  # 血条/蓝条左缘
+	# 悬浮衬底（P0-1：压地形/贴图，保证条在任何底色上可读；chrome 恒定不参与置灰）
+	_bar_plate = ColorRect.new()
+	_bar_plate.size = Vector2(total + 6, group_h + 6)
+	_bar_plate.position = Vector2(chip_x - 3, group_top - 3) + vo
+	_bar_plate.color = BAR_PLATE
+	_bar_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar_plate.z_index = 1  # 条组统一提至 z=1（贴图/色块 z=0 之上）：被上方单位压住时 UI 仍盖过其角色（2026-11-08 实机反馈）
+	add_child(_bar_plate)
 	# HP 条（上）：大型单位底框用金色当 2px 框（内缩 2 的暗底 + 内缩 3 的填充）
 	_hp_bar_bg = ColorRect.new()
 	_hp_bar_bg.size = Vector2(bar_w, hp_h)
-	_hp_bar_bg.position = Vector2(bar_x, group_y) + vo
+	_hp_bar_bg.position = Vector2(bar_x, group_top) + vo
 	if is_boss:
 		_hp_bar_bg.color = Color(1.0, 0.82, 0.25)  # Boss 金框（稀有度优先于队伍色；Boss 恒敌，金框+红填充不冲突）
 	else:
 		_hp_bar_bg.color = HP_FRAME_PLAYER if team == "player" else HP_FRAME_ENEMY  # P3 第二层：条底 = 暗化队伍色（保阵营色相，暗底衬亮填充）
 	_hp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_bar_bg.z_index = 1  # 同条组 z=1（低于棋盘角标 2/光标 3/标记 4，高于一切单位贴图）
 	add_child(_hp_bar_bg)
 	if is_boss:
 		var inner := ColorRect.new()  # 金框内的暗底
@@ -243,31 +288,51 @@ func _build_visuals() -> void:
 	_hp_bar_fill.color = HP_FILL_PLAYER if team == "player" else HP_FILL_ENEMY  # P3 第三层：填充分阵营（己绿/敌红）
 	_hp_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar_bg.add_child(_hp_bar_fill)
-	# HP 数字：右对齐贴条右端内侧——填充从左涨、空血段恒在右，数字常驻暗底上，
-	# 不遮填充（居中大字+2px 描边曾把 26px 窄条的绿填充遮没；白字 1px 黑描边暗底可读）
-	_hp_text = Label.new()
-	_hp_text.text = str(hp)
-	_hp_text.add_theme_font_size_override("font_size", hp_h - (6 if is_boss else 4))
-	_hp_text.add_theme_color_override("font_color", Color(0.95, 0.97, 0.95))
-	_hp_text.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.06))
-	_hp_text.add_theme_constant_override("outline_size", 2 if is_boss else 1)
-	_hp_text.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hp_text.offset_right = -3
-	_hp_text.offset_left = -14  # 数字盒右端对齐（窄盒防长数字溢出条外）
-	_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hp_bar_bg.add_child(_hp_text)
-	_refresh_hp_bar()
-	# P3 第一层识别：职业图标芯片——血条组左端竖条卡（宽 12、高 = 血条+蓝条总高），2px 队伍色边框（玩家蓝 / 敌人红），
+	# 护盾覆盖段（P0-2：TFT/LOL 式）——血条空血段上的白段，起点 = 填充末端（随 HP 刷新位移），
+	# 宽 = shield/max_hp × 内宽、右缘钳在条尾（hp+shield 可超上限，溢出部分不绘制）；无盾即宽 0，条组几何永不伸缩/跳动
+	_shield_overlay = ColorRect.new()
+	_shield_overlay.color = SHIELD_FILL
+	_shield_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_bar_bg.add_child(_shield_overlay)
+	# 伤害预览段（2026-11-09）：结算前后差值段——掉血 = 半透明红（_process 闪烁），
+	# 治疗 = 半透明绿；压在填充段之上、分段刻度之下（刻度任何状态下可见）。显隐由预览态驱动
+	_hp_preview_seg = ColorRect.new()
+	_hp_preview_seg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_preview_seg.visible = false
+	_hp_bar_bg.add_child(_hp_preview_seg)
+	_refresh_hp_bar()  # 同时刷新护盾覆盖段起点与数值浮签
+	# 分段刻度 ×3（压整条，置于护盾覆盖段之上——刻度在任何状态下可见；几何恒定，构建期一次到位）
+	var tick_inner := bar_w - 2.0 * _hp_inset
+	for k: int in range(1, 4):
+		var tick := ColorRect.new()
+		tick.size = Vector2(1, hp_h - 2.0 * _hp_inset)
+		tick.position = Vector2(_hp_inset + tick_inner * k / 4.0, _hp_inset)
+		tick.color = BAR_TICK
+		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hp_bar_bg.add_child(tick)
+	# 伤害预览击杀标记（2026-11-09）：确定击杀时血条上方红×，与预览段同步显隐
+	_hp_preview_kill = Label.new()
+	_hp_preview_kill.text = "×"
+	_hp_preview_kill.add_theme_font_size_override("font_size", 28 if is_boss else 20)
+	_hp_preview_kill.add_theme_color_override("font_color", Color(0.95, 0.12, 0.10))
+	_hp_preview_kill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hp_preview_kill.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hp_preview_kill.size = Vector2(30, 28)
+	_hp_preview_kill.position = Vector2(-15, group_top - 32) + vo  # 血条组正上方，水平居中于视觉中心
+	_hp_preview_kill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_preview_kill.z_index = 2  # 盖过其他单位 z=1 条组，红×不被相邻血条压住
+	_hp_preview_kill.visible = false
+	add_child(_hp_preview_kill)
+	# P3 第一层识别：职业图标芯片——条组左端竖条卡（宽 10、高 = 血条+蓝条总高），2px 队伍色边框（玩家蓝 / 敌人红），
 	# 芯片内 = 职业图标（icon_db skills/<class_id>，与底部抽屉天赋芯片同一回退链）→ 职业名首字兜底。
 	# 信息挂在单位自身状态条组上，不污染棋盘地面（2026-11-01：替代已撤的"脚底队伍色带"，HD2D 观感）。
 	_class_chip = PanelContainer.new()
-	_class_chip.size = Vector2(chip_box, group_h)  # 宽 12、高 = 血条+蓝条总高（垂直拉满，顶底与两条对齐）
-	_class_chip.position = Vector2(bar_x - chip_box - gap, group_y) + vo  # 顶对齐血条顶
+	_class_chip.size = Vector2(chip_box, group_h)  # 宽 10、高 = 血条+蓝条总高（垂直拉满，顶底与两条对齐）
+	_class_chip.position = Vector2(chip_x, group_top) + vo  # 顶对齐血条顶
 	_class_chip.add_theme_stylebox_override("panel",
 		UITheme.chip_style(Color(0.10, 0.12, 0.10), COLOR_PLAYER if team == "player" else COLOR_ENEMY))
 	_class_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_class_chip.z_index = 1  # 同条组 z=1
 	var class_tex: Texture2D = icon_db.get_icon(IconDB.CATEGORY_SKILLS, class_id) if icon_db != null else null
 	if class_tex != null:
 		var icon_rect := TextureRect.new()
@@ -289,20 +354,23 @@ func _build_visuals() -> void:
 		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_class_chip.add_child(ch)
 	add_child(_class_chip)
-	# MP 条（下，与 HP 条间隙 1px 贴紧，高度恒定 6 = 4 填充 + 2 暗边，几何不随 max_mp 变化）
+	# MP 条（下，与 HP 条间隙 1px 贴紧，高度恒定 4 = 2 填充 + 2 暗边，几何不随 max_mp 变化；五调回退 3→4）
 	if max_mp > 0:
 		_mp_bar_bg = ColorRect.new()
-		_mp_bar_bg.size = Vector2(bar_w, 6)
-		_mp_bar_bg.position = Vector2(bar_x, group_y + hp_h + bar_gap) + vo
+		_mp_bar_bg.size = Vector2(bar_w, 4)
+		_mp_bar_bg.position = Vector2(bar_x, group_top + hp_h + bar_gap) + vo
 		_mp_bar_bg.color = Color(0.06, 0.06, 0.08)
 		_mp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_mp_bar_bg.z_index = 1  # 同条组 z=1
 		add_child(_mp_bar_bg)
 		_mp_bar_fill = ColorRect.new()
 		_mp_bar_fill.position = Vector2(1, 1)
-		_mp_bar_fill.color = Color(0.30, 0.55, 1.00)
+		_mp_bar_fill.color = MP_FILL  # P0-4：提亮一档，暗底上对比更清晰
 		_mp_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_mp_bar_bg.add_child(_mp_bar_fill)
 		_refresh_mp_bar()
+	# 精确数值（HP/盾/蓝）由点击后的信息抽屉承担——战场条组不再做数值浮签（2026-11-08 实机反馈撤销 P1-A：
+	# 点击即见角色信息面板，浮签属重复信息）；条组只负责比例 + 刻度 + 护盾覆盖段的态势读数
 
 	# 贴图渲染层：压在色块之上、选中框/HP 标签/状态条组之下（后三者照常显示）
 	# Sprite2D 默认居中于 position（锚点格中心），大单位需手动移到 footprint 视觉中心
@@ -324,6 +392,7 @@ func _build_visuals() -> void:
 	_buff_marks = HBoxContainer.new()
 	_buff_marks.add_theme_constant_override("separation", 2)
 	_buff_marks.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 不拦截棋盘点击
+	_buff_marks.z_index = 1  # 头顶 UI 同条组 z=1（高于一切单位贴图）
 	add_child(_buff_marks)
 	refresh_buff_marks()
 
@@ -351,6 +420,23 @@ func face_toward(cell: Vector2i) -> void:
 		facing = Facing.RIGHT if d.x > 0 else Facing.LEFT
 	else:
 		facing = Facing.DOWN if d.y > 0 else Facing.UP
+	_update_sprite()
+
+
+## 直接按方向向量设置面向（face_toward 的格点版对 1×1 之外的侧面格有主轴歧义，方向选择用本函数）：
+## 巨浪类"选四向施法"在结算前调用，面积函数（targeting 口径）读 facing 即得所选方向
+func face_dir(d: Vector2i) -> void:
+	match d:
+		Vector2i(1, 0):
+			facing = Facing.RIGHT
+		Vector2i(-1, 0):
+			facing = Facing.LEFT
+		Vector2i(0, 1):
+			facing = Facing.DOWN
+		Vector2i(0, -1):
+			facing = Facing.UP
+		_:
+			return
 	_update_sprite()
 
 
@@ -412,8 +498,7 @@ func _update_sprite() -> void:
 				_sprite.visible = false
 			if _body != null:
 				_body.visible = false
-			var target := float(cell_size * size - 10)
-			_anim.scale = Vector2(target / float(_anim_tex_size), target / float(_anim_tex_size))
+			# 缩放由 _refresh_anim_direction -> _apply_anim_scale 按动画实际帧边长设定
 			_anim.visible = true
 			_refresh_anim_direction()
 		return
@@ -444,7 +529,8 @@ func _update_sprite() -> void:
 
 ## 选中状态框显隐：四边细框同步开关（大单位 = 整只 footprint 外轮廓高亮）
 ## 同时刷新白框——行动选中变化时白框让位/恢复（黄框优先级高于白框）
-## P1：选中时开启呼吸动画（_process 正弦脉动），取消选中立即停表复位透明度
+## P1：选中时开启呼吸动画（_pulse_t 归零），取消选中立即停表复位透明度；
+## 开表口径统一走 _process_gate（选中 or 晃动 or 伤害预览闪烁）
 func set_selected(value: bool) -> void:
 	_selected = value
 	for r: ColorRect in _border_segs:
@@ -452,18 +538,55 @@ func set_selected(value: bool) -> void:
 		r.modulate = Color.WHITE
 	if value:
 		_pulse_t = 0.0
-	set_process(value)
+	_process_gate()
 	_refresh_info_border()
 
 
-## 选中呼吸动画（P1）：选中框透明度 0.72~1.0 正弦脉动（约 1.8s 周期），仅选中时运行
+## _process 三职责：① 选中呼吸脉动（选中框透明度 0.72~1.0 正弦，约 1.8s 周期）；
+## ② 激活态呼吸晃动（贴图/序列帧层正弦微晃）；③ 伤害预览段闪烁（半透明红/绿段 alpha 脉动）——三者独立门控
 func _process(delta: float) -> void:
+	if _sway_active:
+		_sway_t += delta
+		# 纵向 0~−AMP 起伏（只向上抬、不向下沉，呼吸式），横向半频 ±AMP 微摆
+		var off := Vector2(SWAY_AMP_X * sin(_sway_t * SWAY_SPEED * 0.5),
+			-SWAY_AMP_Y * (0.5 + 0.5 * sin(_sway_t * SWAY_SPEED)))
+		if _anim != null:
+			_anim.position = _visual_offset() + off
+		if _sprite != null:
+			_sprite.position = _visual_offset() + off
+	# 伤害预览段闪烁：失血/恢复段以约 1.1s 周期在 0.15~0.85 间脉动（静态缺口感 + 克制噪音的平衡点）
+	if _hp_preview_remain >= 0 and _hp_preview_seg != null and _hp_preview_seg.visible:
+		_hp_preview_t += delta
+		_hp_preview_seg.modulate.a = 0.5 + 0.35 * sin(_hp_preview_t * 5.5)
 	if not _selected:
 		return
 	_pulse_t += delta
 	var a := 0.72 + 0.28 * sin(_pulse_t * 3.5)
 	for r: ColorRect in _border_segs:
 		r.modulate.a = a
+
+
+## 呼吸晃动开关统一出口（refresh_tint 里 moved 变化 / play_action(death) 调用）：
+## 激活 = 未行动且未阵亡；冻结时相位清零、贴图层偏移归位（vo = 视觉中心基准），
+## _process 仅在"选中 or 晃动"时开表——关闭晃动且未选中时彻底停表零开销
+func _update_sway() -> void:
+	var active := not moved and not _anim_dead
+	if active == _sway_active:
+		return
+	_sway_active = active
+	if not active:
+		_sway_t = 0.0
+		var base := _visual_offset()
+		if _anim != null:
+			_anim.position = base
+		if _sprite != null:
+			_sprite.position = base
+	_process_gate()
+
+
+## _process 开表统一口径：选中 or 晃动 or 伤害预览闪烁
+func _process_gate() -> void:
+	set_process(_sway_active or _selected or _hp_preview_remain >= 0)
 
 
 ## 信息查看白框开关：与行动选中黄框互斥展示（优先级见 _refresh_info_border）
@@ -491,7 +614,7 @@ func refresh_tint() -> void:
 		_sprite.modulate = _body.modulate if _body != null else Color.WHITE
 	if _anim != null:
 		_anim.modulate = _body.modulate if _body != null else Color.WHITE
-	# P2：血蓝条随整组降饱和（HP 数字是条内子节点，随底框一并处理）
+	# P2：血蓝条随整组降饱和（护盾覆盖段/刻度是血条子节点，随 _hp_bar_bg 一并降饱和，无需单列）
 	if _hp_bar_bg != null:
 		_hp_bar_bg.modulate = _body.modulate if _body != null else Color.WHITE
 	if _mp_bar_bg != null:
@@ -499,29 +622,119 @@ func refresh_tint() -> void:
 	# P3：职业图标芯片随整组降饱和（已行动单位连阵营标识一并变暗，"已行动"整组一致）
 	if _class_chip != null:
 		_class_chip.modulate = _body.modulate if _body != null else Color.WHITE
+	# 呼吸晃动随行动状态联动：moved=true（行动结束置灰）→ 冻结回正；回合开始复位 → 重新晃起
+	_update_sway()
 
 
-## 受到伤害并刷新 HP 显示与 HP 条
+## 受到伤害并刷新 HP 条、护盾覆盖段与数值浮签
+## 护盾先行吸收（罡气等伤害修正已在 combat_resolver.strike 公式层结算，这里只负责扣减）：
+## 伤害穿透护盾的差额才扣 HP；护盾扣减不单独飘字（与伤害飘字同帧，避免双重数字噪音）
 func take_damage(amount: int) -> void:
+	if shield > 0 and amount > 0:
+		var absorbed := mini(shield, amount)
+		shield -= absorbed
+		amount -= absorbed
+		refresh_shield_bar()  # 护盾被吸收：覆盖白段同步缩短（宽 0 即无痕，条组几何不动）
 	hp = maxi(0, hp - amount)
-	if _hp_text != null:
-		_hp_text.text = str(hp)
 	_refresh_hp_bar()
 
 
-## 受到治疗并刷新 HP 显示与 HP 条（不会超过 max_hp）
+## 受到治疗并刷新 HP 条（不会超过 max_hp）
 func heal(amount: int) -> void:
 	hp = mini(max_hp, hp + amount)
-	if _hp_text != null:
-		_hp_text.text = str(hp)
 	_refresh_hp_bar()
 
 
-## 刷新 HP 绿条填充段宽度（按内宽 = 条宽 − 2×_hp_inset 的比例；inset 给暗边/金框留位）
+## 刷新 HP 绿条填充段宽度（按内宽 = 条宽 − 2×_hp_inset 的比例；inset 给暗边/金框留位）；
+## 同时刷新护盾覆盖段起点（= 填充末端，随 HP 缩短自动左移让位）
 func _refresh_hp_bar() -> void:
 	if _hp_bar_fill != null and max_hp > 0:
 		var inner_w := _hp_bar_bg.size.x - 2.0 * _hp_inset
 		_hp_bar_fill.size = Vector2(inner_w * float(hp) / float(max_hp), _hp_bar_bg.size.y - 2.0 * _hp_inset)
+	_refresh_shield_overlay()
+
+
+## 获得护盾（土石/石拒/岩林经 skill_executor 调用本口，不直接改 shield 字段），刷新护盾覆盖段
+## 可叠加累计，但封顶 = max_hp 的 100%（2026-11-08 规则）：超出部分丢弃，覆盖段永不会因叠盾无故顶满
+func add_shield(amount: int) -> void:
+	shield = clampi(shield + amount, 0, max_hp)
+	refresh_shield_bar()
+
+
+## 刷新护盾覆盖段（P0-2：TFT/LOL 式白段压在血条空血段上，不再独立成条）
+func refresh_shield_bar() -> void:
+	_refresh_shield_overlay()
+
+
+## 护盾覆盖段几何（独立小函数：_refresh_hp_bar 与 refresh_shield_bar 共用入口）
+## 起点 = 血条填充末端；宽 = shield/max_hp × 内宽，但**右缘钳死在条尾**——
+## hp+shield 可超过 max_hp（护盾封顶只看盾值本身），不钳制会溢出血条（2026-11-08 实机反馈修复）；
+## 溢出部分不绘制，受击掉血腾出空血段后白段自动延伸补齐，视觉上"盾一直在吸收"无跳变
+func _refresh_shield_overlay() -> void:
+	if _shield_overlay == null or _hp_bar_bg == null or max_hp <= 0:
+		return
+	var inner_w := _hp_bar_bg.size.x - 2.0 * _hp_inset
+	var inner_h := _hp_bar_bg.size.y - 2.0 * _hp_inset
+	var hp_w := inner_w * float(hp) / float(max_hp)
+	var room := maxf(0.0, inner_w - hp_w)  # 空血段剩余宽度 = 白段可用上限
+	_shield_overlay.position = Vector2(_hp_inset + hp_w, _hp_inset)
+	_shield_overlay.size = Vector2(minf(inner_w * clampf(float(shield) / float(max_hp), 0.0, 1.0), room), inner_h)
+
+
+# ---- 伤害/治疗预览（2026-11-09 交互改版：范围技选中时血条外显"结算后状态"） ----
+## 开启预览：remain = 结算后血量（伤害 = max(0, hp−dmg)，治疗 = min(max_hp, hp+amount)）；
+## lethal = 确定击杀（红×外显，仅伤害预览有意义）；heal = 治疗预览（绿段，无红×）。
+## 预览态填充段改显"结算后"血量，差值段以半透明红（闪烁）/绿表达——数值由调用方按与结算
+## 同口径的公式算好传入（main._aoe_bar_preview），本函数只做表现，不算账
+func set_hp_preview(remain: int, lethal := false, heal := false) -> void:
+	_hp_preview_remain = remain
+	_hp_preview_heal = heal
+	_hp_preview_lethal = lethal and not heal
+	_hp_preview_t = 0.0
+	_apply_hp_preview()
+	_process_gate()
+
+
+## 关闭预览：填充段/护盾覆盖段归位真实血量，差值段与红×收起
+func clear_hp_preview() -> void:
+	if _hp_preview_remain < 0:
+		return
+	_hp_preview_remain = -1
+	_hp_preview_heal = false
+	_hp_preview_lethal = false
+	_refresh_hp_bar()  # 填充段与护盾覆盖段归位
+	if _shield_overlay != null:
+		_shield_overlay.visible = true
+	if _hp_preview_seg != null:
+		_hp_preview_seg.visible = false
+		_hp_preview_seg.modulate = Color.WHITE
+	if _hp_preview_kill != null:
+		_hp_preview_kill.visible = false
+	_process_gate()
+
+
+## 预览态几何：填充段显示结算后血量；差值段 = 真实血量与结算后血量之间的区间
+## （起点 = 两者较小者，终点 = 较大者；掉血从左缘闪红，治疗从右缘泛绿）；
+## 护盾覆盖段预览态隐藏（受击先扣盾的细粒度不进预览，缺口语义已够）
+func _apply_hp_preview() -> void:
+	if _hp_preview_remain < 0 or _hp_bar_bg == null or max_hp <= 0:
+		return
+	var inner_w := _hp_bar_bg.size.x - 2.0 * _hp_inset
+	var inner_h := _hp_bar_bg.size.y - 2.0 * _hp_inset
+	var shown := clampi(_hp_preview_remain, 0, max_hp)
+	var from := minf(float(hp), float(shown))   # 差值段起点
+	var to := maxf(float(hp), float(shown))     # 差值段终点
+	_hp_bar_fill.size = Vector2(inner_w * float(shown) / float(max_hp), inner_h)
+	if _shield_overlay != null:
+		_shield_overlay.visible = false
+	if _hp_preview_seg != null:
+		_hp_preview_seg.position = Vector2(_hp_inset + inner_w * from / float(max_hp), _hp_inset)
+		_hp_preview_seg.size = Vector2(inner_w * (to - from) / float(max_hp), inner_h)
+		_hp_preview_seg.color = Color(0.55, 0.95, 0.55, 0.85) if _hp_preview_heal \
+			else Color(1.0, 0.25, 0.20, 0.85)  # 基准 alpha 由 _process 脉动调制
+		_hp_preview_seg.visible = to > from
+	if _hp_preview_kill != null:
+		_hp_preview_kill.visible = _hp_preview_lethal
 
 
 ## 消耗法力值：不足返回 false 且不扣；成功扣除并刷新蓝条
@@ -549,9 +762,9 @@ func _apply_passives(defs: Dictionary) -> void:
 		if not defs.has(sid):
 			continue
 		var sdef: Dictionary = defs[sid]
-		if str(sdef.get("type", "active")) != "passive":
+		if str(sdef.get("gameplay", {}).get("type", "active")) != "passive":
 			continue
-		for eff: Variant in sdef.get("effects", []):
+		for eff: Variant in sdef.get("gameplay", {}).get("effects", []):
 			if typeof(eff) != TYPE_DICTIONARY:
 				continue
 			match str(eff.get("kind", "")):
@@ -570,30 +783,41 @@ func _apply_passives(defs: Dictionary) -> void:
 ## 红线：战斗公式 / AI 评估 / 面板展示一律经 eff_* 读属性，禁止裸读基础值
 ## （buff 从不改写基础值，到期无需回减——eff_* 按需计算，天然免疫撤销算错账）
 
-## 施加 buff（def = buffs.json 条目，source = 施加者单位名）：按 stack 规则处理
+## 施加 buff（def = ability-db 仓库条目：duration/stack/max_stack 在 params，modifiers/debuff 在 gameplay；
+## source = 施加者单位名；attacker = 施加者单位引用（DoT 快照其攻击用，可空））：按 stack 规则处理
 ## replace = 同 id 覆盖（旧实例移除）；refresh = 保留首次实例、剩余回合重置；stack = 并存（达 max_stack 上限忽略）
-func add_buff(def: Dictionary, source: String) -> void:
+func add_buff(def: Dictionary, source: String, attacker: Unit = null) -> void:
 	var bid := str(def.get("id", ""))
-	match str(def.get("stack", "replace")):
+	var params: Dictionary = def.get("params", {})
+	match str(params.get("stack", "replace")):
 		"refresh":
 			for b: BattleBuff in buffs:
 				if b.id == bid:
-					b.remaining = int(def.get("duration", 1))  # 重置剩余回合；来源保持首次施加者
+					b.remaining = int(params.get("duration", 1))  # 重置剩余回合；来源保持首次施加者
 					refresh_buff_marks()
 					return
-			buffs.append(BattleBuff.create(def, source))
+			buffs.append(_new_buff(def, source, attacker))
 		"stack":
 			var same := 0
 			for b: BattleBuff in buffs:
 				if b.id == bid:
 					same += 1
-			if same >= int(def.get("max_stack", 3)):
+			if same >= int(params.get("max_stack", 3)):
 				return  # 达叠加上限：忽略本次施加
-			buffs.append(BattleBuff.create(def, source))
+			buffs.append(_new_buff(def, source, attacker))
 		_:  # replace
 			remove_buff(bid)
-			buffs.append(BattleBuff.create(def, source))
+			buffs.append(_new_buff(def, source, attacker))
 	refresh_buff_marks()
+
+
+## 构建 buff 实例：DoT 类（gameplay.dot.scale）快照施加者攻击力为固定伤害值（施加后不受双方属性变化影响）
+func _new_buff(def: Dictionary, source: String, attacker: Unit) -> BattleBuff:
+	var b := BattleBuff.create(def, source)
+	var dot: Dictionary = def.get("gameplay", {}).get("dot", {})
+	if not dot.is_empty() and attacker != null and is_instance_valid(attacker):
+		b.power = int(round(attacker.eff_atk() * float(dot.get("scale", 0.0))))
+	return b
 
 
 ## 移除指定 id 的全部 buff；返回是否移除了实例
@@ -608,7 +832,8 @@ func remove_buff(bid: String) -> bool:
 	return false
 
 
-## 回合边界统一衰减（main 回合循环调用，与冷却 -1 同一处、同一边界定义）：
+## 行动结束衰减（main.action_end_upkeep 调用，buff 时钟 = 携带者自己的行动数，
+## 2026-11-08 起替代旧的"队伍回合开始统一衰减"）：
 ## 剩余回合 -1，归零移除；返回是否有 buff 到期（调用方按需刷新展示）
 func tick_buffs() -> bool:
 	var expired := false
@@ -640,7 +865,7 @@ func _eff_stat(base: int, stat: String) -> int:
 	var add := 0
 	var mul := 1.0
 	for b: BattleBuff in buffs:
-		for m: Variant in b.def.get("modifiers", []):
+		for m: Variant in b.def.get("gameplay", {}).get("modifiers", []):
 			if typeof(m) != TYPE_DICTIONARY or str(m.get("stat", "")) != stat:
 				continue
 			if str(m.get("op", "add")) == "mul":
@@ -648,6 +873,89 @@ func _eff_stat(base: int, stat: String) -> int:
 			else:
 				add += int(m.get("value", 0))
 	return int(round((base + add) * mul))
+
+
+## 移动力修正出口：疑兵之计（gameplay.no_move）封印移动 = 0；否则基础值 + buff 修正（迟滞-1/振奋+1）
+## 战斗公式/AI/移动显示统一经本函数，禁止裸读 move（与 eff_atk 同红线）
+func eff_move() -> int:
+	if buff_flag("no_move") != null:
+		return 0
+	return _eff_stat(move, "move")
+
+
+## buff gameplay 标记查询：返回第一个携带该标记的 buff 的标记值（无则 null）。
+## 供状态机制读取：no_crit（致盲）/no_move（疑兵）/dmg_dealt_mul（无力）/dmg_taken_mul（罡气）/remove_on/dot
+func buff_flag(key: String) -> Variant:
+	for b: BattleBuff in buffs:
+		if b.def.get("gameplay", {}).has(key):
+			return b.def["gameplay"][key]
+	return null
+
+
+## 造成/受到伤害倍率（无力/罡气，多条相乘；无则 1.0）——combat_resolver.strike 公式层调用
+func damage_dealt_mul() -> float:
+	var m := 1.0
+	for b: BattleBuff in buffs:
+		var v: Variant = b.def.get("gameplay", {}).get("dmg_dealt_mul", null)
+		if v != null:
+			m *= float(v)
+	return m
+
+
+func damage_taken_mul() -> float:
+	var m := 1.0
+	for b: BattleBuff in buffs:
+		var v: Variant = b.def.get("gameplay", {}).get("dmg_taken_mul", null)
+		if v != null:
+			m *= float(v)
+	return m
+
+
+## 移除所有 gameplay[key] == value 的 buff（触发式状态：钝刃/锐意 remove_on=attack、
+## 无力 remove_on=deal_damage、罡气/疑兵 remove_on=take_damage）；返回是否有移除
+func remove_buffs_by_flag(key: String, value: String) -> bool:
+	var removed := false
+	for i: int in range(buffs.size() - 1, -1, -1):
+		if str(buffs[i].def.get("gameplay", {}).get(key, "")) == value:
+			buffs.remove_at(i)
+			removed = true
+	if removed:
+		refresh_buff_marks()
+	return removed
+
+
+## 是否携带指定 id 的 buff
+func has_buff(bid: String) -> bool:
+	for b: BattleBuff in buffs:
+		if b.id == bid:
+			return true
+	return false
+
+
+## 身上减益类 buff 数量（params.debuff=true；咒法"目标每携带1个负面状态"判定用）
+func count_debuffs() -> int:
+	var n := 0
+	for b: BattleBuff in buffs:
+		if bool(b.def.get("params", {}).get("debuff", false)):
+			n += 1
+	return n
+
+
+## 行动结束 DoT（火炎）：快照伤害总和；clear_dot 在结算后调用（DoT 触发即消耗，不跨多次行动）
+func dot_damage() -> int:
+	var total := 0
+	for b: BattleBuff in buffs:
+		if b.def.get("gameplay", {}).has("dot"):
+			total += int(b.power)
+	return total
+
+
+## 移除全部 DoT 类 buff（结算后消耗）
+func clear_dot() -> void:
+	for i: int in range(buffs.size() - 1, -1, -1):
+		if buffs[i].def.get("gameplay", {}).has("dot"):
+			buffs.remove_at(i)
+	refresh_buff_marks()
 
 
 ## 刷新脚下 MP 蓝条填充段宽度（按内宽 = 条宽-2 的比例，填充不盖边框）
@@ -671,15 +979,16 @@ func refresh_buff_marks() -> void:
 	# 行宽纯算术（16×N + 间隙 2×(N-1)）：容器布局在下一帧才排序，不读 child.size
 	var n := buffs.size()
 	var w := n * 16.0 + maxi(0, n - 1) * 2.0
-	# 行底 = 色块顶(-cell_size×size/2 + 6) 上方再抬 6px → 行顶 = -cell_size×size/2 - 16，整行水平居中于视觉中心
-	var top := -cell_size * size / 2.0 - 16.0
+	# 行底贴条组衬底顶上方 4px（条组随五调下沉后 buff 行同步下移，不与衬底/血条重叠）；
+	# 衬底顶 = -cell_size×size/2 + 4 − 条组高 − 3，整行水平居中于视觉中心
+	var top := -cell_size * size / 2.0 + 4.0 - _bar_group_h - 3.0 - 4.0 - 16.0
 	_buff_marks.position = Vector2(-w / 2.0, top) + _visual_offset()
 	_buff_marks.visible = n > 0
 
 
 ## 单个 buff 指示块：暗底 16×16 Panel + 2px 语义色边框（debuff 红 / 增益绿）+ 剩余回合数字
 func _make_buff_mark(b: BattleBuff) -> Panel:
-	var border := Color(0.95, 0.35, 0.35) if bool(b.def.get("debuff", false)) else Color(0.40, 0.90, 0.50)
+	var border := Color(0.95, 0.35, 0.35) if bool(b.def.get("params", {}).get("debuff", false)) else Color(0.40, 0.90, 0.50)
 	var p := Panel.new()
 	p.custom_minimum_size = Vector2(16, 16)
 	var sb := StyleBoxFlat.new()
@@ -708,6 +1017,12 @@ func _make_buff_mark(b: BattleBuff) -> Panel:
 const ANIM_ACTIONS := ["idle", "move", "attack", "cast", "hit", "death"]
 const ANIM_FPS_DEFAULT := 8
 
+# 激活态呼吸晃动参数：纵向只向上抬 0~−2px（呼吸式起伏），横向半频 ±1px 微摆，
+# 角速度 2×TAU rad/s = 0.5s 周期——幅度克制（格子 64px 的 ~3%），叠加在 idle 帧动画之上
+const SWAY_AMP_Y := 2.0
+const SWAY_AMP_X := 1.0
+const SWAY_SPEED := TAU * 2.0
+
 
 ## 播放动作（公开口，main/AI/结算链调用）：非循环动作播完自动回 idle，death 停末帧且拒绝再切换；
 ## 无动画层（静态贴图/色块回退）时零副作用——所有调用点无需判空
@@ -721,6 +1036,7 @@ func play_action(action: String) -> void:
 	_anim_action = action
 	if action == "death":
 		_anim_dead = true
+		_update_sway()  # 阵亡即冻结呼吸晃动（_anim_dead 使 active=false 并回正偏移）
 	_refresh_anim_direction()
 	if not _anim.is_playing():
 		_anim.play()
@@ -803,6 +1119,7 @@ func _add_anim(frames: SpriteFrames, name: String, tex: Texture2D, flip: bool) -
 	if fw <= 0 or img.get_width() % fw != 0:
 		fw = img.get_width()
 	_anim_tex_size = fw
+	_anim_tex_sizes[name] = fw   # 逐动画记录，切动画时按各自边长重算缩放
 	var count := maxi(1, img.get_width() / fw)
 	frames.add_animation(name)
 	var action := name.get_slice("_", 0)
@@ -834,6 +1151,7 @@ func _refresh_anim_direction() -> void:
 	if not _anim_frames.has_animation(name):
 		return
 	_anim.flip_h = bool(_anim_flip.get(name, false))
+	_apply_anim_scale(name)
 	if _anim.animation == name:
 		# animation 名相同 ≠ 正在播放：sprite_frames 赋值会把 animation 切到首条动画但不启动播放
 		# （出生帧即此态——不补这句 idle 永远静态，要等到首次 play_action 的兜底 play 才动）；
@@ -844,6 +1162,16 @@ func _refresh_anim_direction() -> void:
 	var f := _anim.frame
 	_anim.play(name)
 	_anim.frame = mini(f, _anim_frames.get_frame_count(name) - 1)
+
+
+## 混帧尺寸单位兼容：按所播动画的实际帧边长缩放到 cell_size*size-10，
+## 与新/旧美术条带像素尺寸无关（旧 32px 攻击帧与新 46px 移动帧共存时各有正确大小）
+func _apply_anim_scale(anim_name: String) -> void:
+	var fw := int(_anim_tex_sizes.get(anim_name, _anim_tex_size))
+	if fw <= 0:
+		return
+	var target := float(cell_size * size - 10)
+	_anim.scale = Vector2(target / float(fw), target / float(fw))
 
 
 ## 加载动画条带（同静态链探针：FileAccess 探真实文件 + ResourceLoader 验可加载，防缓存假阳性）
