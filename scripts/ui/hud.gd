@@ -1,16 +1,17 @@
 class_name HUD
 extends Node
-## HUD 门面（P1：组件拆分后的组装层）：顶栏 / 底部信息抽屉 / 指令菜单拆为 TopBar / InfoDrawer /
-## CommandMenu 三个自治组件，本类只负责装配 + 对外门面——main / save_system 的全部调用点与
+## HUD 门面（P1：组件拆分后的组装层）：顶栏 / 指令菜单 / 目标卡拆为 TopBar / CommandMenu /
+## ObjectiveHud 自治组件，角色信息三区（InfoDrawer / CharacterStatusPanel / SkillPanel）归
+## CharacterInfoWindow 自治——本类只负责装配 + 对外门面：main / save_system 的全部调用点与
 ## 拆分前一致（hud.* 方法名、end_turn_button / skill_button / message_label / ui_layer 直通变量），
 ## 换 UI 结构不改玩法代码。
 ## 分层（P1 §4.2）：ui_layer = LAYER_HUD(1) 放常驻控件；popup_layer = LAYER_POPUP(2) 放浮层
-## （预估面板 / 中央信息 / 图例气泡），杜绝浮层与常驻控件互压。
+## （预估面板 / 中央信息 / 图例气泡 / 角色信息窗口 / tooltip 层），杜绝互压。
+## 角色信息抽屉（2026-11-02 定版，用户口径：逻辑上一个界面、单底板横条）：底板 equipment_panel
+## （顶部标题带放单位名）│ 左区 InfoDrawer（头像/职业/血蓝经验）│ 中区 CharacterStatusPanel
+## （五维/天赋/Buff 信息栏）│ 右区 SkillPanel（主动/被动 frame 图标阵）——统一由 CharacterInfoWindow 开关/
+## 绑定单位/管白框。
 ## 样式一律经 UITheme 取；图标/头像一律经 icon_db 解析（本文件不探盘、不内联样式）。
-
-const INFO_BAR_W := InfoDrawer.INFO_BAR_W
-const DRAWER_W := InfoDrawer.DRAWER_W      # re-export：指令菜单底部避让钳制用
-const DRAWER_H := InfoDrawer.DRAWER_H
 
 # 语义色 re-export（GM 面板等外部取用保持来源唯一）
 const COLOR_BUFF := InfoDrawer.COLOR_BUFF
@@ -25,23 +26,24 @@ const LAYER_POPUP := 2
 var main: Main
 var icon_db: IconDB  # main 在 build() 前注入；图标/头像解析唯一出口
 
-var ui_layer: CanvasLayer      # LAYER_HUD：顶栏 / 抽屉 / 指令菜单
-var popup_layer: CanvasLayer   # LAYER_POPUP：预估面板（main 挂）/ 中央信息 / 图例气泡
+var ui_layer: CanvasLayer      # LAYER_HUD：顶栏 / 指令菜单 / 目标卡
+var popup_layer: CanvasLayer   # LAYER_POPUP：预估面板（main 挂）/ 中央信息 / 图例气泡 / 角色信息窗口 / tooltip 层
 var message_label: Label
 
 # 三个自治组件（本体在各自文件）
 var top_bar: TopBar
-var drawer: InfoDrawer
 var command_menu: CommandMenu
 var objectives: ObjectiveHud   # 批次④：目标卡 + 开局横幅（game_manager.objectives 展示层）
+
+# 角色信息窗口（三区拼合单窗口：左区 drawer / 中区 char_panel / 右区 skill_panel 归其自治）+ 悬停 tooltip 层
+var info_window: CharacterInfoWindow
+var tip_layer: TipLayer
 
 # 对外直通变量（调用点兼容：main / save_system 直接访问）
 var end_turn_button: Button:
 	get: return top_bar.end_turn_button
 var skill_button: Button:
 	get: return command_menu.skill_button
-var info_panel: PanelContainer:
-	get: return drawer.info_panel
 
 # 图例气泡（P1：首次进入 SELECTED / TARGETING 时一次性提示高亮语义，3s 自动隐去）
 var _legend_panel: PanelContainer
@@ -57,14 +59,13 @@ func build() -> void:
 	popup_layer.layer = LAYER_POPUP
 	main.add_child(popup_layer)
 
+	# 悬停 tooltip 层最先创建（command_menu 等 build 期即绑悬停；z_index 置顶不受创建顺序影响）
+	tip_layer = TipLayer.new()
+	tip_layer.build(popup_layer)
+
 	top_bar = TopBar.new()
 	top_bar.main = main
 	top_bar.build(ui_layer)
-
-	drawer = InfoDrawer.new()
-	drawer.main = main
-	drawer.icon_db = icon_db
-	drawer.build(ui_layer)
 
 	command_menu = CommandMenu.new()
 	command_menu.main = main
@@ -75,6 +76,12 @@ func build() -> void:
 	objectives = ObjectiveHud.new()
 	objectives.main = main
 	objectives.build(ui_layer)
+
+	# 角色信息窗口（左/中/右三区拼合，底板各用各的 UI 资源；开关与白框归本窗口自治）
+	info_window = CharacterInfoWindow.new()
+	info_window.main = main
+	info_window.icon_db = icon_db
+	info_window.build(popup_layer)
 
 	# 屏幕中央信息（胜利/失败/错误）：浮层，压过一切 HUD 元素
 	message_label = Label.new()
@@ -88,14 +95,15 @@ func build() -> void:
 	message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	popup_layer.add_child(message_label)
 
-	# 图例气泡（浮层，右下贴抽屉上方）：默认隐藏，show_legend 驱动
+	# 图例气泡（浮层，右下贴底边）：默认隐藏，show_legend 驱动
 	_legend_panel = PanelContainer.new()
 	_legend_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_legend_panel.offset_left = -500
 	_legend_panel.offset_right = -27
-	_legend_panel.offset_top = -DRAWER_H - UITheme.SPX(44)
-	_legend_panel.offset_bottom = -DRAWER_H - UITheme.SPX(12)
-	_legend_panel.add_theme_stylebox_override("panel", UITheme.panel_style())
+	_legend_panel.offset_top = -UITheme.SPX(56)
+	_legend_panel.offset_bottom = -UITheme.SPX(24)
+	_legend_panel.add_theme_stylebox_override("panel", UITheme.chrome_panel_style("quest_item_bar"))
+	UITheme.apply_chrome(_legend_panel)
 	_legend_panel.visible = false
 	_legend_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_legend_label = Label.new()
@@ -108,6 +116,18 @@ func build() -> void:
 
 # ---------------- 门面：全部直通/委托，调用点与拆分前一致 ----------------
 
+## 打开角色信息窗口（兼容出口：旧 [角色属性] 按钮 / 外部调用点同名委托）
+func show_character_status(u: Unit) -> void:
+	if info_window != null and u != null and is_instance_valid(u):
+		info_window.open(u)
+
+
+## 打开角色信息窗口（兼容出口：旧 [技能] 按钮 / 外部调用点同名委托）
+func show_skill_panel(u: Unit) -> void:
+	if info_window != null and u != null and is_instance_valid(u):
+		info_window.open(u)
+
+
 ## 顶部提示追加段统一入口（save_system 与 main 调用）
 func compose_hint(extra: String) -> void:
 	top_bar.compose_hint(extra)
@@ -118,9 +138,8 @@ func refresh_hint() -> void:
 	top_bar.refresh_hint()
 
 
-## 回合指示统一出口（目标卡回合行同步刷新）
+## 回合指示统一出口（2026-11-08：回合行已整合进目标卡首行，统一由目标卡刷新）
 func refresh_turn_label() -> void:
-	top_bar.refresh_turn_label()
 	if objectives != null:
 		objectives.refresh()
 
@@ -144,24 +163,28 @@ func show_error(text: String) -> void:
 	message_label.visible = true
 
 
-## 查看单位信息（白框归属管理）
+## 查看单位信息：角色信息窗口整体升起并绑定该单位（白框归属在窗口内统一管理）
 func view_unit_info(u: Unit) -> void:
-	drawer.view_unit_info(u)
+	if info_window != null:
+		info_window.open(u)
 
 
-## 收起底部抽屉（点空地/取消选中时）
+## 收起角色信息窗口（点空地/取消选中时）：整体收起 + 清白框
 func hide_info_panel() -> void:
-	drawer.hide_info_panel()
+	if info_window != null:
+		info_window.close_window()
 
 
-## 若底部抽屉正在显示该单位，则刷新其 HP/状态
+## 窗口打开中且正显示该单位 → 三区内容同刷（HP 变化/行动完毕等出口）
 func refresh_panel_if_showing(u: Unit) -> void:
-	drawer.refresh_panel_if_showing(u)
+	if info_window != null:
+		info_window.refresh(u)
 
 
-## 更新底部抽屉（全量重建可变内容）
+## 窗口打开中且正显示该单位 → 三区内容同刷（选中态变化出口，语义同 refresh_panel_if_showing）
 func update_info_panel(u: Unit) -> void:
-	drawer.update_info_panel(u)
+	if info_window != null:
+		info_window.refresh(u)
 
 
 ## 切换指令菜单内容：command = 攻击/技能/待机；skill = 每技能一行 + 返回
@@ -171,7 +194,7 @@ func switch_menu_content(mode: String) -> void:
 
 ## 弹出指令菜单（跟随单位屏幕坐标，钳制窗口内；抽屉升起时底部避让）
 func show_command_menu() -> void:
-	command_menu.show(drawer.info_panel.visible)
+	command_menu.show(info_window != null and info_window.window.visible)
 
 
 func hide_command_menu() -> void:

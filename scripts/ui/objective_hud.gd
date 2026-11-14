@@ -1,11 +1,14 @@
 class_name ObjectiveHud
 extends Node
-## 关卡目标展示（批次④）：左上目标卡（折叠一行 / 点击展开详情）+ 开局目标横幅（3s 淡出）。
+## 关卡目标展示（批次④）：左上目标卡（回合行常显 + 折叠头 / 点击展开详情）+ 开局目标横幅（3s 淡出）。
+## 2026-11-08 整合：回合指示（敌/我 · 第N回合，原 top_bar.turn_label）并入本卡首行，
+## 整卡移至左上角 (20,20)（旧注释避让的小地图不存在，minimap_frame 仅为图标底板资源）。
 ## 数据源 = game_manager.objectives（关卡 JSON objectives 字段，game_manager 为唯一真相源）；
 ## 展示层不持有目标数据，setup 只记关卡名、刷新一律读 game_manager。
 
 var main: Main
 var card: PanelContainer
+var _turn_l: Label          # 首行常显：当前回合（敌/我 · 第N回合）
 var _header_btn: Button
 var _detail: VBoxContainer
 var _victory_l: Label
@@ -27,16 +30,22 @@ func build(ui_layer: CanvasLayer) -> void:
 func _build_card(ui_layer: CanvasLayer) -> void:
 	card = PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	card.offset_left = 20
-	card.offset_top = 67
-	card.offset_right = 500
-	card.offset_bottom = 120
+	card.offset_left = 20      # 左上角整卡（回合行 + 目标折叠头）
+	card.offset_top = 20
+	card.offset_right = 0      # 右/底 offset 0：尺寸由内容最小值决定（展开详情自动撑高）
+	card.offset_bottom = 0
 	card.add_theme_stylebox_override("panel", UITheme.panel_style())
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 3)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(root)
+	# 回合行（常显）：当前回合（敌/我 · 第N回合）
+	_turn_l = Label.new()
+	_turn_l.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
+	_turn_l.add_theme_color_override("font_color", UITheme.COLOR_TEXT)
+	_turn_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_turn_l)
 	# 折叠头（点击展开/收起详情）
 	_header_btn = Button.new()
 	_header_btn.flat = true
@@ -79,14 +88,22 @@ func refresh() -> void:
 	var obj: Dictionary = main.game_manager.objectives
 	var victory := _resolve(tr, str(obj.get("victory", "")))
 	var defeat := _resolve(tr, str(obj.get("defeat", "")))
+	# 首行：当前回合（敌/我 · 第N回合），敌我配色（UITheme 常量，与棋盘/信息面板同族）
+	var who := tr.plain("ui.top_bar.turn.player")
+	var who_color := UITheme.COLOR_TEAM_PLAYER
+	if main.game_manager.current == GameManager.Turn.ENEMY:
+		who = tr.plain("ui.top_bar.turn.enemy")
+		who_color = UITheme.COLOR_TEAM_ENEMY
+	_turn_l.text = tr.plain("ui.top_bar.turn.label", {"who": who, "n": main.game_manager.turn_no})
+	_turn_l.add_theme_color_override("font_color", who_color)
 	_header_btn.text = tr.plain("objective.card.header", {"victory": victory})
 	_victory_l.text = tr.plain("objective.card.victory", {"text": victory})
 	_defeat_l.text = tr.plain("objective.card.defeat", {"text": defeat})
 	var limit: int = int(obj.get("turn_limit", 0))
 	if limit > 0:
-		_limit_l.text = tr.plain("objective.card.limit", {"limit": limit, "n": main.game_manager.turn_no})
+		_limit_l.text = tr.plain("objective.card.limit", {"limit": limit})
 	else:
-		_limit_l.text = tr.plain("objective.card.no_limit", {"n": main.game_manager.turn_no})
+		_limit_l.text = tr.plain("objective.card.no_limit")
 
 
 ## 目标文本解析：objective.* key → 文案；非 key（旧档直存中文等）原样显示（兼容读档）
@@ -105,8 +122,9 @@ func _on_header_pressed() -> void:
 
 func _build_banner(ui_layer: CanvasLayer) -> void:
 	_banner = PanelContainer.new()
-	_banner.set_anchors_preset(Control.PRESET_CENTER)
+	_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_banner.add_theme_stylebox_override("panel", UITheme.panel_style())
+	UITheme.apply_chrome(_banner)
 	_banner.visible = false
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var root := VBoxContainer.new()
@@ -152,13 +170,15 @@ func show_opening_banner() -> void:
 		_banner_lines.add_child(l)
 	_banner.modulate = Color(1, 1, 1, 0)
 	_banner.visible = true
-	# 等一帧量出实际尺寸后居中（锚点 CENTER 是面板中心，offset 对称钳制）
+	# 等一帧量出实际尺寸后居中；父节点是 CanvasLayer（非容器），
+	# 显式左上角锚 + 手动按父层尺寸居中（PRESET_CENTER 的 offset 公式在此场景会把面板中心推到父层原点）
 	await _banner.get_tree().process_frame
 	if not is_instance_valid(_banner):
 		return
-	_banner.pivot_offset = _banner.size / 2.0
-	_banner.set_anchors_preset(Control.PRESET_CENTER)
-	_banner.position = -_banner.size / 2.0
+	_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	var bsize: Vector2 = _banner.size
+	_banner.position = (_banner.get_parent_area_size() - bsize) / 2.0
+	_banner.pivot_offset = bsize / 2.0
 	var tw := _banner.create_tween()
 	tw.tween_property(_banner, "modulate:a", 1.0, 0.25)
 	tw.tween_interval(2.2)

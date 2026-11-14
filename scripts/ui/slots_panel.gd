@@ -20,6 +20,7 @@ var _pending := {}   # 确认弹窗待执行动作 {kind: overwrite/save/load/de
 func build() -> void:
 	popup = PopupPanel.new()
 	popup.add_theme_stylebox_override("panel", UITheme.panel_style())
+	UITheme.apply_chrome(popup)
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
 	vbox.custom_minimum_size = Vector2(UITheme.SPX(620), 0)

@@ -1,6 +1,6 @@
 class_name GMPanel
 extends Node
-## GM 调试面板（F9 开关）：选关重开 + 战场临时加角色。
+## GM 调试面板（P 开关，原 F9 与编辑器快捷键冲突）：选关重开 + 战场临时加角色。
 ## 面板挂独立 CanvasLayer（可交互）；数据全部经 main 引用读写，出生校验复用 Rules.birth_valid，
 ## 单位生成走 main.gm_spawn_unit（与 _build_world 同一套职业公式/被动/贴图回退链）。
 ## 临时加入的单位只进内存不进关卡 JSON——重开关卡即还原。
@@ -40,6 +40,7 @@ func build() -> void:
 	style.content_margin_top = 13
 	style.content_margin_bottom = 13
 	panel.add_theme_stylebox_override("panel", style)
+	UITheme.apply_chrome(panel)
 	panel.visible = false
 	ui_layer.add_child(panel)
 
@@ -48,7 +49,7 @@ func build() -> void:
 	panel.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "GM 面板（F9）"
+	title.text = "GM 面板（P）"
 	title.add_theme_font_size_override("font_size", UITheme.SPX(15))
 	vbox.add_child(title)
 

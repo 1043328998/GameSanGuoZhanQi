@@ -8,8 +8,8 @@ extends Node
 ## 全部 MOUSE_FILTER_IGNORE：不吞棋盘点击，右侧格子照常可点。
 
 var main: Main
-var panel: PanelContainer
-var _title: Label
+var panel: Panel                  # TitledTip.root（tooltip_panel 底板，标题带作地形名）
+var _tip: TitledTip
 var _body: VBoxContainer
 
 var _pinned := false
@@ -17,23 +17,15 @@ var _pinned_cell := Vector2i(-1, -1)
 
 
 func build(parent: CanvasLayer) -> void:
-	panel = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.panel_style())
+	_tip = TitledTip.new()
+	_tip.build(UITheme.tooltip_panel_style())
+	panel = _tip.root
 	panel.visible = false
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 5)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(root)
-	_title = Label.new()
-	_title.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
-	_title.add_theme_color_override("font_color", UITheme.COLOR_TEXT)
-	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_title)
-	_body = VBoxContainer.new()
-	_body.add_theme_constant_override("separation", 3)
+	_tip.title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body = _tip.body
+	_body.add_theme_constant_override("separation", 5)
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_body)
 	parent.add_child(panel)
 
 
@@ -60,6 +52,11 @@ func unpin() -> void:
 		panel.visible = false
 
 
+## 当前是否钉在某格（main 点击同格收起签后用于同步撤掉该格白框）
+func is_pinned() -> bool:
+	return _pinned
+
+
 ## 棋盘重建/读档前清空状态（避免旧签残留）
 func reset() -> void:
 	unpin()
@@ -76,11 +73,10 @@ func _fill(cell: Vector2i) -> void:
 	# 地形显示名/效果文案走 TextDB terrain.*；通过性直接读逻辑属性（口径与 can_pass/can_stay 一致）
 	var name := tr.plain("terrain.%s.name" % tid)
 	var effect := tr.plain("terrain.%s.effect" % tid)
-	# 标题：地形名 · 高度级（队伍色单位摘要另起行）
-	_title.text = "%s · %s级" % [name, GridBoard.HEIGHT_NUMERALS[clampi(h, 1, 4) - 1]]
+	# 标题：地形名 · 高度级（进 tooltip 顶带；队伍色单位摘要另起行）
+	_tip.set_title("%s · %s级" % [name, GridBoard.HEIGHT_NUMERALS[clampi(h, 1, 4) - 1]])
 	# 正文行重建（内容短，直接清空重建无缓存）
-	for child: Node in _body.get_children():
-		child.queue_free()
+	_tip.clear_lines()
 	_add_line(effect, UITheme.COLOR_TEXT_DIM)
 	# 通过性：pass=true 按高度给体型提示；pass=false 看 cross（翻越预留）给分级文案
 	if bool(f["pass"]):
@@ -98,7 +94,7 @@ func _fill(cell: Vector2i) -> void:
 	# 单位摘要（大单位任一 footprint 格都显示该单位）
 	var u: Unit = Rules.unit_at(cell, main.units)
 	if u != null:
-		var team_color := Color(0.45, 0.65, 1.0) if u.team == Main.TEAM_PLAYER else Color(1.0, 0.45, 0.4)
+		var team_color := UITheme.COLOR_TEAM_PLAYER if u.team == Main.TEAM_PLAYER else UITheme.COLOR_TEAM_ENEMY
 		var team := tr.plain("drawer.team.player") if u.team == Main.TEAM_PLAYER else tr.plain("drawer.team.enemy")
 		_add_line(tr.plain("terrain.unit.line", {"name": u.unit_name, "team": team}), team_color)
 
@@ -112,16 +108,16 @@ func _add_line(text: String, color: Color) -> void:
 	_body.add_child(l)
 
 
-## 右侧停靠：右缘 12px、垂直居中，底部上限避让抽屉（同预估面板避让口径）；
+## 右侧停靠：右缘 12px、垂直居中，底部上限避让抽屉（抽屉升起时按定版高度 + 13px 底边距）；
 ## 仅在显示时按内容实际尺寸算一次位置，之后不随鼠标/镜头移动
 func _dock() -> void:
 	await panel.get_tree().process_frame
 	if not is_instance_valid(panel) or not panel.visible:
 		return
+	_tip.update_size()  # 布局一帧后按实际行高定尺寸（自动换行行高才算得准）
 	var vp := main.get_viewport_rect().size
-	# 底部抽屉避让（同 main 避让口径：实测抽屉最小高 + 13px 底边距）
-	var drawer_h := 267.0
-	if main.hud != null and main.hud.drawer != null and main.hud.drawer.info_panel != null:
-		drawer_h = maxf(drawer_h, main.hud.drawer.info_panel.get_combined_minimum_size().y + 13.0)
+	var drawer_h := 7.0  # 底部边距；抽屉升起时按定版高度避让
+	if main.hud != null and main.hud.info_window != null and main.hud.info_window.window.visible:
+		drawer_h = maxf(drawer_h, CharacterInfoWindow.DRAWER_H + 13.0)
 	var y_max := vp.y - drawer_h - panel.size.y
 	panel.position = Vector2(vp.x - panel.size.x - 12.0, clampf((vp.y - panel.size.y) / 2.0, 7.0, maxf(7.0, y_max)))

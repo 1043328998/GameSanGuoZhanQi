@@ -1,0 +1,630 @@
+{
+  "generated_by": "tools/slice_ui_sheet.py + apply_ui_names.py",
+  "elements": {
+    "portrait_frame": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        94,
+        89,
+        820,
+        815
+      ],
+      "size": [
+        730,
+        730
+      ],
+      "file": "assets/ui/chrome/portrait_frame.png",
+      "nine_patch": [
+        98,
+        101,
+        98,
+        101
+      ],
+      "usage": "角色默认头像框",
+      "category": "chrome"
+    },
+    "party_item_bar": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        928,
+        287,
+        1808,
+        568
+      ],
+      "size": [
+        884,
+        285
+      ],
+      "file": "assets/ui/chrome/party_item_bar.png",
+      "nine_patch": [
+        270,
+        22,
+        70,
+        23
+      ],
+      "usage": "队伍信息栏角色项背景",
+      "category": "chrome"
+    },
+    "backpack_panel": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1922,
+        87,
+        3028,
+        823
+      ],
+      "size": [
+        1110,
+        740
+      ],
+      "file": "assets/ui/chrome/backpack_panel.png",
+      "nine_patch": [
+        11,
+        82,
+        13,
+        101
+      ],
+      "usage": "背包背景",
+      "category": "chrome"
+    },
+    "slot_studded": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        3216,
+        289,
+        3512,
+        588
+      ],
+      "size": [
+        300,
+        303
+      ],
+      "file": "assets/ui/chrome/slot_studded.png",
+      "nine_patch": null,
+      "usage": "图标槽（铆钉角）",
+      "category": "chrome"
+    },
+    "character_panel": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        3696,
+        86,
+        4326,
+        824
+      ],
+      "size": [
+        634,
+        742
+      ],
+      "file": "assets/ui/chrome/character_panel.png",
+      "nine_patch": [
+        16,
+        71,
+        19,
+        34
+      ],
+      "usage": "角色属性界面背景",
+      "category": "chrome"
+    },
+    "equipment_panel": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        4440,
+        70,
+        5416,
+        813
+      ],
+      "size": [
+        980,
+        747
+      ],
+      "file": "assets/ui/chrome/equipment_panel.png",
+      "nine_patch": [
+        17,
+        118,
+        18,
+        51
+      ],
+      "usage": "装备面板",
+      "category": "chrome"
+    },
+    "slot_ornate_a": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        120,
+        1072,
+        424,
+        1378
+      ],
+      "size": [
+        308,
+        310
+      ],
+      "file": "assets/ui/chrome/slot_ornate_a.png",
+      "nine_patch": null,
+      "usage": "图标槽（繁饰角 a）",
+      "category": "chrome"
+    },
+    "slot_ornate_b": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        484,
+        1071,
+        788,
+        1378
+      ],
+      "size": [
+        308,
+        311
+      ],
+      "file": "assets/ui/chrome/slot_ornate_b.png",
+      "nine_patch": null,
+      "usage": "图标槽（繁饰角 b）",
+      "category": "chrome"
+    },
+    "skill_menu_panel": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        964,
+        977,
+        2165,
+        1592
+      ],
+      "size": [
+        1205,
+        619
+      ],
+      "file": "assets/ui/chrome/skill_menu_panel.png",
+      "nine_patch": [
+        15,
+        110,
+        16,
+        9
+      ],
+      "usage": "技能界面背景",
+      "category": "chrome"
+    },
+    "slot_small": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        2342,
+        1113,
+        2607,
+        1366
+      ],
+      "size": [
+        269,
+        257
+      ],
+      "file": "assets/ui/chrome/slot_small.png",
+      "nine_patch": null,
+      "usage": "图标槽（小）",
+      "category": "chrome"
+    },
+    "skill_bar_strip": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        2744,
+        1118,
+        3945,
+        1362
+      ],
+      "size": [
+        1205,
+        248
+      ],
+      "file": "assets/ui/chrome/skill_bar_strip.png",
+      "nine_patch": null,
+      "usage": "技能栏（6 格槽条）",
+      "category": "chrome"
+    },
+    "bar_hp": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        4176,
+        1019,
+        5408,
+        1160
+      ],
+      "size": [
+        1236,
+        145
+      ],
+      "file": "assets/ui/chrome/bar_hp.png",
+      "nine_patch": [
+        160,
+        54,
+        158,
+        32
+      ],
+      "usage": "血条外框",
+      "category": "chrome"
+    },
+    "bar_mp": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        4208,
+        1183,
+        5375,
+        1328
+      ],
+      "size": [
+        1171,
+        149
+      ],
+      "file": "assets/ui/chrome/bar_mp.png",
+      "nine_patch": [
+        86,
+        32,
+        135,
+        40
+      ],
+      "usage": "蓝条外框",
+      "category": "chrome"
+    },
+    "bar_exp": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        4216,
+        1361,
+        5370,
+        1470
+      ],
+      "size": [
+        1158,
+        113
+      ],
+      "file": "assets/ui/chrome/bar_exp.png",
+      "nine_patch": [
+        74,
+        28,
+        75,
+        27
+      ],
+      "usage": "经验条外框",
+      "category": "chrome"
+    },
+    "side_menu_panel": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        74,
+        1734,
+        979,
+        2909
+      ],
+      "size": [
+        909,
+        1179
+      ],
+      "file": "assets/ui/chrome/side_menu_panel.png",
+      "nine_patch": [
+        44,
+        54,
+        44,
+        57
+      ],
+      "usage": "左侧菜单/任务日志面板",
+      "category": "chrome"
+    },
+    "quest_item_bar": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1144,
+        1797,
+        2264,
+        2030
+      ],
+      "size": [
+        1124,
+        237
+      ],
+      "file": "assets/ui/chrome/quest_item_bar.png",
+      "nine_patch": [
+        3,
+        22,
+        2,
+        24
+      ],
+      "usage": "任务列表项背景",
+      "category": "chrome"
+    },
+    "dialogue_banner": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        2541,
+        1618,
+        4298,
+        2046
+      ],
+      "size": [
+        1761,
+        432
+      ],
+      "file": "assets/ui/chrome/dialogue_banner.png",
+      "nine_patch": [
+        18,
+        49,
+        16,
+        12
+      ],
+      "usage": "对话框背景/标题条",
+      "category": "chrome"
+    },
+    "sub_panel_frame": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        4516,
+        1635,
+        5374,
+        2058
+      ],
+      "size": [
+        862,
+        427
+      ],
+      "file": "assets/ui/chrome/sub_panel_frame.png",
+      "nine_patch": [
+        16,
+        109,
+        16,
+        27
+      ],
+      "usage": "通用矩形子面板框（用途待确认）",
+      "category": "chrome"
+    },
+    "btn_primary_normal": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1127,
+        2308,
+        1652,
+        2431
+      ],
+      "size": [
+        529,
+        127
+      ],
+      "file": "assets/ui/buttons/btn_primary_normal.png",
+      "nine_patch": [
+        67,
+        12,
+        69,
+        12
+      ],
+      "usage": "主按钮-常态",
+      "category": "buttons"
+    },
+    "btn_secondary_normal": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1818,
+        2308,
+        2341,
+        2431
+      ],
+      "size": [
+        527,
+        127
+      ],
+      "file": "assets/ui/buttons/btn_secondary_normal.png",
+      "nine_patch": [
+        68,
+        12,
+        63,
+        12
+      ],
+      "usage": "次按钮-常态",
+      "category": "buttons"
+    },
+    "shop_panel": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        2530,
+        2205,
+        3780,
+        2635
+      ],
+      "size": [
+        1254,
+        434
+      ],
+      "file": "assets/ui/chrome/shop_panel.png",
+      "nine_patch": [
+        39,
+        52,
+        41,
+        56
+      ],
+      "usage": "商店面板",
+      "category": "chrome"
+    },
+    "tooltip_panel": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        3928,
+        2235,
+        4474,
+        2911
+      ],
+      "size": [
+        550,
+        680
+      ],
+      "file": "assets/ui/chrome/tooltip_panel.png",
+      "nine_patch": [
+        28,
+        148,
+        29,
+        58
+      ],
+      "usage": "tooltip 信息板（道具/装备/技能/buff）",
+      "category": "chrome"
+    },
+    "minimap_frame": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        4615,
+        2244,
+        5433,
+        2902
+      ],
+      "size": [
+        822,
+        662
+      ],
+      "file": "assets/ui/chrome/minimap_frame.png",
+      "nine_patch": null,
+      "usage": "小地图与地图标题边框",
+      "category": "chrome"
+    },
+    "btn_primary_hover": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1127,
+        2464,
+        1651,
+        2587
+      ],
+      "size": [
+        528,
+        127
+      ],
+      "file": "assets/ui/buttons/btn_primary_hover.png",
+      "nine_patch": [
+        69,
+        12,
+        71,
+        12
+      ],
+      "usage": "主按钮-悬停",
+      "category": "buttons"
+    },
+    "btn_secondary_hover": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1146,
+        2618,
+        1633,
+        2740
+      ],
+      "size": [
+        491,
+        126
+      ],
+      "file": "assets/ui/buttons/btn_secondary_hover.png",
+      "nine_patch": [
+        20,
+        12,
+        21,
+        12
+      ],
+      "usage": "次按钮-悬停",
+      "category": "buttons"
+    },
+    "btn_primary_pressed": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1837,
+        2464,
+        2325,
+        2587
+      ],
+      "size": [
+        492,
+        127
+      ],
+      "file": "assets/ui/buttons/btn_primary_pressed.png",
+      "nine_patch": [
+        22,
+        12,
+        24,
+        12
+      ],
+      "usage": "主按钮-按下",
+      "category": "buttons"
+    },
+    "btn_secondary_pressed": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1838,
+        2619,
+        2326,
+        2739
+      ],
+      "size": [
+        492,
+        124
+      ],
+      "file": "assets/ui/buttons/btn_secondary_pressed.png",
+      "nine_patch": [
+        25,
+        12,
+        27,
+        12
+      ],
+      "usage": "次按钮-按下",
+      "category": "buttons"
+    },
+    "inventory_bar_strip": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        2556,
+        2656,
+        3753,
+        2905
+      ],
+      "size": [
+        1201,
+        253
+      ],
+      "file": "assets/ui/chrome/inventory_bar_strip.png",
+      "nine_patch": null,
+      "usage": "商品栏/背包栏（6 格槽条）",
+      "category": "chrome"
+    },
+    "btn_primary_disabled": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1146,
+        2772,
+        1632,
+        2894
+      ],
+      "size": [
+        490,
+        126
+      ],
+      "file": "assets/ui/buttons/btn_primary_disabled.png",
+      "nine_patch": [
+        20,
+        12,
+        20,
+        12
+      ],
+      "usage": "主按钮-禁用",
+      "category": "buttons"
+    },
+    "btn_secondary_disabled": {
+      "sheet": "assets/ui/ui_sheet_master.png",
+      "rect": [
+        1838,
+        2774,
+        2326,
+        2894
+      ],
+      "size": [
+        492,
+        124
+      ],
+      "file": "assets/ui/buttons/btn_secondary_disabled.png",
+      "nine_patch": [
+        18,
+        12,
+        20,
+        12
+      ],
+      "usage": "次按钮-禁用",
+      "category": "buttons"
+    }
+  }
+}

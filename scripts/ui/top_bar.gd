@@ -1,6 +1,7 @@
 class_name TopBar
 extends Node
-## 顶栏组件（P1：从 hud.gd 拆出）：回合指示 + 上下文提示 + 结束回合主按钮 + ⚙ 系统菜单 + 「?」帮助。
+## 顶栏组件（P1：从 hud.gd 拆出）：上下文提示 + 结束回合主按钮 + ⚙ 系统菜单 + 「?」帮助。
+## （回合指示 2026-11-08 起整合进 ObjectiveHud 左上角目标卡，不再属于本组件。）
 ## 全部锚定布局（anchor + offset，不用 position——P1 §4.1 锚点错位修复），窗口任意分辨率/拉伸下不重排错位。
 ## 上下文提示文案按 main.state 切换；完整操作帮助收进「?」弹层；GM 提示只在帮助弹层内（不对玩家常显）。
 ## 文案口径（批次⓪）：本文件全部玩家文本经 main.text_db 查询（key 见 data/texts.json ui.top_bar.*）。
@@ -15,7 +16,6 @@ const HELP_KEY := "ui.top_bar.help_text"
 var main: Main
 
 var hint_label: Label
-var turn_label: Label
 var end_turn_button: Button    # 主按钮（琥珀大色块，右下锚定，Enter 快捷）
 var menu_button: Button        # ⚙ 系统菜单入口（右上角）
 var help_button: Button        # 「?」完整操作帮助弹层入口
@@ -27,19 +27,6 @@ var _hint_extra := ""          # 追加段：已保存时间 / 通关标记 / �
 
 func build(ui_layer: CanvasLayer) -> void:
 	var tr := main.text_db
-	# 当前回合指示：左上锚定（offset 相对左上角锚点，分辨率变化零重排）
-	turn_label = Label.new()
-	turn_label.text = tr.plain("ui.top_bar.turn.label",
-		{"who": tr.plain("ui.top_bar.turn.player"), "n": 1})
-	turn_label.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
-	turn_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	turn_label.offset_left = 20
-	turn_label.offset_top = 20
-	turn_label.offset_right = 567
-	turn_label.offset_bottom = 60
-	turn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_layer.add_child(turn_label)
-
 	# 顶部上下文提示：顶部居中锚定（左右 offset 对称，中心永不对偏）
 	hint_label = Label.new()
 	hint_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
@@ -56,13 +43,13 @@ func build(ui_layer: CanvasLayer) -> void:
 	end_turn_button = Button.new()
 	end_turn_button.text = tr.plain("ui.top_bar.end_turn")
 	end_turn_button.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
-	end_turn_button.add_theme_color_override("font_color", UITheme.COLOR_PRIMARY_TEXT)
-	end_turn_button.add_theme_color_override("font_disabled_color", Color(0.85, 0.87, 0.85))
+	UITheme.light_button_font(end_turn_button)
 	var btn_styles := UITheme.primary_button_styles()
 	end_turn_button.add_theme_stylebox_override("normal", btn_styles["normal"])
 	end_turn_button.add_theme_stylebox_override("hover", btn_styles["hover"])
 	end_turn_button.add_theme_stylebox_override("pressed", btn_styles["pressed"])
 	end_turn_button.add_theme_stylebox_override("disabled", btn_styles["disabled"])
+	UITheme.apply_chrome(end_turn_button)
 	end_turn_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	end_turn_button.offset_left = -277
 	end_turn_button.offset_top = -100
@@ -199,10 +186,5 @@ func refresh_hint() -> void:
 	hint_label.text = ctx + _hint_extra
 
 
-## 回合指示统一出口："当前回合：玩家/敌人 · 第N回合"
-func refresh_turn_label() -> void:
-	var tr := main.text_db
-	var who := tr.plain("ui.top_bar.turn.player")
-	if main.game_manager != null and main.game_manager.current == GameManager.Turn.ENEMY:
-		who = tr.plain("ui.top_bar.turn.enemy")
-	turn_label.text = tr.plain("ui.top_bar.turn.label", {"who": who, "n": main.game_manager.turn_no})
+## 回合指示（2026-11-08 起）：已整合进 ObjectiveHud 左上角目标卡首行，
+## 本组件不再持有回合标签；此出口保留为兼容空实现（调用点 main/save_system 不变）。

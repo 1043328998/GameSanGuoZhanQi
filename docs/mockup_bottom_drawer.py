@@ -49,7 +49,7 @@ for i, t in enumerate(["结束回合", "保存", "读取"]):
     d.rectangle([12, y, 92, y + 24], fill=(30, 38, 30), outline=(110, 130, 110))
     tw = d.textlength(t, font=font(13))
     d.text((12 + (80 - tw) / 2, y + 4), t, font=font(13), fill=(220, 226, 220))
-hint = "左键：选择/移动/攻击 · 按住拖拽：平移视角 · 右键：取消 · 滚轮：缩放 · F9：GM面板"
+hint = "左键：选择/移动/攻击 · 按住拖拽：平移视角 · 右键：取消 · 滚轮：缩放 · P：GM面板"
 d.text(((W - d.textlength(hint, font=font(13))) / 2, 10), hint, font=font(13), fill=(190, 198, 190))
 
 # ---------- 预估面板（顶部居中，天地劫三栏） ----------

@@ -1,4 +1,4 @@
 文件,说明
 [level\_editor.html](D:\game-01\tools\level_editor.html),零依赖单文件关卡编辑器（浏览器直接打开）
-[level\_01.json](D:\game-01\levels\level_01.json),12×10 示例关卡：9 障碍 + 3 森林，玩家 3 人（骑士近战/弓箭手/法师）vs 敌人 3 人（含重盾卫）
+[Map1001.json](D:\game-01\levels\Map1001.json),36×22 在役战役关：Map1001（在役职业体系 8 单位，障碍/森林地形）
 [main.gd](D:\game-01\scripts\main.gd) + 3 个脚本 + main.tscn,原型本体：AStarGrid2D 寻路、移动/攻击范围高亮、点击移动、伤害结算、敌人回合 AI、胜负判定
