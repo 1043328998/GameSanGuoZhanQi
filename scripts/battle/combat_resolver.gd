@@ -40,7 +40,8 @@ func calc_damage(attacker: Unit, target: Unit) -> int:
 	return dmg
 
 
-## 技能伤害公式：max(0, round(攻击 × atk_scale) + power − 目标def − 地貌防御加成)
+## 技能伤害公式：max(0, round(攻击 × atk_scale) + power − 目标def − 地貌防御加成)；
+## 伤害类型 damage_type："magical"（法术）无视目标防御与地貌防御加成，"physical"（物理，缺省）正常结算防御
 ## 量化三选一（缺省 atk_scale=1、power=0，旧技能 atk+power 语义不变）：
 ##   atk_scale        攻击系数（【攻击50%】=0.5 / 【攻击200%】=2）
 ##   power            固定加减值（【攻击+2】/【攻击-3】）
@@ -49,7 +50,10 @@ func calc_damage(attacker: Unit, target: Unit) -> int:
 ## 技能额外叠 abilities.skill_damage_bonus（谋划/策术满血加成、咒法减益加成——普攻加成不吃）；
 ## 普攻与技能共用地貌加成（表驱动）与零保底，均吃再行动减半
 func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
-	var terrain_def := board.terrain_defense(target) if target.size == 1 else 0
+	# 法术伤害无视防御属性与地貌防御加成；物理伤害（缺省）正常结算
+	var is_magical := str(def.get("damage_type", "physical")) == "magical"
+	var terrain_def := 0 if is_magical else (board.terrain_defense(target) if target.size == 1 else 0)
+	var target_def := 0 if is_magical else target.eff_def()
 	# flat_from_caster（以施法者属性值为伤害，如席卷【防御】）不含攻击基数：atk_scale 缺省 0；否则缺省 1（旧 atk+power 语义）
 	var scale := float(def.get("atk_scale", 0.0 if str(def.get("flat_from_caster", "")) != "" else 1.0))
 	if def.has("low_ratio") and target.max_hp > 0 \
@@ -61,7 +65,7 @@ func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 			power = caster.eff_def()
 		"atk":
 			power = caster.eff_atk()
-	var dmg := maxi(0, int(round(caster.eff_atk() * scale)) + power - target.eff_def() - terrain_def)
+	var dmg := maxi(0, int(round(caster.eff_atk() * scale)) + power - target_def - terrain_def)
 	if abilities != null:
 		dmg += abilities.skill_damage_bonus(caster, target)
 	if caster.re_action_pending:

@@ -178,6 +178,15 @@ func damage_params_of(def: Dictionary) -> Dictionary:
 	return {}
 
 
+## 技能伤害类型："magical"（法术，无视防御）/ "physical"（物理，结算防御）/ ""（无伤害效果）
+## 取首个伤害类效果的 damage_type（旧数据缺省 physical）；面板标签与公式层共用同一入口
+func damage_type_of(def: Dictionary) -> String:
+	var params := damage_params_of(def)
+	if params.is_empty():
+		return ""
+	return str(params.get("damage_type", "physical"))
+
+
 ## 首个治疗效果的恢复量，无则 0——预估面板治疗分支与 AI 治疗评估共用
 ## 量化口径与结算一致：round(攻击 × atk_scale) + power（caster 为空时只能读 power 固定值）
 func heal_power_of(def: Dictionary, caster: Unit = null) -> int:

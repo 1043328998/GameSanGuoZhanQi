@@ -223,11 +223,15 @@ func _hide_crit() -> void:
 	crit.visible = false
 
 
-## 技能标题：技能名 + MP 消耗标注（预估面板中栏用），如 "火球术 · MP3"
+## 技能标题：技能名 + MP 消耗标注（预估面板中栏用），如 "火球术 · MP3"；伤害类技能追加物理/法术标签
 ##（2026-10-29 从 main.gd 迁入：仅预估面板使用）
 func _skill_title(def: Dictionary) -> String:
-	return main.text_db.plain("forecast.skill.title",
+	var title := main.text_db.plain("forecast.skill.title",
 		{"name": str(def.get("name", "")), "cost": int(def.get("params", {}).get("mp_cost", 0))})
+	var dt := executor.damage_type_of(def) if executor != null else ""
+	if dt != "":
+		title += " · " + main.text_db.plain("forecast.skill.tag." + dt)
+	return title
 
 
 ## 更新单侧卡片：名称（队伍色）、攻防、HP 文字与自绘 HP 条、伤害/恢复标签、击杀标识

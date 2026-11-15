@@ -2,12 +2,13 @@
   {
     "category": "攻击",
     "createdAt": "2026-11-07T01:34:39",
-    "description": "射程2的单体法术，造成 atk+7-防御 的伤害，仍受森林减伤；敌人够不着你时无法反击",
+    "description": "射程2的单体法术，造成 atk+7 点法术伤害（无视防御与地貌减伤）；敌人够不着你时无法反击",
     "gameplay": {
       "effects": [
         {
           "func": "damage",
-          "power": 7.0
+          "power": 7.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -62,7 +63,8 @@
         {
           "area": "cross",
           "func": "aoe_damage",
-          "power": 4.0
+          "power": 4.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -90,7 +92,8 @@
         {
           "area": "cross",
           "func": "aoe_damage",
-          "power": 4.0
+          "power": 4.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -118,7 +121,8 @@
         {
           "counter": true,
           "func": "damage",
-          "power": 5.0
+          "power": 5.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -146,7 +150,8 @@
         {
           "area": "cross",
           "func": "aoe_damage",
-          "power": 5.0
+          "power": 5.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -227,7 +232,8 @@
         },
         {
           "func": "damage",
-          "power": 2.0
+          "power": 2.0,
+          "damage_type": "physical"
         },
         {
           "buff": "wither",
@@ -254,12 +260,13 @@
   {
     "category": "攻击",
     "createdAt": "2026-11-07T01:34:39",
-    "description": "射程2单体：造成 atk+3-防御 的伤害，并附加2回合防御-2",
+    "description": "射程2单体：造成 atk+3 点法术伤害（无视防御），并附加2回合防御-2",
     "gameplay": {
       "effects": [
         {
           "func": "damage",
-          "power": 3.0
+          "power": 3.0,
+          "damage_type": "magical"
         },
         {
           "buff": "weaken",
@@ -321,7 +328,8 @@
           "area_size": 1.0,
           "atk_scale": 0.5,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -350,7 +358,8 @@
           "area": "ring",
           "area_size": 1.0,
           "flat_from_caster": "def",
-          "func": "aoe_damage"
+          "func": "aoe_damage",
+          "damage_type": "physical"
         },
         {
           "area": "ring",
@@ -413,7 +422,8 @@
         {
           "atk_scale": 1.0,
           "func": "damage",
-          "power": 2.0
+          "power": 2.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -443,7 +453,8 @@
           "area_size": 2.0,
           "atk_scale": 1.0,
           "func": "aoe_damage",
-          "power": -3.0
+          "power": -3.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -502,7 +513,8 @@
           "atk_scale": 1.0,
           "falloff": 0.5,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -532,7 +544,8 @@
           "area_size": 1.0,
           "atk_scale": 0.5,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -562,7 +575,8 @@
           "area_size": 1.0,
           "atk_scale": 0.5,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         },
         {
           "area": "diamond",
@@ -597,7 +611,8 @@
         {
           "atk_scale": 2.0,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -628,7 +643,8 @@
           "area_size": 2.0,
           "atk_scale": 0.3,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         },
         {
           "area": "diamond",
@@ -665,7 +681,8 @@
           "area_size": 1.0,
           "atk_scale": 0.5,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         },
         {
           "area": "ring",
@@ -700,7 +717,8 @@
         {
           "atk_scale": 0.5,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -728,7 +746,8 @@
         {
           "atk_scale": 0.6,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -756,7 +775,8 @@
         {
           "atk_scale": 0.4,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -784,7 +804,8 @@
         {
           "atk_scale": 0.4,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         },
         {
           "func": "shield",
@@ -816,7 +837,8 @@
         {
           "atk_scale": 0.4,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -844,7 +866,8 @@
         {
           "atk_scale": 1.0,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         },
         {
           "buff": "fire_blaze",
@@ -877,7 +900,8 @@
         {
           "atk_scale": 1.2,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -905,7 +929,8 @@
         {
           "atk_scale": 0.6,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -933,7 +958,8 @@
         {
           "atk_scale": 0.8,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         },
         {
           "func": "shield",
@@ -965,7 +991,8 @@
         {
           "atk_scale": 0.8,
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -995,7 +1022,8 @@
           "area_size": 1.0,
           "atk_scale": 0.6,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         },
         {
           "area": "diamond",
@@ -1032,7 +1060,8 @@
           "area_size": 2.0,
           "atk_scale": 0.8,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -1062,7 +1091,8 @@
           "area_size": 1.0,
           "atk_scale": 0.6,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -1092,7 +1122,8 @@
           "area_size": 3.0,
           "atk_scale": 0.5,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         },
         {
           "func": "shield",
@@ -1127,7 +1158,8 @@
           "area_size": 5.0,
           "atk_scale": 0.6,
           "func": "aoe_damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         },
         {
           "distance": 2.0,
@@ -1219,7 +1251,8 @@
           "below_ratio": 0.5,
           "buff_if_below": "ruse",
           "func": "damage",
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "magical"
         }
       ],
       "type": "active"
@@ -1335,7 +1368,8 @@
           "func": "damage",
           "low_ratio": 0.4,
           "low_scale": 1.3,
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"
@@ -1365,7 +1399,8 @@
           "func": "damage",
           "low_ratio": 0.5,
           "low_scale": 1.8,
-          "power": 0.0
+          "power": 0.0,
+          "damage_type": "physical"
         }
       ],
       "type": "active"

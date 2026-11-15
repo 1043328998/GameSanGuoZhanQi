@@ -38,6 +38,7 @@ func _run() -> void:
 	_test_talent_types()
 	_test_hero_talents()
 	_test_skill_damage_formula()
+	_test_damage_type()
 	_test_area_shapes()
 	print("")
 	if failures == 0:
@@ -277,6 +278,63 @@ func _test_skill_damage_formula() -> void:
 	# 20×0.5 −4 + 谋划1 + 咒法1 = 8
 	_check(resolver.calc_skill_damage(mage, victim, {"atk_scale": 0.5, "power": 0}) == 8,
 		"技能加成接线：10−4+谋划1+咒法1=8")
+
+
+## ---- 伤害类型：法术无视防御与地貌，物理正常结算 ----
+func _test_damage_type() -> void:
+	var board := GridBoard.new()
+	var resolver := CombatResolver.new()
+	resolver.board = board
+	var caster := _mk_unit("player", 18, 8, 30, 3)
+	var target := _mk_unit("enemy", 10, 20, 30, 3)  # 高防御目标
+	# 物理（缺省）：18×1 − 20 = 0（保底 0）
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 1, "power": 0}) == 0,
+		"物理：攻击18 − 防御20 = 0")
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 1, "power": 0, "damage_type": "physical"}) == 0,
+		"物理（显式 physical）：攻击18 − 防御20 = 0")
+	# 法术：无视防御，18×1 = 18
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 1, "power": 0, "damage_type": "magical"}) == 18,
+		"法术：攻击18（无视防御20）= 18")
+	# 法术 + power：火球术 atk+7
+	_check(resolver.calc_skill_damage(caster, target, {"power": 7, "damage_type": "magical"}) == 25,
+		"法术火球术：18+7（无视防御）= 25")
+	# 再行动减半对法术同样生效：18×0.5 = 9
+	caster.re_action_pending = true
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 1, "power": 0, "damage_type": "magical"}) == 9,
+		"法术再行动减半：18×0.5 = 9")
+	caster.re_action_pending = false
+	# 目录数据校验：所有伤害效果必须带合法 damage_type；法术类技能必须标 magical
+	var catalog := CatalogDB.new()
+	var skill_defs := catalog.load_skills()
+	var n_bad := 0
+	for id: String in skill_defs:
+		for eff: Variant in skill_defs[id].get("gameplay", {}).get("effects", []):
+			if typeof(eff) == TYPE_DICTIONARY and ["damage", "aoe_damage"].has(str(eff.get("func", ""))):
+				if not ["magical", "physical"].has(str(eff.get("damage_type", ""))):
+					n_bad += 1
+					print("    伤害效果缺 damage_type: " + id)
+	_check(n_bad == 0, "目录：全部伤害效果均带合法 damage_type")
+	for id: String in ["fireball", "curse", "fire_plan", "thunder_spell", "ruse_cast", "rock_forest"]:
+		var effs: Array = skill_defs[id].get("gameplay", {}).get("effects", [])
+		var dt := ""
+		for eff: Variant in effs:
+			if typeof(eff) == TYPE_DICTIONARY and ["damage", "aoe_damage"].has(str(eff.get("func", ""))):
+				dt = str(eff.get("damage_type", ""))
+		_check(dt == "magical", "目录：%s 为法术伤害" % id)
+	for id: String in ["power_strike", "curse_blade", "fire_fist", "piercing_sun", "sneak_attack", "execute"]:
+		var effs2: Array = skill_defs[id].get("gameplay", {}).get("effects", [])
+		var dt2 := ""
+		for eff2: Variant in effs2:
+			if typeof(eff2) == TYPE_DICTIONARY and ["damage", "aoe_damage"].has(str(eff2.get("func", ""))):
+				dt2 = str(eff2.get("damage_type", ""))
+		_check(dt2 == "physical", "目录：%s 为物理伤害" % id)
+	# damage_type_of 统一入口（面板标签与公式层共用）
+	var executor := SkillExecutor.new()
+	_check(executor.damage_type_of(skill_defs["fireball"]) == "magical", "damage_type_of：火球术 = magical")
+	_check(executor.damage_type_of(skill_defs["power_strike"]) == "physical", "damage_type_of：重击 = physical")
+	_check(executor.damage_type_of(skill_defs["heal_touch"]) == "", "damage_type_of：治疗技能无伤害类型")
+	_check(executor.damage_type_of({"gameplay": {"effects": [{"func": "damage", "power": 1}]}}) == "physical",
+		"damage_type_of：旧数据缺省 physical")
 
 
 ## ---- 新面积形状：ring / diamond / line / line_wide ----

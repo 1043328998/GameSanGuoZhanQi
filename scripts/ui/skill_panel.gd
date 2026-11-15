@@ -163,13 +163,16 @@ func _make_skill_cell(u: Unit, sid: String, w: int) -> Control:
 	var cd: int = int(u.cooldowns.get(sid, 0))
 	var cell := _make_frame_cell(sname, IconDB.CATEGORY_SKILLS, sid, w, mp, cd,
 		str(sdef.get("icon", "")))
-	# 悬停二级信息卡：资源行（MP/冷却）+ 描述（富文本）
+	# 悬停二级信息卡：资源行（MP/冷却）+ 伤害类型行（物理/法术）+ 描述（富文本）
 	var tr := main.text_db
 	var lines: Array = []
 	if cd_base > 0:
 		lines.append(tr.plain("drawer.skill.tip.resource", {"mp": mp, "cd": cd_base}))
 	else:
 		lines.append(tr.plain("drawer.skill.tip.resource_mp", {"mp": mp}))
+	var dt := main.executor.damage_type_of(sdef) if main.executor != null else ""
+	if dt != "":
+		lines.append(tr.plain("drawer.skill.tip.dmg_type." + dt))
 	lines.append({"text": AbilityDesc.format(str(sdef.get("description", "")), u), "rich": true})
 	_bind_cell_interact(cell, sname, lines)
 	return cell
