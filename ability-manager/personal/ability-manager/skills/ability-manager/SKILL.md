@@ -86,7 +86,7 @@ func load_abilities() -> Dictionary:
 
 规则：
 
-- **id**：必填，小写字母/数字/短横线（如 `fireball`、`warrior-talent-1`），同类内唯一；新增时若用户没给 id，按名称转 kebab-case 生成并告知用户。
+- **id**：必填，字母/数字/短横线（如 `fireball`、`warrior-talent-1`），同类内唯一；新增时若用户没给 id，按名称转 kebab-case 生成并告知用户。
 - **status**：`draft`（草稿，新建默认）/ `enabled`（启用）/ `disabled`（禁用）。
 - **params**：自由键值（数字/字符串/布尔），是游戏数值参数（伤害、冷却、耗蓝、持续时长等）的存放处；建议值保持标量，不要嵌套对象。
 - **icon**：本地相对路径（推荐放 `icons/` 下）、http(s) URL，或单个 emoji（如 `🔥`）。

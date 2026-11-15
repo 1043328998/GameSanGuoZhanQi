@@ -276,7 +276,9 @@ func _build_ui() -> void:
 		_type_opt.add_item(spec[1])
 		_type_opt.set_item_metadata(_type_opt.item_count - 1, spec[0])
 	_type_opt.selected = 0
-	_type_opt.item_selected.connect(func(i: int) -> void: brush_type = str(_type_opt.get_item_metadata(i)))
+	_type_opt.item_selected.connect(func(i: int) -> void:
+		if _type_opt != null and i >= 0 and i < _type_opt.item_count:
+			brush_type = str(_type_opt.get_item_metadata(i)))
 	brush_row.add_child(_type_opt)
 	brush_row.add_child(_mk_label("高度"))
 	_h_opt = OptionButton.new()
@@ -285,7 +287,9 @@ func _build_ui() -> void:
 		_h_opt.add_item(roman[h - 1])
 		_h_opt.set_item_metadata(_h_opt.item_count - 1, h)
 	_h_opt.selected = 0
-	_h_opt.item_selected.connect(func(i: int) -> void: brush_h = int(_h_opt.get_item_metadata(i)))
+	_h_opt.item_selected.connect(func(i: int) -> void:
+		if _h_opt != null and i >= 0 and i < _h_opt.item_count:
+			brush_h = int(_h_opt.get_item_metadata(i)))
 	brush_row.add_child(_h_opt)
 	var hint := _mk_label("  左键画/右键擦")
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
@@ -395,13 +399,16 @@ func _build_palette() -> void:
 	var row1 := HBoxContainer.new()
 	row1.add_child(_mk_label("队伍"))
 	_team_opt = _mk_team_opt()
-	_team_opt.item_selected.connect(func(i: int) -> void: u_team = str(_team_opt.get_item_metadata(i)))
+	_team_opt.item_selected.connect(func(i: int) -> void:
+		if _team_opt != null and i >= 0 and i < _team_opt.item_count:
+			u_team = str(_team_opt.get_item_metadata(i)))
 	row1.add_child(_team_opt)
 	row1.add_child(_mk_label("体型"))
 	_size_opt = _mk_size_opt()
 	_size_opt.item_selected.connect(func(i: int) -> void:
-		u_size = int(_size_opt.get_item_metadata(i))
-		canvas.place_size = u_size)
+		if _size_opt != null and i >= 0 and i < _size_opt.item_count:
+			u_size = int(_size_opt.get_item_metadata(i))
+			canvas.place_size = u_size)
 	row1.add_child(_size_opt)
 	row1.add_child(_mk_label("等级"))
 	_level_spin = SpinBox.new()
@@ -525,6 +532,8 @@ func _update_status() -> void:
 # ---------------- 模式与笔刷 ----------------
 
 func _on_mode_selected(i: int) -> void:
+	if _mode_opt == null or i < 0 or i >= _mode_opt.item_count:
+		return
 	editor_mode = str(_mode_opt.get_item_metadata(i))
 	canvas.editor_mode = editor_mode
 	canvas.place_size = u_size
@@ -543,6 +552,10 @@ func _on_mode_selected(i: int) -> void:
 
 
 func _on_palette_character(i: int) -> void:
+	# 判空 + 越界保护：@tool 脚本热重载会把成员变量重置为 null，
+	# 但旧 OptionButton 节点的信号连接仍在，点击下拉会带着空 _char_opt 进入此处
+	if _char_opt == null or i < 0 or i >= _char_opt.item_count:
+		return
 	u_character = str(_char_opt.get_item_metadata(i))
 	var prof := _char_def(u_character)
 	# 默认等级跟随档案（与档案相同则不写入关卡 JSON，改档案即全关生效）
@@ -558,7 +571,7 @@ func _on_palette_character(i: int) -> void:
 
 
 func _on_profile_selected(i: int) -> void:
-	if data == null:
+	if data == null or _profile_opt == null or i < 0 or i >= _profile_opt.item_count:
 		return
 	var pid := str(_profile_opt.get_item_metadata(i))
 	if pid.is_empty():
@@ -612,6 +625,8 @@ func _on_canvas_hover(cell: Vector2i) -> void:
 
 
 func _on_selection_changed(index: int) -> void:
+	if _inspector == null:  # @tool 热重载后旧画布信号仍可能触发，控件已重置为 null
+		return
 	_inspector.visible = index >= 0
 	if index < 0 or data == null or index >= data.get_units().size():
 		return
@@ -642,6 +657,10 @@ func _select_metadata(opt: OptionButton, meta: Variant) -> void:
 ## 属性检查器提交：锚点/体型变更先过出生校验，非法则回退并提示
 func _apply_inspector() -> void:
 	if _updating:
+		return
+	# 控件空值守卫：@tool 热重载后旧检查器信号仍可触发，此时成员变量已重置为 null
+	if _ins_x == null or _ins_y == null or _ins_size == null \
+			or _ins_team == null or _ins_character == null or _ins_level == null:
 		return
 	var idx: int = canvas.selected_unit
 	if data == null or idx < 0 or idx >= data.get_units().size():

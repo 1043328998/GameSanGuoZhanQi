@@ -37,7 +37,7 @@ ALIASES = {
 }
 TYPE_LABEL = {"talent": "天赋", "skill": "技能", "buff": "Buff"}
 STATUS_SET = {"draft", "enabled", "disabled"}
-ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 
 # ---- 枚举清单（唯一权威 = docs/能力配置规范.md；与 AbilityConfig 常量三处同步）----
 # 配置调用枚举，清单外枚举名 = 校验错误，绝不静默跳过。
@@ -247,7 +247,7 @@ def cmd_add(args):
     db = db_dir(args)
     t = norm_type(args.type)
     if not args.id or not ID_RE.match(args.id):
-        fail(f"id 必须是 {ID_RE.pattern} 形式的小写短横线命名，如 fireball、warrior-talent-1")
+        fail(f"id 必须是 {ID_RE.pattern} 形式的短横线命名，如 fireball、warrior-talent-1")
     items = load_items(db, t)
     if find_item(items, args.id)[1]:
         fail(f"{TYPE_LABEL[t]} {args.id} 已存在，用 update 修改")
@@ -320,7 +320,7 @@ def validate_item(db, t, it, seen_ids):
     if not iid:
         errs.append(f"{label} 缺少 id")
     elif not ID_RE.match(str(iid)):
-        errs.append(f"{label} id 不合规（需小写字母/数字/短横线，如 {ID_RE.pattern}）")
+        errs.append(f"{label} id 不合规（需字母/数字/短横线，如 {ID_RE.pattern}）")
     elif iid in seen_ids:
         errs.append(f"{label} id 重复")
     seen_ids.add(str(iid))

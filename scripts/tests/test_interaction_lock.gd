@@ -76,11 +76,22 @@ func _run() -> void:
 	# 点地面 = 撤锁：预告收 + 镜头回拉
 	var ground := Vector2(2 * CS + CS / 2.0, 2 * CS + CS / 2.0)  # (2,2) 空格
 	_click_world(ground)
-	for i: int in 40:
+	# 等回拉 + 边缘弹回两级补间都落定：focus 补间到位后 _process 下一帧才可能起边缘弹回，
+	# 两者间有 1 帧间隙——"无补间"需连续确认且隔一段实时（0.35s > 弹回 0.25s），headless 高帧率下
+	# 固定帧数等待不可靠（真实时长不足），用实时定时器兜底
+	for i: int in 240:
 		await process_frame
+		if not m._camera_tween_running():
+			await m.create_timer(0.35).timeout
+			if not m._camera_tween_running():
+				break
 	_check(m._locked_target == null, "点地面：锁定已撤")
 	_check(not m.forecast.panel.visible, "点地面：预告已收起")
-	_check(m.camera.position == atk.position, "点地面：镜头回拉施法者并居中（%s）" % [m.camera.position])
+	# 落位 = 施法者位置按软边界钳制：边缘保护（软边距弹回）下镜头不越界停歇，
+	# "回拉施法者"的语义 = 尽量贴近施法者（同 _process 弹回口径，避免角落单位被拽出边界）
+	var soft: Array = m._camera_edge_limits(Vector2(m.CAMERA_EDGE_SOFT_PX, m.CAMERA_EDGE_SOFT_PX) / m.camera.zoom)
+	var expect_cam: Vector2 = atk.position.clamp(soft[0], soft[1])
+	_check(m.camera.position == expect_cam, "点地面：镜头回拉施法者并停稳（%s，期望 %s）" % [m.camera.position, expect_cam])
 	# 再次 click1 锁定，然后 click2 确认：推镜 + 结算
 	_click_world(tgt.position)
 	await process_frame

@@ -154,7 +154,7 @@ func _build_dock() -> void:
 	id_row.add_child(_mk_label("ID", 48))
 	_id_edit = LineEdit.new()
 	_id_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_id_edit.placeholder_text = "小写字母/数字/下划线"
+	_id_edit.placeholder_text = "字母/数字/下划线"
 	_id_edit.text_changed.connect(func(t: String): _edit_field("id", t.strip_edges()))
 	id_row.add_child(_id_edit)
 	var name_row := HBoxContainer.new()
@@ -992,7 +992,7 @@ func _validate() -> Array:
 	var errors: Array = []
 	var warnings: Array = []
 	var re := RegEx.new()
-	re.compile("^[a-z0-9_]+$")
+	re.compile("^[a-zA-Z0-9_]+$")
 	var seen := {}
 	var class_ids := {}
 	for cdef: Variant in _classes:
@@ -1005,7 +1005,7 @@ func _validate() -> Array:
 		if cid == "":
 			errors.append("%s：id 为空" % who)
 		elif re.search(cid) == null:
-			errors.append("%s：id \"%s\" 不合规（小写字母/数字/下划线）" % [who, cid])
+			errors.append("%s：id \"%s\" 不合规（字母/数字/下划线）" % [who, cid])
 		elif seen.has(cid):
 			errors.append("id \"%s\" 重复（%s 与 %s）" % [cid, seen[cid], who])
 		else:

@@ -51,6 +51,7 @@ var cooldowns: Dictionary = {}  # 技能 id -> 剩余冷却回合数（0 表示�
 var mp := 0              # 当前法力值
 var max_mp := 0          # 法力上限（0 = 无蓝条，不创建 MP 显示）
 var mp_regen_bonus := 0  # 被动 mp_regen 累加值（main.gd 回蓝公式用）
+var hp_regen := 0        # 生命恢复（2026-11-15）：行动结束时若存活，恢复该数值的生命值（heal，封顶 max_hp）
 var buffs: Array = []    # 进行中的 BattleBuff 实例（阶段 B）：属性修正经 eff_* 读取，不改基础值
 var shield := 0          # 护盾值（土石/石拒/岩林）：take_damage 先扣护盾再扣 HP；不参与 buff 体系，
 					   # 可叠加累计，但封顶 = max_hp 的 100%（add_shield 强制截断，旧档读档亦钳制）

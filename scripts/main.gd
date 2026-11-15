@@ -1760,7 +1760,8 @@ func _do_position_swap(a: Unit, b: Unit) -> void:
 ## ① 火炎 DoT：dot_damage 快照伤害结算并消耗 DoT buff（触发即移除，不跨多次行动）
 ## ② buff 衰减：tick_buffs 剩余回合 -1（2026-11-08 起 buff 时钟 = 携带者自己的行动数，
 ##    替代旧的"队伍回合开始统一衰减"——1 回合减益精确覆盖"下一次行动"，未被行动消耗的增益不再随回合空转浪费）
-## ③ 医师支援天赋：恢复周围友方（ability_resolver.action_end_heal）
+## ③ 生命恢复（2026-11-15）：行动结束若仍存活，恢复 hp_regen 点生命（heal 封顶 max_hp）
+## ④ 医师支援天赋：恢复周围友方（ability_resolver.action_end_heal）
 func action_end_upkeep(u: Unit) -> void:
 	if not is_instance_valid(u) or u.hp <= 0:
 		return
@@ -1777,6 +1778,10 @@ func action_end_upkeep(u: Unit) -> void:
 			_remove_dead([u])
 			return  # 阵亡：不再衰减/触发恢复/治疗光环
 	u.tick_buffs()  # 行动结束 = buff 时钟走 1 拍
+	if u.hp_regen > 0 and u.hp < u.max_hp:
+		u.heal(u.hp_regen)
+		vfx.spawn_heal_text(u.position, u.hp_regen)
+		hud.refresh_panel_if_showing(u)
 	if abilities != null:
 		for h: Dictionary in abilities.action_end_heal(u):
 			var healed: Unit = h["unit"]
@@ -2114,6 +2119,12 @@ func _run_enemy_turn() -> void:
 	hud.end_turn_button.disabled = true
 	hud.set_save_enabled(false)   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
 	hud.set_load_enabled(false)   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
+	# 进入敌方回合：解除我方"行动结束置暗"——我方单位本回合不再行动，置暗失去意义；
+	# 且置暗会把血条组压到 0.45，拖累敌方回合内伤害预告血条等表现（预览段是血条子节点，随父级变暗）
+	for u in units:
+		if is_instance_valid(u) and u.team == TEAM_PLAYER and u.moved:
+			u.moved = false
+			u.refresh_tint()
 	# 敌方回合开始：冷却推进 1 回合（最低 0）+ buff 衰减（与冷却同边界）+ 按玩家同款公式回蓝（含被动加成）——与玩家回合完全对称
 	for e in units:
 		if is_instance_valid(e) and e.team == TEAM_ENEMY:

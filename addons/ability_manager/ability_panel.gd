@@ -8,7 +8,7 @@ const TYPE_FILES := {"talent": "talents.json", "skill": "skills.json", "buff": "
 const TYPE_NAMES := {"talent": "天赋", "skill": "技能", "buff": "Buff"}
 const RARITY_VALUES := ["", "普通", "稀有", "史诗", "传说"]
 const STATUS_VALUES := ["draft", "enabled", "disabled"]
-const ID_RE := "^[a-z0-9][a-z0-9_-]*$"
+const ID_RE := "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
 const IconField = preload("res://addons/_shared/icon_field.gd")
 # gameplay 枚举清单（与 AbilityConfig、ability_db.py 三处同步；唯一权威 = docs/能力配置规范.md）
 const ENUMS := {
@@ -123,7 +123,7 @@ func _build_ui() -> void:
 	_form_root.add_theme_constant_override("separation", 6)
 	scroll.add_child(_form_root)
 
-	_id_edit = _add_line("ID", "小写字母/数字/短横线，如 fireball")
+	_id_edit = _add_line("ID", "字母/数字/短横线，如 fireball")
 	_name_edit = _add_line("名称", "如 火球术")
 	_category_edit = _add_line("分类", "如 攻击 / 防御 / 辅助")
 
@@ -420,7 +420,7 @@ func _validate() -> Array:
 			if iid == "":
 				errs.append(label + " 缺少 id")
 			elif re.search(iid) == null:
-				errs.append(label + " id 不合规（小写字母/数字/短横线）")
+				errs.append(label + " id 不合规（字母/数字/短横线）")
 			elif seen.has(iid):
 				errs.append(label + " id 重复")
 			seen[iid] = true
