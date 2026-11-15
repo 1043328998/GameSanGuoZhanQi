@@ -168,6 +168,12 @@ func load_ai_profiles() -> Dictionary:
 
 ## 读取关卡 JSON。成功返回 {"data": 关卡字典}；
 ## 失败返回 {"error": 屏幕提示文本}（同时 push_error 详情），调用方负责展示
+##
+## 分层格式（场景/关卡分离，2026-11-15）：关卡含 "scenes" 字段（场景 JSON 路径有序列表）时，
+## 惰性取第 0 场（当前战斗场景），把场景的 grid_width/grid_height/cell_size/background/terrains
+## 合并进关卡数据——场景 = 格子地貌/棋盘几何/美术底图唯一真相源，关卡层不做格级覆盖；
+## units 只保留 scene 下标缺失或 == 0 的单位（缺省 = 首场，坐标相对所属场景格子）。
+## 旧内联格式（无 scenes 字段）原样直通，terrains/background 仍在关卡文件内。
 func load_level(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		push_error("关卡文件不存在: " + path)
@@ -178,6 +184,33 @@ func load_level(path: String) -> Dictionary:
 	if data == null or typeof(data) != TYPE_DICTIONARY:
 		push_error("关卡 JSON 解析失败: " + path)
 		return {"error": "关卡 JSON 解析失败，\n请检查 " + path + " 格式"}
+	return _resolve_scenes(data, path)
+
+
+## 场景引用解析（分层关卡格式）：见 load_level 头注释。无 scenes/空列表 = 旧格式直通
+func _resolve_scenes(data: Dictionary, level_path: String) -> Dictionary:
+	var scenes: Variant = data.get("scenes", [])
+	if typeof(scenes) != TYPE_ARRAY or scenes.is_empty():
+		return {"data": data}
+	var scene_path := str(scenes[0])
+	if not FileAccess.file_exists(scene_path):
+		push_error("场景文件不存在: " + scene_path + "（关卡 " + level_path + " 引用）")
+		return {"error": "场景文件不存在:\n" + scene_path}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(scene_path))
+	if parsed == null or typeof(parsed) != TYPE_DICTIONARY:
+		push_error("场景 JSON 解析失败: " + scene_path)
+		return {"error": "场景 JSON 解析失败，\n请检查 " + scene_path + " 格式"}
+	var scene: Dictionary = parsed
+	# 场景层字段合并：场景是真相源，直接覆盖（关卡文件里同名字段视为过期数据）
+	for field: String in ["grid_width", "grid_height", "cell_size", "background", "terrains"]:
+		if scene.has(field):
+			data[field] = scene[field]
+	# 单位按当前场景过滤（scene 下标缺省 0 = 首场；JSON 读回数字为 float，int() 归一）
+	var filtered: Array = []
+	for u: Variant in data.get("units", []):
+		if typeof(u) == TYPE_DICTIONARY and int(u.get("scene", 0)) == 0:
+			filtered.append(u)
+	data["units"] = filtered
 	return {"data": data}
 
 

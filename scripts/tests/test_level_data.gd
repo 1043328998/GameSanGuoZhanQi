@@ -9,6 +9,7 @@ extends SceneTree
 const LevelData = preload("res://addons/level_editor/level_data.gd")
 const EditorPanel = preload("res://addons/level_editor/editor_panel.gd")
 const TMP := "res://levels/_tmp_level_data_test.json"
+const TMP_SCENE := "res://assets/scenes/_tmp_level_data_test_scene.json"
 
 var checks := 0
 var failures := 0
@@ -31,6 +32,7 @@ func _run() -> void:
 	_test_format_parse()
 	_test_create_roundtrip()
 	_test_map1001_roundtrip()
+	_test_scene_resolution()
 	_test_background()
 	_test_unknown_field_preserved()
 	_test_bounds_and_noop()
@@ -46,6 +48,8 @@ func _run() -> void:
 	# 清理临时文件
 	if FileAccess.file_exists(TMP):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
+	if FileAccess.file_exists(TMP_SCENE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP_SCENE))
 	print("关卡数据测试：%s，%d 项通过" % ["全绿" if failures == 0 else "有失败", checks - failures])
 	quit(1 if failures > 0 else 0)
 
@@ -92,10 +96,81 @@ func _test_map1001_roundtrip() -> void:
 	_check(d.get_level_name() == "Map1001", "关卡名")
 	_check(d.get_grid_width() == 36 and d.get_grid_height() == 22, "棋盘尺寸")
 	_check(d.doc["terrains"].size() == 469, "terrains 469 项（只记非平地）")
-	_check(d.doc["units"].size() == 8, "units 8 个")
+	_check(d.doc["units"].size() == 10, "units 10 个（2026-11 关卡补位后阵容，随 Map1001 迁移同步钉死）")
 	_check(d.save_to_file(TMP), "Map1001 另存成功")
 	var r: RefCounted = LevelData.load_from_file(TMP)
 	_check(r != null and r.doc == d.doc, "Map1001 roundtrip 语义相等")
+
+
+## 场景/关卡分层（2026-11-15）：catalog.load_level 场景引用解析——
+## 分体合并（几何/地貌/底图来自场景，units 按 scene 下标过滤）、缺场景文件报错、场景坏 JSON 报错、
+## 多场景列表取首场、旧内联格式原样直通（不合并不过滤）
+func _test_scene_resolution() -> void:
+	# 场景文件：几何 + 地貌 + 底图（关卡层这些字段一律以场景为真相源）
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/scenes"))
+	var sf := FileAccess.open(TMP_SCENE, FileAccess.WRITE)
+	sf.store_string(JSON.stringify({
+		"name": "tmp_scene", "grid_width": 8, "grid_height": 6, "cell_size": 64,
+		"background": "res://assets/maps/level01_world.png",
+		"terrains": {"1,1": "forest#2"},
+	}))
+	sf.close()
+	# 分体关卡：scenes 有序列表 + 跨场景单位（scene 缺省 = 0 = 首场）
+	var lf := FileAccess.open(TMP, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({
+		"name": "tmp_split_level",
+		"scenes": [TMP_SCENE, "res://assets/scenes/not_exists_second.json"],
+		"units": [
+			{"team": "player", "x": 2, "y": 2, "size": 1},
+			{"team": "enemy", "x": 3, "y": 3, "size": 1, "scene": 1},
+		],
+		"objectives": {"victory": "歼灭所有敌人", "defeat": "我方全灭", "turn_limit": 0, "must_survive": []},
+	}))
+	lf.close()
+	var catalog := CatalogDB.new()
+	var res: Dictionary = catalog.load_level(TMP)
+	_check(res.has("data") and not res.has("error"), "分体关卡加载成功")
+	var d: Dictionary = res.get("data", {})
+	_check(int(d.get("grid_width", 0)) == 8 and int(d.get("grid_height", 0)) == 6
+		and int(d.get("cell_size", 0)) == 64, "几何字段合并自场景")
+	_check(str(d.get("background", "")) == "res://assets/maps/level01_world.png", "底图合并自场景")
+	_check(str((d.get("terrains", {}) as Dictionary).get("1,1", "")) == "forest#2", "地貌合并自场景")
+	_check((d.get("units", []) as Array).size() == 1
+		and str(d["units"][0].get("team", "")) == "player", "units 只保留首场（scene 缺省 0），scene 1 被过滤")
+	_check(typeof(d.get("objectives")) == TYPE_DICTIONARY, "objectives 关卡级字段保留")
+	# 单位带 scene 显式 0：与缺省同待遇（JSON 浮点坑：0.0 经 int() 归一）
+	lf = FileAccess.open(TMP, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({"name": "t", "scenes": [TMP_SCENE],
+		"units": [{"team": "enemy", "x": 0, "y": 0, "scene": 0.0}]}))
+	lf.close()
+	res = catalog.load_level(TMP)
+	_check((res.get("data", {}).get("units", []) as Array).size() == 1, "scene: 0.0（JSON 浮点）归一为首场")
+	# 缺场景文件 / 场景坏 JSON：error 出口（与关卡缺失同口径，不静默放行）
+	lf = FileAccess.open(TMP, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({"name": "t", "scenes": ["res://assets/scenes/not_exists.json"], "units": []}))
+	lf.close()
+	res = catalog.load_level(TMP)
+	_check(res.has("error") and not res.has("data"), "场景文件缺失 = error 出口")
+	sf = FileAccess.open(TMP_SCENE, FileAccess.WRITE)
+	sf.store_string("{bad json")
+	sf.close()
+	lf = FileAccess.open(TMP, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({"name": "t", "scenes": [TMP_SCENE], "units": []}))
+	lf.close()
+	res = catalog.load_level(TMP)
+	_check(res.has("error") and not res.has("data"), "场景 JSON 解析失败 = error 出口")
+	# 旧内联格式直通：无 scenes 字段 → 不合并、不过滤（含 scene 键的单位也原样保留）
+	sf = FileAccess.open(TMP_SCENE, FileAccess.WRITE)
+	sf.store_string(JSON.stringify({"name": "s", "grid_width": 99, "terrains": {"0,0": "forest"}}))
+	sf.close()
+	lf = FileAccess.open(TMP, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({"name": "legacy", "grid_width": 12, "grid_height": 10,
+		"terrains": {"2,2": "obstacle"}, "units": [{"team": "player", "x": 1, "y": 1, "scene": 1}]}))
+	lf.close()
+	res = catalog.load_level(TMP)
+	d = res.get("data", {})
+	_check(int(d.get("grid_width", 0)) == 12 and str((d.get("terrains", {}) as Dictionary).get("2,2", "")) == "obstacle"
+		and (d.get("units", []) as Array).size() == 1, "旧内联格式原样直通（不合并不过滤）")
 
 
 ## 背景底图（美术资源）：Map1001 已挂整图底图（字符串格式）；字典/字符串两格式读写、set/clear roundtrip
@@ -217,8 +292,8 @@ func _test_unit_commands() -> void:
 func _test_resize() -> void:
 	var d: RefCounted = LevelData.load_from_file("res://levels/Map1001.json")
 	var trim: Dictionary = d.resize(8, 8)
-	_check(trim == {"terrains": 422, "units": 8},
-		"缩到 8×8：裁 422 地形格（x≥8 或 y≥8）、删全部 8 单位（锚点都在 ≥8 区）")
+	_check(trim == {"terrains": 422, "units": 10},
+		"缩到 8×8：裁 422 地形格（x≥8 或 y≥8）、删全部 10 单位（锚点都在 ≥8 区）")
 	_check(d.doc["terrains"].size() == 47 and d.get_units().is_empty(), "裁剪后数量正确")
 	for key: String in d.doc["terrains"]:
 		var parts := key.split(",")
