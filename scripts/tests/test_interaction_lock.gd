@@ -82,7 +82,7 @@ func _run() -> void:
 	for i: int in 240:
 		await process_frame
 		if not m._camera_tween_running():
-			await m.create_timer(0.35).timeout
+			await create_timer(0.35).timeout  # SceneTree.create_timer（实时兜底，不随 headless 帧率缩水）
 			if not m._camera_tween_running():
 				break
 	_check(m._locked_target == null, "点地面：锁定已撤")
