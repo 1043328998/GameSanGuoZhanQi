@@ -16,11 +16,17 @@ __pycache__/
 
 # 根目录临时工作文件（验证截图/预览图/一次性处理脚本，均可由源文件重新生成）
 /_*.png
+/_*.png.import
 /_backup/
 /drawer_*.jpg
+/drawer_*.jpg.import
 /*_preview.png
+/*_preview.png.import
 /recombined_*.png
+/recombined_*.png.import
 /talent_check.png
+/talent_check.png.import
 /remove_bg.py
 /split_icons_*.py
 /tools/fine-edited*.png
+/tools/fine-edited*.png.import
