@@ -28,6 +28,8 @@ const TEX_SIZE := 32
 # 四向朝向（像素战棋标准四方向；默认 DOWN 面向玩家）
 enum Facing { UP, DOWN, LEFT, RIGHT }
 
+signal death_saved(u: Unit)  # 含不畏死触发：致命伤害被免疫并恢复（main 接飘字/面板刷新）
+
 var team := "player"     # player / enemy
 var unit_name := "单位"
 var hp := 10
@@ -70,6 +72,13 @@ var moved_cells := 0        # 本回合已移动格数（冲锋/不动增幅能�
 var re_action_used := false # 武术家再行动已用过（每回合1次；回合开始复位）
 var re_action_pending := false # 再行动已授予、下一次攻击/技能伤害降低（出手后清除）
 var canto := false          # 弓骑兵突击移动态：可继续移动但不可攻击/技能（待机后清除）
+# ---- 英雄天赋支撑字段（2026-11-14 P1；出厂默认值，读档经 save_system/unit_factory 还原）----
+var raid_cooldown := 0          # 奇袭剩余冷却回合（回合开始递减；≤0 可再触发）
+var raid_grant_pending := false # 奇袭击杀已触发、待 _finish_action 授予再行动
+var evil_genius_stacks := 0     # 邪恶天才攻击堆叠（击杀敌方/友方死亡累加，上限见天赋 cap）
+var death_save_used := false    # 含不畏死免死已消耗（每场战斗 1 次）
+var death_save_scale := 0.0     # 免死恢复比例（0 = 无此能力；出厂由 abilities.init_unit_talent_state 填）
+var _death_counted := false     # 死亡已计入邪恶天才/奇袭通报（dead_cleanup 列表含重复项时防重复计数）
 
 var _body: ColorRect
 var _border_segs: Array[ColorRect] = []  # 选中框 = footprint 四边细框（Stage 2.6：大单位沿外轮廓高亮）
@@ -630,6 +639,14 @@ func refresh_tint() -> void:
 ## 护盾先行吸收（罡气等伤害修正已在 combat_resolver.strike 公式层结算，这里只负责扣减）：
 ## 伤害穿透护盾的差额才扣 HP；护盾扣减不单独飘字（与伤害飘字同帧，避免双重数字噪音）
 func take_damage(amount: int) -> void:
+	# 含不畏死（陈坤仑）：致命伤害免疫一次并恢复到上限的 death_save_scale（每场战斗 1 次）——
+	# 在护盾/扣血之前拦截，任何来源（普攻/技能/DoT/溅射）的致死伤害都触发
+	if amount > 0 and hp > 0 and amount >= hp and death_save_scale > 0.0 and not death_save_used:
+		death_save_used = true
+		hp = maxi(1, int(round(max_hp * death_save_scale)))
+		_refresh_hp_bar()
+		death_saved.emit(self)
+		return
 	if shield > 0 and amount > 0:
 		var absorbed := mini(shield, amount)
 		shield -= absorbed

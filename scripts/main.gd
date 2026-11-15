@@ -348,6 +348,7 @@ func _build_world(data: Dictionary) -> void:
 	executor.dead_cleanup.connect(_remove_dead)
 	executor.hp_changed.connect(hud.refresh_panel_if_showing)
 	executor.buff_defs = buff_defs
+	executor.abilities = abilities   # 技能致死的天赋通报（奇袭/邪恶天才），击杀归属 = 施法者
 	add_child(executor)
 	# 技能表 schema 校验：配错表（未知 func/target、缺参数）启动即 push_error，不静默带入运行时
 	for sk: Variant in skill_defs.values():
@@ -390,9 +391,21 @@ func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
 	if u == null:
 		return null
 	u.icon_db = icon_db  # P3：职业图标芯片解析服务（_ready 建视觉时经此取 skills/<class_id> 图标）
+	u.death_saved.connect(_on_unit_death_saved)  # 含不畏死触发：飘字 + 面板刷新
+	if abilities != null:
+		abilities.init_unit_talent_state(u)  # 英雄天赋支撑状态（免死比例投影；出生/读档统一入口）
 	add_child(u)
 	units.append(u)
 	return u
+
+
+## 含不畏死触发反馈（unit.death_saved）：免死飘字 + 面板刷新（单位本体只改血，演出全在 main）
+func _on_unit_death_saved(u: Unit) -> void:
+	if not is_instance_valid(u):
+		return
+	vfx.spawn_buff_text(u.position, "含不畏死", false)
+	vfx.flash_status(u, false)
+	hud.refresh_panel_if_showing(u)
 
 
 ## GM 面板入口：战场内临时加角色（与关卡构建同一套职业公式/被动/贴图回退链）。
@@ -742,7 +755,10 @@ func _on_right_click() -> void:
 			# 撤销本次移动：回到移动前格子并恢复选中
 			_undo_move()
 		State.TARGETING:
-			if _locked_target != null:
+			if targeting_mode == "swap":
+				# 异界者换位：右键/取消 = 放弃换位，直接回 IDLE
+				_reset_interaction()
+			elif _locked_target != null:
 				# 两段式确认：锁定中右键/Esc = 先撤锁（预告收起、镜头回拉施法者），
 				# 保持 TARGETING 可重选；再右键一次才走原退出（回指令菜单/技能菜单）
 				_unlock_target()
@@ -859,6 +875,17 @@ func _handle_left_click(at_pos: Vector2) -> void:
 		State.TARGETING:
 			# 两段式分派：合法目标 -> 结算；射程内非目标格 -> "无效目标"反馈；射程外同理（不结算）
 			# aoe 维持点落点；右键仍是返回上一级的唯一退出
+			if targeting_mode == "swap":
+				# 异界者换位：点候选 = 换位；点其他未行动友军 = 改选；其余 = 无效反馈
+				if target != null and attackable.has(cell):
+					_do_position_swap(selected, target)
+				elif target != null and target.team == TEAM_PLAYER and not target.moved:
+					_reset_interaction()
+					_select_unit(target)
+					_set_state(State.SELECTED)
+				else:
+					vfx.spawn_invalid_text(board.grid_to_world(cell))
+				return  # 换位模式处理完毕，不走下方普攻/技能目标分派
 			var hit_enemy := target != null and attackable.has(cell) and target.team == TEAM_ENEMY
 			var hit_ally := target != null and attackable.has(cell) and target.team == TEAM_PLAYER
 			if (targeting_mode == "attack" and hit_enemy) or (targeting_mode == "skill_dmg" and hit_enemy) \
@@ -1101,7 +1128,9 @@ func _aoe_bar_preview(center: Vector2i, dir: Vector2i = Vector2i.ZERO) -> void:
 				continue
 			var dmg: int = dmgs[i] if i < dmgs.size() else 0
 			var remain := maxi(0, u.hp - dmg)
-			u.set_hp_preview(remain, dmg > 0 and remain <= 0)  # 确定击杀：红×
+			# 确定击杀红×：含不畏死未消耗时不显示（实际结算会被免死拦截，预估即结算）
+			var lethal := dmg > 0 and remain <= 0 and not (abilities != null and abilities.death_save_available(u))
+			u.set_hp_preview(remain, lethal)
 			_aoe_preview_units.append(u)
 
 
@@ -1309,6 +1338,12 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	# 效果结算：effects 列表顺序即时点（首条 = 释放前，末条 = 释放后）；致死清理与面板刷新走 executor 信号
 	await executor.execute(caster, def, target)
 	_camera_push_release()  # 确认推镜还原（单体技 click2 推入；范围技未推入则零操作）
+	# 医药世家（阿洁）：释放技能后治疗半径内气血比例最低友方（含治疗技本身也触发——"释放技能后"）
+	if abilities != null and is_instance_valid(caster) and caster.hp > 0:
+		var post_heal: Dictionary = abilities.post_skill_heal(caster)
+		if not post_heal.is_empty() and post_heal["amount"] > 0:
+			vfx.spawn_heal_text(post_heal["unit"].position, post_heal["amount"])
+			hud.refresh_panel_if_showing(post_heal["unit"])
 	# 冷却从释放当回合开始计
 	if is_instance_valid(caster):
 		caster.cooldowns[sid] = int(def.get("params", {}).get("cooldown", 1))
@@ -1360,6 +1395,12 @@ func _finish_action(u: Unit) -> void:
 		u.moved = true
 		u.refresh_tint()
 		hud.refresh_panel_if_showing(u)  # 面板状态更新为"已行动"
+		if u.hp > 0 and u.raid_grant_pending:
+			# 奇袭（曹德）：造成击杀后再行动（cooldown 回合 1 次，冷却在回合开始递减）
+			u.raid_grant_pending = false
+			u.moved = false
+			u.refresh_tint()
+			hud.compose_hint("奇袭：造成击杀，可再次行动")
 	if abilities != null and is_instance_valid(u) and u.hp > 0 and u.team == TEAM_PLAYER \
 			and abilities.bonus_move_remaining(u) > 0:
 		u.moved = false
@@ -1374,6 +1415,58 @@ func _finish_action(u: Unit) -> void:
 	_reset_interaction()
 	busy = false
 	_check_victory()
+	if game_manager != null and not game_manager.game_over:
+		_offer_position_swap(u)  # 异界来者（主角）：行动结束免费换位提示（无候选 = 零操作）
+
+
+## 异界来者（主角）：行动结束后若有可换位候选，进入换位目标选择——免费、可选、右键取消；
+## 仅玩家单位提示（AI 单位不触发）；候选 = 菱形2格内 1×1 存活单位（ability_resolver.swap_candidates）
+func _offer_position_swap(u: Unit) -> void:
+	if abilities == null or not is_instance_valid(u) or u.hp <= 0 or u.team != TEAM_PLAYER:
+		return
+	if state != State.IDLE:  # 收尾正常回 IDLE；交互被占用（异常流程）时不抢
+		return
+	var cands: Array = abilities.swap_candidates(u)
+	if cands.is_empty():
+		return
+	selected = u
+	u.set_selected(true)
+	attackable = {}
+	for c: Unit in cands:
+		attackable[c.anchor_cell()] = c
+	targeting_mode = "swap"  # 先置模式再同步：标记层按模式选色（swap = 红，候选含敌我统一红）
+	_sync_attackable_marks()  # 下标写入不走 setter，显式同步（候选可点单位均显示锁定角标）
+	# 范围显示与候选判定同口径（swap_radius）：橙 = 菱形可达范围（纯展示），红 = 可换位目标盖顶
+	var radius := abilities.swap_radius(u)
+	targeting_range = radius
+	_targeting_range_cells = targeting.range_cells(u.anchor_cell(), radius)
+	active_skill = {}
+	board.clear_highlights()
+	_paint_threat_zone()
+	board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)  # 橙 = 换位菱形范围
+	board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)  # 红 = 可换位目标
+	hud.compose_hint("异界来者：点击范围内单位交换位置 · 右键取消")
+	_set_state(State.TARGETING)
+
+
+## 异界者换位执行：双方互占对方格子（候选限 1×1，落点恒合法），面向各朝对方来向
+func _do_position_swap(a: Unit, b: Unit) -> void:
+	if not is_instance_valid(a) or not is_instance_valid(b) or b.hp <= 0:
+		_reset_interaction()
+		return
+	busy = true
+	var a_cell := board.world_to_grid(a.position)
+	var b_cell := board.world_to_grid(b.position)
+	vfx.spawn_skill_banner(a.position, "异界来者")
+	a.position = board.grid_to_world(b_cell)
+	b.position = board.grid_to_world(a_cell)
+	a.face_toward(a_cell)
+	b.face_toward(b_cell)
+	hud.refresh_panel_if_showing(a)
+	hud.refresh_panel_if_showing(b)
+	await get_tree().create_timer(0.3).timeout
+	_reset_interaction()  # 含危险区重铺（换位改变了占位格局）
+	busy = false
 
 
 ## 行动结束结算（同步，无 await；玩家与 AI 共用——普攻/技能收尾 _finish_action、
@@ -1393,8 +1486,10 @@ func action_end_upkeep(u: Unit) -> void:
 		vfx.flash_hit(u)
 		hud.refresh_panel_if_showing(u)
 		if u.hp <= 0:
+			if abilities != null:
+				abilities.notify_deaths([u], null)  # DoT 致死无归属：只计邪恶天才友方死亡，不触发奇袭
 			_remove_dead([u])
-			return  # 阵亡：不再衰减/触发治疗光环
+			return  # 阵亡：不再衰减/触发恢复/治疗光环
 	u.tick_buffs()  # 行动结束 = buff 时钟走 1 拍
 	if abilities != null:
 		for h: Dictionary in abilities.action_end_heal(u):
@@ -1715,6 +1810,8 @@ func _run_enemy_turn() -> void:
 			e.re_action_used = false
 			e.re_action_pending = false
 			e.canto = false
+			if e.raid_cooldown > 0:      # 奇袭冷却推进（每回合开始递减）
+				e.raid_cooldown -= 1
 			for sid: Variant in e.cooldowns:
 				e.cooldowns[sid] = maxi(0, int(e.cooldowns[sid]) - 1)
 			# buff 衰减已迁到各单位"行动结束"（main.action_end_upkeep，2026-11-08）——
@@ -1744,6 +1841,8 @@ func _run_enemy_turn() -> void:
 			u.re_action_used = false
 			u.re_action_pending = false
 			u.canto = false
+			if u.raid_cooldown > 0:      # 奇袭冷却推进（每回合开始递减）
+				u.raid_cooldown -= 1
 			u.refresh_tint()
 			# 玩家回合开始：所有技能冷却推进 1 回合（最低为 0）。
 			# buff 衰减已于 2026-11-08 迁移到行动结束结算（action_end_upkeep 的 tick_buffs），此处不再统一衰减。

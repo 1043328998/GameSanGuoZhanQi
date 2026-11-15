@@ -192,6 +192,9 @@ func do_attack(attacker: Unit, target: Unit) -> void:
 	if abilities != null and is_instance_valid(attacker):
 		await abilities.on_attack_landed(attacker, target, victim, hit)
 	# ---- 阵亡处理与收尾（信号回 main）----
+	# 英雄天赋死亡通报（奇袭/邪恶天才）：击杀归属 = attacker（含反击/追击/溅射造成的死亡）
+	if abilities != null:
+		abilities.notify_deaths([target, victim, attacker], attacker)
 	dead_cleanup.emit([target, victim, attacker])
 	attack_finished.emit(attacker)
 

@@ -25,7 +25,14 @@ extends Node
 ##   no_move_atk / charge / charge_per_step / anti_cavalry / re_action / bonus_move（见各函数注释）
 ##   full_hp_skill_dmg {"bonus":n}  谋划/策术：气血 ≥100% 时技能伤害 +n（skill_damage_bonus，calc_skill_damage 调用）
 ##   debuff_bonus {"per":1,"cap":5}  咒法：攻击/技能时目标每带 1 个减益伤害 +per（上限 cap；attack_bonus 与 skill_damage_bonus 共用）
-##   end_action_heal {"radius":1,"scale":0.1}  医师支援：行动结束恢复 radius 格内友方（含自身）scale×上限 的生命（main._action_end_upkeep 调用）
+##   end_action_heal {"radius":1,"scale":0.1}  医师支援：行动结束恢复 radius 格内友方（含自身）scale×上限 的生命（main.action_end_upkeep 调用）
+##   evil_genius {"per":1,"cap":10}  邪恶天才：击杀归属/友方死亡堆叠攻击（notify_deaths 计数，attack/skill_damage_bonus 吃堆叠）
+##   exotic_arrow {"bonus":3}  异域之箭：目标不在十字直线 → 攻击+bonus；在十字直线 → 触发 cross_only 击退（gameplay.effects）
+##   post_skill_heal {"radius":5,"scale":0.5}  医药世家：释放技能后治疗半径内气血比例最低友方 攻击×scale（main._cast_skill 调用）
+##   kill_re_action {"cooldown":2}  奇袭：造成击杀后再行动（notify_deaths 置 raid_grant_pending，main._finish_action 授予）
+##   swap_position {"radius":2}  异界来者：行动结束可与菱形2格内 1×1 单位换位（main 交互层驱动，has_swap/swap_candidates）
+## 特殊（无 type，仅 effects/结构字段）：
+##   undaunted 含不畏死：effects 含 guard（护卫）+ death_save_scale（免死恢复比例，init_unit_talent_state 投影到 unit.death_save_scale）
 
 signal hp_changed(u: Unit)       # 追加伤害后刷新面板（main 接 hud.refresh_panel_if_showing）
 signal dead_cleanup(list: Array) # 追加伤害致死统一清理（main 接 _remove_dead）
@@ -113,7 +120,21 @@ func attack_bonus(attacker: Unit, target: Unit) -> int:
 					bonus += int(d.get("cavalry_bonus", 0))
 			"debuff_bonus":
 				bonus += mini(target.count_debuffs(), int(d.get("cap", 5))) * int(d.get("per", 1))
+			"evil_genius":
+				bonus += attacker.evil_genius_stacks  # 堆叠即攻击（预估/结算同走本函数）
+			"exotic_arrow":
+				if not _on_cross_line(attacker, target):  # 目标在十字直线 → 击退（effects 侧），不在 → +bonus
+					bonus += int(d.get("bonus", 0))
 	return bonus
+
+
+## 十字直线判定（异域之箭）：双方 anchor 同行或同列
+func _on_cross_line(a: Unit, b: Unit) -> bool:
+	if a == null or b == null or not is_instance_valid(a) or not is_instance_valid(b):
+		return false
+	var ac := a.anchor_cell()
+	var bc := b.anchor_cell()
+	return ac.x == bc.x or ac.y == bc.y
 
 
 ## 技能伤害加成（calc_skill_damage 内调用；普攻不吃）：谋划/策术（满血 +bonus）与咒法（目标减益数 ×per，上限 cap）
@@ -127,6 +148,8 @@ func skill_damage_bonus(caster: Unit, target: Unit) -> int:
 					bonus += int(d.get("bonus", 0))
 			"debuff_bonus":
 				bonus += mini(target.count_debuffs(), int(d.get("cap", 5))) * int(d.get("per", 1))
+			"evil_genius":
+				bonus += caster.evil_genius_stacks  # 与 attack_bonus 同口径：堆叠对普攻与技能等效
 	return bonus
 
 
@@ -149,6 +172,125 @@ func action_end_heal(u: Unit) -> Array:
 				other.heal(maxi(1, int(round(other.max_hp * scale))))
 				out.append({"unit": other, "amount": other.hp - before})
 	return out
+
+
+## 医药世家（阿洁）：释放技能后恢复 radius 切比雪夫范围内气血比例最低的友方（含自身）攻击×scale 点生命。
+## 返回 {unit, amount}（无天赋或无残血友方 = 空字典）；main._cast_skill 在演出结算后调用
+func post_skill_heal(caster: Unit) -> Dictionary:
+	for d: Dictionary in defs_of(caster):
+		if str(d.get("type", "")) != "post_skill_heal":
+			continue
+		var radius := int(d.get("radius", 5))
+		var scale := float(d.get("scale", 0.5))
+		var best: Unit = null
+		var best_ratio := 1.0
+		for other: Unit in units:
+			if not is_instance_valid(other) or other.team != caster.team or other.hp <= 0 or other.hp >= other.max_hp:
+				continue
+			var c := other.anchor_cell()
+			var uc := caster.anchor_cell()
+			if maxi(absi(c.x - uc.x), absi(c.y - uc.y)) > radius:
+				continue
+			var ratio := float(other.hp) / float(maxi(1, other.max_hp))
+			if ratio < best_ratio:
+				best_ratio = ratio
+				best = other
+		if best != null:
+			var before_hp: int = best.hp
+			best.heal(maxi(1, int(round(caster.eff_atk() * scale))))
+			return {"unit": best, "amount": best.hp - before_hp}
+		return {}
+	return {}
+
+
+## 出厂/读档装配英雄天赋支撑状态：把 death_save_scale（含不畏死）投影到单位字段——
+## unit.take_damage 的免死判定只读字段、不回查天赋库；main._spawn_unit 对所有出生单位统一调用
+func init_unit_talent_state(u: Unit) -> void:
+	if u == null or not is_instance_valid(u):
+		return
+	# 直接扫 unit.talents 全量（含无 type 的触发类天赋——undaunted 无 type，defs_of 不含它）
+	for tid: Variant in u.talents:
+		var tdef: Dictionary = talent_defs.get(str(tid), {})
+		if tdef.is_empty():
+			continue
+		var d := AbilityConfig.effective(tdef, int(u.talents[tid]))
+		if d.has("death_save_scale"):
+			u.death_save_scale = maxf(u.death_save_scale, float(d.get("death_save_scale", 0.0)))
+
+
+## 含不畏死尚可用（未消耗）：预估面板/血条预览的"确定击杀"判定须排除免死者（预估即结算口径）
+func death_save_available(u: Unit) -> bool:
+	return u != null and is_instance_valid(u) and u.death_save_scale > 0.0 and not u.death_save_used
+
+
+## 异界来者（主角）：u 是否携带 swap_position 天赋
+func has_swap(u: Unit) -> bool:
+	if u == null or not is_instance_valid(u):
+		return false
+	for d: Dictionary in defs_of(u):
+		if str(d.get("type", "")) == "swap_position":
+			return true
+	return false
+
+
+## 异界者换位半径（天赋 params.radius，缺省 2）：候选判定与范围显示共用同一取值（main 铺范围层用）
+func swap_radius(u: Unit) -> int:
+	if not has_swap(u):
+		return 0
+	for d: Dictionary in defs_of(u):
+		if str(d.get("type", "")) == "swap_position":
+			return int(d.get("radius", 2))
+	return 0
+
+
+## 异界者可换位的候选：菱形 radius 格内（曼哈顿 ≤ radius）、存活、1×1 的其他单位（含敌我）。
+## 换位双方互占对方格子，1×1 前提保证落点恒合法；大体型单位不参与（footprint 交换语义未定）
+func swap_candidates(u: Unit) -> Array:
+	var out: Array = []
+	var radius := swap_radius(u)
+	if radius <= 0:
+		return out
+	var uc := u.anchor_cell()
+	for other: Unit in units:
+		if not is_instance_valid(other) or other == u or other.hp <= 0 or other.size != 1:
+			continue
+		var oc := other.anchor_cell()
+		if absi(oc.x - uc.x) + absi(oc.y - uc.y) <= radius:
+			out.append(other)
+	return out
+
+
+## 死亡通报（2026-11-14 英雄天赋）：各处阵亡清理发出前、手头有击杀者上下文时调用——
+## 普攻 = attacker / 技能 = caster / 追击溅射 = attacker / DoT = null（无归属击杀）。
+## 统一结算：①奇袭——killer 击杀敌方触发再行动（raid_grant_pending，cooldown 回合 1 次，
+## 授予在 main._finish_action）；②邪恶天才——全体持有者堆叠：killer 自己击杀敌方 +per，
+## 任意友方死亡 +per（每具尸体只计 1 次，_death_counted 防 dead_cleanup 重复列表重复计数）。
+func notify_deaths(dead_list: Array, killer: Unit) -> void:
+	for dead_v: Variant in dead_list:
+		if not (dead_v is Unit):
+			continue
+		var dead: Unit = dead_v
+		if not is_instance_valid(dead) or dead.hp > 0 or dead._death_counted:
+			continue
+		dead._death_counted = true
+		if killer != null and is_instance_valid(killer) and killer.hp > 0 and dead.team != killer.team:
+			for d: Dictionary in defs_of(killer):
+				if str(d.get("type", "")) == "kill_re_action" and killer.raid_cooldown <= 0:
+					killer.raid_cooldown = int(d.get("cooldown", 2))
+					killer.raid_grant_pending = true
+					break
+		for u: Unit in units:
+			if not is_instance_valid(u) or u.hp <= 0 or u == dead:
+				continue
+			for d: Dictionary in defs_of(u):
+				if str(d.get("type", "")) != "evil_genius":
+					break
+				var gains := (dead.team != u.team and u == killer) or (dead.team == u.team)
+				if gains:
+					u.evil_genius_stacks = mini(u.evil_genius_stacks + int(d.get("per", 1)), int(d.get("cap", 10)))
+					if vfx != null:
+						vfx.spawn_buff_text(u.position, "攻击+%d" % u.evil_genius_stacks, false)
+				break
 
 
 ## 反击加成（calc_counter 内调用）：反骑单位反击+固定值，对骑兵反击+强化值，多条求和
@@ -273,6 +415,9 @@ func _fx_splash_damage(ctx: AbilityContext, params: Dictionary) -> void:
 func _fx_knockback(ctx: AbilityContext, params: Dictionary) -> void:
 	var t: Unit = ctx.victim
 	if not is_instance_valid(t) or t.hp <= 0:
+		return
+	# cross_only（异域之箭）：仅当承伤者与攻方在同一行/列（十字直线）时击退，否则不生效
+	if bool(params.get("cross_only", false)) and not _on_cross_line(ctx.attacker, t):
 		return
 	var dist := int(params.get("distance", 1))
 	var threshold := int(params.get("threshold", 0))

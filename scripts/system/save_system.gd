@@ -70,6 +70,9 @@ func save_game(slot := 1) -> void:
 			"cooldowns": u.cooldowns.duplicate(),
 			"moved": u.moved,
 			"mp_regen_bonus": u.mp_regen_bonus,
+			"evil_genius_stacks": u.evil_genius_stacks,
+			"death_save_used": u.death_save_used,
+			"raid_cooldown": u.raid_cooldown,
 			"buffs": _serialize_buffs(u),
 		})
 	var cur := "player"

@@ -36,6 +36,7 @@ func _run() -> void:
 	_test_catalog_valid()
 	_test_unit_mechanics()
 	_test_talent_types()
+	_test_hero_talents()
 	_test_skill_damage_formula()
 	_test_area_shapes()
 	print("")
@@ -304,3 +305,100 @@ func _test_area_shapes() -> void:
 	# 缺省 cross 与旧行为一致
 	var cross := t.area_cells_of({"gameplay": {"effects": [{"func": "aoe_damage", "area": "cross"}]}}, center)
 	_check(cross.size() == 5, "cross 缺省 5 格不变")
+
+
+## ---- 英雄天赋（2026-11-14 P1）：邪恶天才/异域之箭/医药世家/奇袭/含不畏死/异界来者 ----
+func _test_hero_talents() -> void:
+	var r := _mk_resolver()
+	# 邪恶天才：击杀堆叠 + 普攻/技能同吃
+	var genius := _mk_unit("player", 19, 5, 26, 3)
+	genius.talents = {"evil_genius": 1}
+	var foe := _mk_unit("enemy", 10, 5, 30, 3)
+	var pal := _mk_unit("player", 10, 5, 30, 3)
+	r.units = [genius, foe, pal]
+	_check(r.attack_bonus(genius, foe) == 0, "邪恶天才：初始无堆叠 +0")
+	foe.hp = 0
+	r.notify_deaths([foe], genius)  # 自己击杀敌方 → +1
+	_check(genius.evil_genius_stacks == 1, "邪恶天才：自己击杀敌方 +1")
+	pal.hp = 0
+	r.notify_deaths([pal], null)  # 友方死亡（无归属）→ +1
+	_check(genius.evil_genius_stacks == 2, "邪恶天才：友方死亡 +1")
+	_check(r.attack_bonus(genius, foe) == 2 and r.skill_damage_bonus(genius, foe) == 2,
+		"邪恶天才：普攻/技能同吃堆叠 +2")
+	# 上限 10
+	genius.evil_genius_stacks = 10
+	var foe2 := _mk_unit("enemy", 10, 5, 30, 3)
+	foe2.hp = 0
+	r.units.append(foe2)
+	r.notify_deaths([foe2], genius)
+	_check(genius.evil_genius_stacks == 10, "邪恶天才：上限 10 封顶")
+	# 异域之箭：同列（十字直线）→ 不加攻（走击退分支）；错开 → +3
+	var kade := _mk_unit("player", 20, 4, 22, 3)
+	kade.talents = {"exotic_arrow": 1}
+	kade.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
+	var aligned := _mk_unit("enemy", 10, 5, 30, 3)
+	aligned.position = Vector2(64 * 5 + 32, 64 * 8 + 32)  # 同列
+	_check(r.attack_bonus(kade, aligned) == 0, "异域之箭：十字直线内 +0（击退分支）")
+	var off_line := _mk_unit("enemy", 10, 5, 30, 3)
+	off_line.position = Vector2(64 * 7 + 32, 64 * 8 + 32)  # 不同行不同列
+	_check(r.attack_bonus(kade, off_line) == 3, "异域之箭：十字直线外 +3")
+	# 医药世家：治疗半径内气血比例最低友方（含自身）
+	var ajie := _mk_unit("player", 20, 5, 30, 3)
+	ajie.talents = {"medic_heritage": 1}
+	var hurt1 := _mk_unit("player", 10, 5, 40, 3)
+	hurt1.hp = 30  # 75%
+	var hurt2 := _mk_unit("player", 10, 5, 20, 3)
+	hurt2.hp = 5  # 25% 最低
+	var full := _mk_unit("player", 10, 5, 30, 3)
+	ajie.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
+	hurt1.position = Vector2(64 * 6 + 32, 64 * 5 + 32)  # 切比雪夫 1
+	hurt2.position = Vector2(64 * 8 + 32, 64 * 5 + 32)  # 切比雪夫 3 ≤ 5
+	full.position = Vector2(64 * 6 + 32, 64 * 6 + 32)
+	r.units = [ajie, hurt1, hurt2, full]
+	var ph: Dictionary = r.post_skill_heal(ajie)
+	_check(ph.get("unit") == hurt2 and ph.get("amount") == 10, "医药世家：治比例最低友方 20×50%=10")
+	_check(hurt2.hp == 15, "医药世家：治疗生效 hp 5→15")
+	r.units = [ajie, full]  # 无残血友方
+	_check(r.post_skill_heal(ajie).is_empty(), "医药世家：无残血友方不触发")
+	# 奇袭：击杀置标 + 冷却期不重复触发
+	var cao := _mk_unit("player", 19, 5, 30, 5)
+	cao.talents = {"surprise_raid": 1}
+	var victim := _mk_unit("enemy", 10, 5, 30, 3)
+	r.units = [cao, victim]
+	victim.hp = 0
+	r.notify_deaths([victim], cao)
+	_check(cao.raid_grant_pending and cao.raid_cooldown == 2, "奇袭：击杀置标 cd=2")
+	cao.raid_grant_pending = false
+	var victim2 := _mk_unit("enemy", 10, 5, 30, 3)
+	r.units.append(victim2)
+	victim2.hp = 0
+	r.notify_deaths([victim2], cao)
+	_check(not cao.raid_grant_pending, "奇袭：冷却中不再触发")
+	# 含不畏死：免死一次 + 恢复上限 30%；再用即死
+	var chen := _mk_unit("player", 18, 6, 30, 3)
+	chen.talents = {"undaunted": 1}
+	r.init_unit_talent_state(chen)
+	_check(chen.death_save_scale == 0.3 and r.death_save_available(chen), "含不畏死：比例投影 0.3 可用")
+	chen.take_damage(30)
+	_check(chen.hp == 9 and not r.death_save_available(chen), "含不畏死：致死免疫并恢复 30×30%=9")
+	chen.take_damage(30)
+	_check(chen.hp == 0, "含不畏死：一场一次，再次致死")
+	# 异界来者：候选 = 菱形2格（曼哈顿≤2）内 1×1 存活单位（含敌我）
+	var hero := _mk_unit("player", 18, 6, 30, 3)
+	hero.talents = {"otherworldly": 1}
+	hero.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
+	var near_ally := _mk_unit("player", 10, 5, 30, 3)
+	near_ally.position = Vector2(64 * 7 + 32, 64 * 5 + 32)  # 曼哈顿 2
+	var near_foe := _mk_unit("enemy", 10, 5, 30, 3)
+	near_foe.position = Vector2(64 * 5 + 32, 64 * 6 + 32)  # 曼哈顿 1
+	var far_unit := _mk_unit("enemy", 10, 5, 30, 3)
+	far_unit.position = Vector2(64 * 5 + 32, 64 * 8 + 32)  # 曼哈顿 3 超出
+	var big := _mk_unit("enemy", 10, 5, 30, 3)
+	big.size = 2
+	big.position = Vector2(64 * 4 + 32, 64 * 5 + 32)  # 曼哈顿 1 但 2×2 不参与
+	r.units = [hero, near_ally, near_foe, far_unit, big]
+	var cands: Array = r.swap_candidates(hero)
+	_check(cands.has(near_ally) and cands.has(near_foe), "异界来者：菱形2格敌我皆候选")
+	_check(not cands.has(far_unit) and not cands.has(big) and not cands.has(hero),
+		"异界来者：超距/大体型/自身排除")
+	_check(r.has_swap(hero) and not r.has_swap(near_ally), "异界来者：has_swap 判定")

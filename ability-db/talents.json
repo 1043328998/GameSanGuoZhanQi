@@ -373,5 +373,128 @@
     "status": "enabled",
     "tags": [],
     "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-14T21:58:00",
+    "description": "每击杀1个敌方或每有1个友方死亡，攻击+{per}（上限+{cap}）",
+    "gameplay": {
+      "type": "evil_genius"
+    },
+    "icon": "🧠",
+    "id": "evil_genius",
+    "name": "邪恶天才",
+    "params": {
+      "per": 1.0,
+      "cap": 10.0
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-14T21:58:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-14T21:58:00",
+    "description": "攻击时若目标位于自身十字直线范围内则将其击退1格；反之攻击+{bonus}",
+    "gameplay": {
+      "effects": [
+        {
+          "cross_only": true,
+          "distance": 1.0,
+          "func": "knockback"
+        }
+      ],
+      "type": "exotic_arrow"
+    },
+    "icon": "🏹",
+    "id": "exotic_arrow",
+    "name": "异域之箭",
+    "params": {
+      "bonus": 3.0
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-14T21:58:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-14T21:58:00",
+    "description": "释放技能后，恢复{radius}格范围内气血最低的友方【攻击{scale×100}%】点生命",
+    "gameplay": {
+      "type": "post_skill_heal"
+    },
+    "icon": "💊",
+    "id": "medic_heritage",
+    "name": "医药世家",
+    "params": {
+      "radius": 5.0,
+      "scale": 0.5
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-14T21:58:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-14T21:58:00",
+    "description": "造成击杀后，自身再行动（每{cooldown}回合1次）",
+    "gameplay": {
+      "type": "kill_re_action"
+    },
+    "icon": "⚔️",
+    "id": "surprise_raid",
+    "name": "奇袭",
+    "params": {
+      "cooldown": 2.0
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-14T21:58:00"
+  },
+  {
+    "category": "防御",
+    "createdAt": "2026-11-14T21:58:00",
+    "description": "周围友军被普通攻击命中时代为承受伤害（伤害数值不变）；受到致命伤害时免疫此次伤害，恢复气血上限的{heal_scale×100}%（每场战斗1次）",
+    "gameplay": {
+      "death_save_scale": 0.3,
+      "effects": [
+        {
+          "func": "guard",
+          "radius": 1.0
+        }
+      ]
+    },
+    "icon": "🛡️",
+    "id": "undaunted",
+    "name": "含不畏死",
+    "params": {
+      "heal_scale": 0.3
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-14T21:58:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-14T21:58:00",
+    "description": "行动结束时，可与菱形2格内的1个单位交换位置",
+    "gameplay": {
+      "type": "swap_position"
+    },
+    "icon": "🌀",
+    "id": "otherworldly",
+    "name": "异界来者",
+    "params": {
+      "radius": 2.0
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-14T21:58:00"
   }
 ]

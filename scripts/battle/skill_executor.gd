@@ -33,6 +33,7 @@ var targeting: Targeting          # 注入：面积集/命中集唯一口径
 var resolver: CombatResolver    # 注入：伤害/命中/暴击公式唯一口径
 var vfx: BattleVFX              # 注入：治疗飘字等演出
 var buff_defs: Dictionary = {}  # buff id -> 定义（阶段 B，main 加载后注入；apply_buff 效果用）
+var abilities: AbilityResolver  # 注入（2026-11-14）：技能致死的天赋通报（奇袭/邪恶天才），击杀归属 = 施法者
 
 var _registry: Dictionary = {}  # func id -> Callable，_init 装配
 
@@ -218,6 +219,8 @@ func _fx_damage(ctx: SkillContext, params: Dictionary) -> void:
 			resolver.strike(t, ctx.caster, cdmg, true)
 			await get_tree().create_timer(0.4).timeout
 	_apply_conditional_buff(ctx, t, params)
+	if abilities != null:
+		abilities.notify_deaths([t, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
 	dead_cleanup.emit([t, ctx.caster])
 
 
@@ -260,7 +263,10 @@ func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 		resolver.strike(ctx.caster, r[0], r[1], false)
 	await get_tree().create_timer(0.3).timeout
 	# 阵亡统一移除（aoe 不触发反击；结算后二次取命中集，与旧 _cast_skill 口径一致）
-	dead_cleanup.emit(targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team))
+	var dead: Array = targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team)
+	if abilities != null:
+		abilities.notify_deaths(dead, ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
+	dead_cleanup.emit(dead)
 
 
 ## heal：治疗（现 kind=heal 平移，行为逐条等价）——
@@ -389,6 +395,8 @@ func _fx_breakthrough(ctx: SkillContext, params: Dictionary) -> void:
 		target.position = board.grid_to_world(push_cell)
 		target.face_toward(from)
 		vfx.spawn_buff_text(target.position, "击退", true)
+	if abilities != null:
+		abilities.notify_deaths([target, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
 	dead_cleanup.emit([target, ctx.caster])
 
 

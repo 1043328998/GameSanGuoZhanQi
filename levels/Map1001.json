@@ -484,59 +484,73 @@
   "units": [
     {
       "character": "chr_heavy_guard",
+      "size": 1.0,
       "team": "enemy",
       "x": 15.0,
-      "y": 11.0,
-      "size": 1.0
+      "y": 11.0
     },
     {
       "character": "chr_long_bowman",
+      "size": 1.0,
       "team": "enemy",
       "x": 17.0,
-      "y": 13.0,
-      "size": 1.0
-    },
-    {
-      "character": "chr_lancer",
-      "team": "player",
-      "x": 13.0,
-      "y": 13.0,
-      "size": 1.0
+      "y": 13.0
     },
     {
       "character": "chr_light_cavalry",
+      "size": 1.0,
       "team": "enemy",
       "x": 16.0,
-      "y": 12.0,
-      "size": 1.0
+      "y": 12.0
     },
     {
       "character": "chr_light_cavalry",
+      "size": 1.0,
       "team": "enemy",
       "x": 16.0,
-      "y": 13.0,
-      "size": 1.0
+      "y": 13.0
     },
     {
-      "character": "chr_tactician",
+      "character": "Hero1002",
+      "size": 1,
       "team": "player",
-      "x": 12,
-      "y": 12,
-      "size": 1
+      "x": 13,
+      "y": 12
     },
     {
-      "character": "chr_sword_warden",
+      "character": "Hero1001",
+      "size": 1,
       "team": "player",
-      "x": 12,
-      "y": 14,
-      "size": 1
+      "x": 13,
+      "y": 13
     },
     {
-      "character": "chr_bow_soldier",
+      "character": "Hero1003",
+      "size": 1,
       "team": "player",
       "x": 12,
-      "y": 13,
-      "size": 1
+      "y": 12
+    },
+    {
+      "character": "Hero1004",
+      "size": 1,
+      "team": "player",
+      "x": 12,
+      "y": 13
+    },
+    {
+      "character": "Hero1005",
+      "size": 1,
+      "team": "player",
+      "x": 12,
+      "y": 11
+    },
+    {
+      "character": "Hero1006",
+      "size": 1,
+      "team": "player",
+      "x": 14,
+      "y": 14
     }
   ]
 }

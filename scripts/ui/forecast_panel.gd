@@ -237,7 +237,9 @@ func _skill_title(def: Dictionary) -> String:
 func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	var is_heal := mode == "heal"
 	var remain_hp := mini(u.max_hp, u.hp + value) if is_heal else maxi(0, u.hp - value)
-	var lethal := not is_heal and value > 0 and remain_hp <= 0
+	# 含不畏死未消耗时不显示击杀：实际结算会被免死拦截（预估即结算口径）
+	var lethal := not is_heal and value > 0 and remain_hp <= 0 \
+		and not (main.abilities != null and main.abilities.death_save_available(u))
 	# 名称与队伍色（玩家蓝 / 敌人红），18px
 	card["name"].text = u.unit_name
 	var team_color := UITheme.COLOR_TEAM_PLAYER if u.team == main.TEAM_PLAYER else UITheme.COLOR_TEAM_ENEMY

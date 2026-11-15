@@ -51,6 +51,11 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.size = clampi(int(udata["size"]), 1, 3)  # 体型（v1 旧档缺省在迁移钩子补 1）
 		u.moved = bool(udata.get("moved", false))
 		u.mp_regen_bonus = int(udata.get("mp_regen_bonus", 0))
+		u.hp_regen = int(udata.get("hp_regen", 0))  # 生命恢复（2026-11-15；旧档无此字段 = 0，向后兼容）
+		# 英雄天赋支撑字段还原（2026-11-14；旧档无这些字段 = 出厂默认值，向后兼容）
+		u.evil_genius_stacks = int(udata.get("evil_genius_stacks", 0))
+		u.death_save_used = bool(udata.get("death_save_used", false))
+		u.raid_cooldown = int(udata.get("raid_cooldown", 0))
 		u.skills = []
 		u.cooldowns = {}
 		u.talents = {}

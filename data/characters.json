@@ -1,19 +1,125 @@
 {
   "characters": [
     {
-      "class": "lancer",
+      "class": "light_infantry",
       "growth": {
         "active": "",
         "lines": []
       },
-      "id": "1034",
+      "id": "Hero1001",
       "level": 1.0,
-      "name": "张绣",
-      "notes": "",
+      "name": "主角",
+      "notes": "具名英雄（2026-11-14 新增）：天赋「异界来者」P1 实现",
       "portrait": "",
-      "skills": [],
+      "skills": [
+        "break_formation"
+      ],
       "sprite": "",
-      "talents": {},
+      "talents": {
+        "otherworldly": 1.0
+      },
+      "team_default": "player"
+    },
+    {
+      "class": "light_infantry",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "Hero1002",
+      "level": 1.0,
+      "name": "陈坤仑",
+      "notes": "具名英雄（2026-11-14 新增）：天赋「含不畏死」P1 实现",
+      "portrait": "",
+      "skills": [
+        "break_formation"
+      ],
+      "sprite": "",
+      "talents": {
+        "undaunted": 1.0
+      },
+      "team_default": "player"
+    },
+    {
+      "class": "counselor",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "Hero1003",
+      "level": 1.0,
+      "name": "王楷俊",
+      "notes": "具名英雄（2026-11-14 新增）：火谋士系，天赋「邪恶天才」P1 实现",
+      "portrait": "",
+      "skills": [
+        "fire_plan",
+        "heal_touch"
+      ],
+      "sprite": "",
+      "talents": {
+        "evil_genius": 1.0
+      },
+      "team_default": "player"
+    },
+    {
+      "class": "counselor",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "Hero1004",
+      "level": 1.0,
+      "name": "阿洁",
+      "notes": "具名英雄（2026-11-14 新增）：水谋士系，天赋「医药世家」P1 实现",
+      "portrait": "",
+      "skills": [
+        "water_burst",
+        "heal_touch"
+      ],
+      "sprite": "",
+      "talents": {
+        "medic_heritage": 1.0
+      },
+      "team_default": "player"
+    },
+    {
+      "class": "bow_soldier",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "Hero1005",
+      "level": 1.0,
+      "name": "凯德",
+      "notes": "具名英雄（2026-11-14 新增）：天赋「异域之箭」P1 实现",
+      "portrait": "",
+      "skills": [
+        "arrow_rain"
+      ],
+      "sprite": "",
+      "talents": {
+        "exotic_arrow": 1.0
+      },
+      "team_default": "player"
+    },
+    {
+      "class": "light_cavalry",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "Hero1006",
+      "level": 1.0,
+      "name": "曹德",
+      "notes": "具名英雄（2026-11-14 新增）：天赋「奇袭」P1 实现",
+      "portrait": "",
+      "skills": [
+        "sneak_attack"
+      ],
+      "sprite": "",
+      "talents": {
+        "surprise_raid": 1.0
+      },
       "team_default": "player"
     },
     {
