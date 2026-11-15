@@ -123,6 +123,11 @@ var _hp_preview_lethal := false     # 确定击杀（红×外显）
 var _hp_preview_t := 0.0            # 闪烁相位
 var _hp_preview_seg: ColorRect      # 结算前后差值段（失血=红闪烁 / 恢复=绿）
 var _hp_preview_kill: Label         # 确定击杀红×（血条上方）
+# ---- 俯瞰模式（战略缩略图，2026-11-14）：镜头拉高后细节层整体换成轻量标记 ----
+var _overview_on := false          # 俯瞰渲染态（main._set_overview 驱动）
+var _ov_root: Node2D = null        # 俯瞰标记根（首次进入懒构建，零开销常驻）
+var _ov_dot: Polygon2D = null      # 队伍色圆点（半径随 HP 比例：半血 = 半圆）
+var _ov_dir: Polygon2D = null      # 朝向三角（顶点指向 facing）
 
 
 ## 用 JSON 字典初始化属性（必须在加入场景树之前调用）
@@ -534,6 +539,109 @@ func _update_sprite() -> void:
 	_sprite.visible = true
 	if _body != null:
 		_body.visible = false
+	_refresh_overview_marker()  # 朝向变化同步俯瞰标记（无标记则零操作）
+
+
+## 俯瞰标记圆点生成（正 n 边形近似圆；懒构建，只建一次）
+static func _ov_circle(radius: float, n := 22) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i: int in n:
+		var a := TAU * float(i) / float(n)
+		pts.append(Vector2(cos(a), sin(a)) * radius)
+	return pts
+
+
+## 俯瞰标记懒构建：暗底盘 + 队伍色圆点（半径随 HP）+ 朝向三角；几何按体型一次到位
+func _build_overview_marker() -> void:
+	var r := cell_size * size * 0.34  # 1×1@64 ≈ 22px；大体型按 footprint 线性放大
+	_ov_root = Node2D.new()
+	_ov_root.position = _visual_offset()
+	_ov_root.z_index = 1  # 同状态条组层级：盖住地形底图，不盖棋盘角标/光标
+	var base := Polygon2D.new()
+	base.polygon = _ov_circle(r)
+	base.color = Color(0.05, 0.06, 0.08, 0.92)  # 暗轮廓：任何底色上可读
+	_ov_root.add_child(base)
+	_ov_dot = Polygon2D.new()
+	_ov_dot.polygon = _ov_circle(r - 2.5)
+	_ov_dot.color = COLOR_PLAYER if team == "player" else COLOR_ENEMY
+	_ov_root.add_child(_ov_dot)
+	_ov_dir = Polygon2D.new()
+	var t := r * 0.62
+	_ov_dir.polygon = PackedVector2Array([
+		Vector2(-t * 0.62, t * 0.5), Vector2(-t * 0.62, -t * 0.5), Vector2(t * 0.9, 0.0)])
+	_ov_dir.color = Color(0.93, 0.94, 0.96, 0.95)
+	_ov_root.add_child(_ov_dir)
+	add_child(_ov_root)
+	_refresh_overview_marker()
+
+
+## 俯瞰标记刷新：圆点半径 = HP 比例（战略层血量读数）、朝向三角方位、阵亡隐藏。
+## 挂载出口：_refresh_hp_bar（掉血/治疗）、_update_sprite（换向）、play_action（阵亡冻结）
+func _refresh_overview_marker() -> void:
+	if _ov_root == null:
+		return
+	_ov_root.visible = _overview_on and not _anim_dead
+	if _ov_dot != null:
+		var f := 1.0 if max_hp <= 0 else clampf(float(hp) / float(max_hp), 0.0, 1.0)
+		_ov_dot.scale = Vector2.ONE * maxf(f, 0.12)  # 保底留芯：空血也可见存在
+	if _ov_dir != null:
+		var dirs: Array[Vector2] = [Vector2(0, -1), Vector2(0, 1), Vector2(-1, 0), Vector2(1, 0)]
+		var dir: Vector2 = dirs[facing]
+		_ov_dir.rotation = dir.angle()
+		_ov_dir.position = dir * (_ov_root.get_child(0).polygon[0].length() + 3.0 + _ov_dir.polygon[2].x)
+
+
+## 俯瞰模式开关（main._set_overview 驱动）：
+## 开 = 细节层整体隐藏（本体/贴图/动画/条组/芯片/buff 行/预览/双框），亮轻量标记；
+## 关 = 显隐交还各既有刷新出口（_update_sprite/refresh_buff_marks/_refresh_hp_bar/set_selected/
+##     _refresh_info_border），不直接拍 visible，避免与回退链/预览态双写打架
+func set_overview(on: bool) -> void:
+	if _overview_on == on:
+		return
+	_overview_on = on
+	if on and _ov_root == null:
+		_build_overview_marker()
+	if _ov_root != null:
+		_ov_root.visible = on and not _anim_dead
+	if on:
+		if _body != null:
+			_body.visible = false
+		if _sprite != null:
+			_sprite.visible = false
+		if _anim != null:
+			_anim.visible = false
+		if _bar_plate != null:
+			_bar_plate.visible = false
+		if _hp_bar_bg != null:
+			_hp_bar_bg.visible = false
+		if _mp_bar_bg != null:
+			_mp_bar_bg.visible = false
+		if _class_chip != null:
+			_class_chip.visible = false
+		if _buff_marks != null:
+			_buff_marks.visible = false
+		if _hp_preview_kill != null:
+			_hp_preview_kill.visible = false
+		for r: ColorRect in _border_segs:
+			r.visible = false
+		for r: ColorRect in _info_border_segs:
+			r.visible = false
+		if _info_backing != null:
+			_info_backing.visible = false
+	else:
+		_update_sprite()          # 本体/贴图/动画层显隐交还回退链（含 _body）
+		if _bar_plate != null:
+			_bar_plate.visible = true
+		if _hp_bar_bg != null:
+			_hp_bar_bg.visible = true
+		if _mp_bar_bg != null:
+			_mp_bar_bg.visible = true
+		if _class_chip != null:
+			_class_chip.visible = true
+		refresh_buff_marks()      # buff 行显隐按当前内容重建
+		_refresh_hp_bar()         # 预览段/护盾/击杀×显隐复位
+		set_selected(_selected)   # 选中框复位（_set_state 已保证回 IDLE，此处恒 false，防御性）
+		_refresh_info_border()    # 白框/衬底复位
 
 
 ## 选中状态框显隐：四边细框同步开关（大单位 = 整只 footprint 外轮廓高亮）
@@ -669,6 +777,7 @@ func _refresh_hp_bar() -> void:
 		var inner_w := _hp_bar_bg.size.x - 2.0 * _hp_inset
 		_hp_bar_fill.size = Vector2(inner_w * float(hp) / float(max_hp), _hp_bar_bg.size.y - 2.0 * _hp_inset)
 	_refresh_shield_overlay()
+	_refresh_overview_marker()  # 俯瞰标记圆点随 HP 缩放（无标记则零操作）
 
 
 ## 获得护盾（土石/石拒/岩林经 skill_executor 调用本口，不直接改 shield 字段），刷新护盾覆盖段
@@ -1054,6 +1163,7 @@ func play_action(action: String) -> void:
 	if action == "death":
 		_anim_dead = true
 		_update_sway()  # 阵亡即冻结呼吸晃动（_anim_dead 使 active=false 并回正偏移）
+		_refresh_overview_marker()  # 俯瞰标记随阵亡隐藏
 	_refresh_anim_direction()
 	if not _anim.is_playing():
 		_anim.play()
@@ -1157,6 +1267,7 @@ func _add_anim(frames: SpriteFrames, name: String, tex: Texture2D, flip: bool) -
 func _refresh_anim_direction() -> void:
 	if _anim == null or _anim_frames == null:
 		return
+	_refresh_overview_marker()  # 动画模式换向出口同样同步俯瞰标记（无标记则零操作）
 	var suffix := "down"
 	match facing:
 		Facing.UP: suffix = "up"

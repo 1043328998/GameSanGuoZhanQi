@@ -28,7 +28,10 @@ var text_db: TextDB      # 系统层文本统一出口（批次⓪）：UI 文�
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
-var attackable: Dictionary = {}  # 可攻击目标 Vector2i -> Unit（技能目标选择时复用）
+var attackable: Dictionary = {}:  # 可攻击目标 Vector2i -> Unit（技能目标选择时复用）
+	set(value):
+		attackable = value  # setter 内直接赋值，不递归
+		_sync_attackable_marks()
 
 # 技能系统（ability-db/skills.json 驱动，2026-11-07 单源；params+gameplay 分层）
 var skill_defs: Dictionary = {}    # 技能 id -> 仓库条目
@@ -113,6 +116,26 @@ var panning := false
 var space_panning := false
 var space_held := false
 var last_mouse := Vector2.ZERO
+# 俯瞰模式（战略缩略图，2026-11-14）：滚轮拉过阈值自动进出（迟滞防抖动），M 键直达
+const ZOOM_MIN := 0.12             # 缩放下限（0.5 以下整段留给俯瞰视角）
+const ZOOM_MAX := 2.5              # 缩放上限（推近）
+const OVERVIEW_ENTER_ZOOM := 0.9   # 低于此进入俯瞰渲染（迟滞下沿；0.55 实测进入过晚，抬到 0.9）
+const OVERVIEW_EXIT_ZOOM := 1.15   # 高于此退出俯瞰渲染（迟滞上沿；与进入沿留 0.9~1.15 缓冲带）
+const OVERVIEW_TOGGLE_ZOOM := 0.35 # M 键进入时的目标缩放（全图缩略图机位）
+const ZOOM_FAST_LINE := 1.6        # 深缩放区分界线：低于此滚轮步进放大（0.87→0.80 / 1.15→1.22），
+								   # 俯瞰深区一格一格滚太慢（2026-11-15 实机反馈"进入过晚"连带修正）
+var _overview := false             # 俯瞰渲染态（单位细节层 → 轻量标记）
+var _overview_tween: Tween = null  # 俯瞰进出补间（手动滚轮/拖拽接管时打断）
+var _battle_home_zoom := Vector2(ZOOM_MAX, ZOOM_MAX)  # 常规战斗机位缩放（_setup_camera 记录）
+var _ov_saved_badges := true       # 进入前地块角标显隐（退出恢复，不覆盖 F8 用户偏好）
+var _ov_saved_grid := false        # 进入前格线显隐（退出恢复，不覆盖 F7 用户偏好）
+# 镜头边缘保护（2026-11-15）：常规态允许拖出地图边缘一定范围（软边距），离开操作后自动
+# 弹回软边界内；任何路径（拖拽/补间/缩放）每帧兜硬限制，绝不允许超过硬边距。边距按屏幕
+# 像素计（换算世界距离时随 zoom 缩放），与分辨率无关、手感跨窗口尺寸一致
+const CAMERA_EDGE_SOFT_PX := 140.0   # 软边距：超出地图边缘的允许范围，再往外自动弹回
+const CAMERA_EDGE_HARD_PX := 360.0   # 硬边距：兜底上限，即使拖拽中也不可逾越
+const CAMERA_EDGE_SPRING_T := 0.25   # 弹回补间时长（QUAD/EASE_OUT）
+var _edge_tween: Tween = null        # 边缘弹回补间（手动拖拽/缩放接管时打断）
 # 左键拖拽平移（2026-11-01，对齐市面产品习惯）：按下先记点，移动超过阈值判为拖拽；
 # 未过阈值则松开时走原 _handle_left_click 点选（选择/移动/攻击不受影响）
 const LEFT_DRAG_THRESHOLD := 8.0     # 视口像素；低于此位移视为点选而非拖图
@@ -396,6 +419,8 @@ func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
 		abilities.init_unit_talent_state(u)  # 英雄天赋支撑状态（免死比例投影；出生/读档统一入口）
 	add_child(u)
 	units.append(u)
+	if _overview:
+		u.set_overview(true)  # 俯瞰中生成（GM 临时加角色/读档）同步缩略渲染
 	return u
 
 
@@ -435,6 +460,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				last_mouse = event.position
 				if event.pressed:
 					_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
+					_kill_edge_tween()
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
 					# 右键按当前状态分派：取消选中 / 撤销移动 / 返回菜单
@@ -447,6 +473,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						panning = true
 						last_mouse = event.position
 						_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
+						_kill_edge_tween()
 					elif not panning:
 						# 不立即点选：先记按下位置，由阈值区分点选与拖拽平移
 						_left_press_pos = event.position
@@ -470,6 +497,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		if panning:
 			camera.position -= (event.position - last_mouse) / camera.zoom
+			if _overview:
+				_clamp_camera_to_map()  # 俯瞰平移锁地图边界；常规态由 _process 软边距弹回 + 硬限制兜边
 			last_mouse = event.position
 		elif _left_press_pos != Vector2.ZERO \
 				and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 \
@@ -479,11 +508,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			panning = true
 			last_mouse = event.position
 			_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
+			_kill_edge_tween()
 		elif _left_press_pos == Vector2.ZERO:
 			# 非拖拽平移且无待决左键时处理悬停（TARGETING 状态的战斗预感预览）
 			_handle_hover()
 	elif event is InputEventKey and event.keycode == KEY_P and event.pressed and not event.echo:
 		gm_panel.toggle()
+	elif event is InputEventKey and event.keycode == KEY_M and event.pressed and not event.echo:
+		_toggle_overview()  # 俯瞰模式（战场缩略图）：与滚轮阈值共用 _set_overview 渲染切换
 	elif event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo:
 		# 地块信息角标开关：关闭后画面 = 纯净美术地图 + 交互高亮（截图/展示用）
 		if board != null:
@@ -511,15 +543,213 @@ func _unhandled_input(event: InputEvent) -> void:
 			panning = false
 
 
-## 以鼠标位置为中心缩放（限制在 0.5 ~ 2.5 倍）
+## 以鼠标位置为中心缩放（限制在 ZOOM_MIN ~ ZOOM_MAX 倍；拉过俯瞰阈值自动切战略渲染）
 func _zoom(factor: float) -> void:
 	if camera == null:
 		return
 	_kill_focus_tween()  # 缩放改变视口-世界换算，进行中的避让目标失效，直接接管
+	_kill_overview_tween()  # 手动滚轮接管，M 键进出补间让位
+	_kill_edge_tween()  # 软边界随缩放重算，旧弹回目标失效；越界由 _process 重启弹回
+	# 深缩放区步进放大：分界（ZOOM_FAST_LINE）以下每格效果 ×1.3 左右（0.87→0.80 / 1.15→1.22），
+	# 常规区保持原步进不动（战斗内精调机位手感不受影响）
+	if camera.zoom.x < ZOOM_FAST_LINE:
+		factor = 0.80 if factor < 1.0 else 1.22
 	var before := get_global_mouse_position()
-	camera.zoom = (camera.zoom * factor).clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
+	# 下限用动态口径（铺满地图+软边距 / 俯瞰铺满地图），全局 ZOOM_MIN 只在极端小地图兜底
+	var floor_z := _zoom_floor(_overview)
+	camera.zoom = (camera.zoom * factor).clamp(Vector2(floor_z, floor_z), Vector2(ZOOM_MAX, ZOOM_MAX))
 	var after := get_global_mouse_position()
 	camera.position += before - after
+	_update_overview_by_zoom(camera.zoom.x)
+
+
+## 俯瞰阈值判定（迟滞）：zoom 跌破下沿进入、涨破上沿退出，中间缓冲带保持现状防抖动
+func _update_overview_by_zoom(z: float) -> void:
+	if not _overview and z < OVERVIEW_ENTER_ZOOM:
+		_set_overview(true)
+	elif _overview and z > OVERVIEW_EXIT_ZOOM:
+		_set_overview(false)
+
+
+## 俯瞰模式开关（滚轮阈值与 M 键共用的唯一渲染切换口）：
+## 进入 = 强制回 IDLE + 收预估/高亮 + 隐藏角标格线（记住 F7/F8 偏好退出恢复）+ 单位全部切轻量标记；
+## 退出 = 各层显隐原路恢复。交互禁用不走状态机（状态已回 IDLE，靠 _handle_left_click 顶层拦截）
+func _set_overview(on: bool) -> void:
+	if _overview == on:
+		return
+	_overview = on
+	if on:
+		_ov_saved_badges = board.badges_visible
+		_ov_saved_grid = board.grid_lines_visible
+		_reset_interaction()  # 选中/目标选择/查看敌人/抽屉/地块签统一清（白框/高亮/危险区一并）
+		forecast.hide()
+		board.clear_highlights()
+		board.set_badges_visible(false)
+		board.set_grid_lines_visible(false)
+	else:
+		board.set_badges_visible(_ov_saved_badges)
+		board.set_grid_lines_visible(_ov_saved_grid)
+	for u: Unit in units:
+		if is_instance_valid(u):
+			u.set_overview(on)
+	if on:
+		hud.compose_hint(text_db.plain("ui.main.hint.overview_on"))
+	else:
+		hud.refresh_hint()  # 提示条回当前状态上下文（compose 的一次性提示随刷新清除）
+
+
+## M 键俯瞰切换：进入 = 切渲染 + 补间到全图缩略机位（镜头归中到地图中心）；
+## 退出 = 复用 _exit_overview 拉回常规机位
+func _toggle_overview() -> void:
+	if camera == null or board == null:
+		return
+	if _overview:
+		_exit_overview()
+		return
+	_set_overview(true)
+	_kill_overview_tween()
+	var center := Vector2(board.grid_width, board.grid_height) * board.cell_size / 2.0
+	# 俯瞰目标缩放：全图缩略口径，但不低于"视口铺满地图"的动态下限（窗口很大时 0.35 会露虚空）
+	var ov_z := maxf(OVERVIEW_TOGGLE_ZOOM, _zoom_floor(true))
+	_overview_tween = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_overview_tween.tween_method(
+		func(z: Vector2) -> void: camera.zoom = z,
+		camera.zoom, Vector2(ov_z, ov_z), 0.3)
+	_overview_tween.tween_property(camera, "position", center, 0.3)
+
+
+## 退出俯瞰：补间拉回常规机位缩放（位置不动）；渲染层在补间结束时经 finished 信号恢复，
+## 避免小缩放下的细节层闪回
+func _exit_overview() -> void:
+	if not _overview or camera == null:
+		return
+	_kill_overview_tween()
+	# 回家缩放若低于常规态动态下限（窗口拉大后）抬回，避免补间中途被 _process 硬掐断
+	var home_zoom := _battle_home_zoom.max(Vector2(_zoom_floor(false), _zoom_floor(false)))
+	_overview_tween = create_tween()
+	_overview_tween.tween_method(
+		func(z: Vector2) -> void: camera.zoom = z,
+		camera.zoom, home_zoom, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_overview_tween.finished.connect(_set_overview.bind(false), CONNECT_ONE_SHOT)
+
+
+## 俯瞰中点单位：镜头补间到该单位、立即恢复战场渲染（选择意图明确，不等补间结束）
+func _exit_overview_to_unit(u: Unit) -> void:
+	if camera == null or u == null or not is_instance_valid(u):
+		return
+	_kill_overview_tween()
+	_kill_focus_tween()
+	_set_overview(false)
+	# 回家缩放若低于常规态动态下限（窗口拉大后）抬回，避免补间中途被 _process 硬掐断
+	var home_zoom := _battle_home_zoom.max(Vector2(_zoom_floor(false), _zoom_floor(false)))
+	_focus_tween = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_focus_tween.tween_property(camera, "zoom", home_zoom, 0.35)
+	_focus_tween.tween_property(camera, "position", u.position, 0.35)
+
+
+func _kill_overview_tween() -> void:
+	if _overview_tween != null and _overview_tween.is_valid():
+		_overview_tween.kill()
+	_overview_tween = null
+
+
+## 相机边界（世界坐标）：视野半宽 half 决定"不露边"基准（相机中心距地图左/上缘至少 half），
+## expand 为向地图外放开的余量（每轴独立，世界单位）——软边距/硬边距共用本口径；
+## 视口大于地图的轴直接贴地图中心（余量救不了露边，贴中最好看）
+func _camera_edge_limits(expand: Vector2) -> Array[Vector2]:
+	var half := get_viewport_rect().size / (2.0 * camera.zoom)
+	var lo := half - expand
+	var hi := Vector2(board.grid_width, board.grid_height) * float(board.cell_size) - half + expand
+	if lo.x > hi.x:
+		lo.x = board.grid_width * board.cell_size / 2.0
+		hi.x = lo.x
+	if lo.y > hi.y:
+		lo.y = board.grid_height * board.cell_size / 2.0
+		hi.y = lo.y
+	return [lo, hi]
+
+
+## 俯瞰下镜头钳制在地图边界内（余量 0：视口边缘贴齐地图边缘）
+func _clamp_camera_to_map() -> void:
+	if camera == null or board == null:
+		return
+	var lim := _camera_edge_limits(Vector2.ZERO)
+	camera.position = camera.position.clamp(lim[0], lim[1])
+
+
+# ---------------- 镜头边缘保护（常规态软边距弹回 + 每帧硬限制） ----------------
+
+## 缩放保护（与边缘保护同套边距口径）：按当前地图与窗口视口算缩放下限。
+## 俯瞰下限 = 全图缩略：视野最大到"整图贴合窗口"（min 口径：整图都在画面内，允许信箱留边）；
+## 常规态下限 = 视野恰好不超过"地图 + 两侧硬边距"。低于下限的后果：① 画面露大虚空；
+## ② 视口世界尺寸超过"地图 + 2×边距"时 _camera_edge_limits 该轴坍缩成地图中心，镜头被锁死
+## 拖不动（小地图 / 大窗口在常规 zoom 区间即可触发）——本下限正好压在锁轴边界上（留 1px 余量，
+## 防止浮点贴边恰好坍缩），且与拖拽允许的越界幅度同口径（硬边距而非软边距：软边距口径会在
+## 典型窗口下提前顶死滚轮、进不了俯瞰阈值）
+func _zoom_floor(overview: bool) -> float:
+	if camera == null or board == null:
+		return ZOOM_MIN
+	var map_px := Vector2(board.grid_width, board.grid_height) * float(board.cell_size)
+	var vp := get_viewport_rect().size
+	if overview:
+		return clampf(minf(vp.x / map_px.x, vp.y / map_px.y), ZOOM_MIN, ZOOM_MAX)
+	return clampf(maxf((vp.x - 2.0 * CAMERA_EDGE_HARD_PX - 1.0) / map_px.x,
+		(vp.y - 2.0 * CAMERA_EDGE_HARD_PX - 1.0) / map_px.y), ZOOM_MIN, ZOOM_MAX)
+
+
+## 每帧兜底：① 缩放低于当前模式的下限直接抬回（窗口被拉大 / 旧存档值 / 补间回拉的
+## _battle_home_zoom 低于新下限——低于下限必露虚空且可能锁轴，见 _zoom_floor）；
+## ② 硬限制无条件钳死（任何改动路径——拖拽/聚焦推镜/缩放——都不可逾越）；
+## ③ 非拖拽且无镜头补间进行中时，越出软边界自动弹回软边界内（松手/滚轮缩放后生效）。
+## 俯瞰态由平移事件严格锁边（余量 0 比软边界更紧），位置兜底下此处恒为无操作
+func _process(_delta: float) -> void:
+	if camera == null or board == null:
+		return
+	# ① 缩放保护：低于当前模式的动态下限直接抬回（窗口拉大/旧值/补间回拉，见 _zoom_floor）；
+	# 抬回可能跨过俯瞰迟滞阈值，渲染态同步切换
+	var floor_z := _zoom_floor(_overview)
+	if camera.zoom.x < floor_z or camera.zoom.y < floor_z:
+		camera.zoom = camera.zoom.max(Vector2(floor_z, floor_z))
+		_update_overview_by_zoom(camera.zoom.x)
+	if _overview:
+		# ② 俯瞰：严格锁边（余量 0，与平移事件同一口径），任何路径（M 键补间/窗口变化/
+		# 模式切换残留）都收回地图内；不做软边距弹回（严格钳制已更强）
+		_clamp_camera_to_map()
+		return
+	# ③ 硬限制无条件钳死（任何改动路径——拖拽/聚焦推镜/缩放——都不可逾越）
+	var hard := _camera_edge_limits(Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / camera.zoom)
+	camera.position = camera.position.clamp(hard[0], hard[1])
+	if panning or _camera_tween_running():
+		return
+	# ④ 软边距弹回（松手/缩放后生效）：逐轴处理——软区间在某轴坍缩（整轴都在软边距
+	# 外，典型是整图已可见）时不弹该轴，不把用户停的机位硬掰回中线
+	var soft := _camera_edge_limits(Vector2(CAMERA_EDGE_SOFT_PX, CAMERA_EDGE_SOFT_PX) / camera.zoom)
+	var target := camera.position
+	if soft[0].x < soft[1].x:
+		target.x = clampf(target.x, soft[0].x, soft[1].x)
+	if soft[0].y < soft[1].y:
+		target.y = clampf(target.y, soft[0].y, soft[1].y)
+	if target != camera.position:
+		_spring_back_camera_edge(target)
+
+
+func _camera_tween_running() -> bool:
+	return (_focus_tween != null and _focus_tween.is_valid() and _focus_tween.is_running()) \
+		or (_overview_tween != null and _overview_tween.is_valid() and _overview_tween.is_running()) \
+		or (_edge_tween != null and _edge_tween.is_valid() and _edge_tween.is_running())
+
+
+## 弹回软边界：镜头从地图外余量区滑回（手动拖拽/缩放随时接管打断）
+func _spring_back_camera_edge(target: Vector2) -> void:
+	_kill_edge_tween()
+	_edge_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_edge_tween.tween_property(camera, "position", target, CAMERA_EDGE_SPRING_T)
+
+
+func _kill_edge_tween() -> void:
+	if _edge_tween != null and _edge_tween.is_valid():
+		_edge_tween.kill()
+	_edge_tween = null
 
 
 func _setup_camera() -> void:
@@ -527,10 +757,46 @@ func _setup_camera() -> void:
 	camera.position = Vector2(12 * 64 / 2.0, 10 * 64 / 2.0)
 	add_child(camera)
 	camera.make_current()
-	# 初始视野约 12×7 格（格 64px）：按实际视口换算缩放，并收在 0.5~2.5 缩放限制内
+	# 初始视野约 12×7 格（格 64px）：按实际视口换算缩放，并收在 ZOOM_MIN~ZOOM_MAX 限制内
+	camera.zoom = _fit_zoom_to_viewport()
+	_battle_home_zoom = camera.zoom  # 常规战斗机位：M 键/拉远返回的目标缩放
+	# 全屏/最大化/拖窗沿时视口尺寸变化：重标定视野缩放，游戏画面跟随窗口（2026-11-15）
+	var win := get_window()
+	if not win.size_changed.is_connected(_on_viewport_size_changed):
+		win.size_changed.connect(_on_viewport_size_changed)
+
+
+## 按当前视口换算目标视野（约 12×7 格，格 64px），收在 ZOOM_MIN~ZOOM_MAX 内
+func _fit_zoom_to_viewport() -> Vector2:
 	var vp := get_viewport_rect().size
-	camera.zoom = Vector2(vp.x / (12.0 * 64.0), vp.y / (7.0 * 64.0)) \
-		.clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
+	return Vector2(vp.x / (12.0 * 64.0), vp.y / (7.0 * 64.0)) \
+		.clamp(Vector2(ZOOM_MIN, ZOOM_MIN), Vector2(ZOOM_MAX, ZOOM_MAX))
+
+
+## 窗口尺寸变化（全屏/最大化/拖窗沿）：按新视口重标定缩放，画面跟随窗口。
+## 常规态保持"当前缩放 ÷ 机位缩放"的相对比例（用户手动推近/拉远不丢）；
+## 俯瞰态重贴全图（M 键全图缩略机位随窗口变化）；Camera2D 锚点即屏幕中心，
+## 镜头位置不动则中心世界点天然保持居中，切换瞬间无跳变
+func _on_viewport_size_changed() -> void:
+	if camera == null:
+		return
+	if _overview and board != null:
+		_kill_overview_tween()
+		var map_size := Vector2(board.grid_width, board.grid_height) * float(board.cell_size)
+		var vp_now := get_viewport_rect().size
+		var z := minf(vp_now.x / map_size.x, vp_now.y / map_size.y)
+		camera.zoom = Vector2(z, z)
+		_battle_home_zoom = _fit_zoom_to_viewport()  # 退出俯瞰要拉回的新机位
+		return
+	var ratio := camera.zoom.x / _battle_home_zoom.x
+	_battle_home_zoom = _fit_zoom_to_viewport()
+	# 动态缩放下限兜边（铺满地图+硬边距）：下限以下露虚空且可能锁轴，见 _zoom_floor
+	var floor_z := _zoom_floor(false)
+	_battle_home_zoom = _battle_home_zoom.max(Vector2(floor_z, floor_z))
+	camera.zoom = (_battle_home_zoom * ratio) \
+		.clamp(Vector2(floor_z, floor_z), Vector2(ZOOM_MAX, ZOOM_MAX))
+	_update_overview_by_zoom(camera.zoom.x)  # 重标定后可能跨过俯瞰渲染阈值
+	_clamp_camera_to_map()
 
 
 ## 打断避让平移补间（手动拖拽/缩放接管镜头时调用；对已结束的补间 kill 无副作用）
@@ -620,7 +886,7 @@ func _camera_push_toward(world: Vector2) -> void:
 	_kill_focus_tween()
 	_push_baseline = {"pos": camera.position, "zoom": camera.zoom}
 	var vp := get_viewport_rect().size
-	var target_zoom := (camera.zoom * 1.18).clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
+	var target_zoom := (camera.zoom * 1.18).clamp(Vector2(ZOOM_MIN, ZOOM_MIN), Vector2(ZOOM_MAX, ZOOM_MAX))
 	var screen := (world - camera.position) * camera.zoom + vp / 2.0
 	var target_pos := world - (screen - vp / 2.0) / target_zoom  # 锚定目标点：变焦时其屏幕位置不变
 	var tw := create_tween()
@@ -651,7 +917,7 @@ func _camera_push_retarget(world: Vector2) -> void:
 	_kill_focus_tween()
 	var vp := get_viewport_rect().size
 	var base_zoom: Vector2 = _push_baseline["zoom"]
-	var target_zoom := (base_zoom * 1.18).clamp(Vector2(0.5, 0.5), Vector2(2.5, 2.5))
+	var target_zoom := (base_zoom * 1.18).clamp(Vector2(ZOOM_MIN, ZOOM_MIN), Vector2(ZOOM_MAX, ZOOM_MAX))
 	var screen := (world - camera.position) * camera.zoom + vp / 2.0
 	var target_pos := world - (screen - vp / 2.0) / target_zoom  # 锚定目标点：变焦时其屏幕位置不变
 	var tw := create_tween()
@@ -734,6 +1000,9 @@ func _reset_interaction() -> void:
 func _on_right_click() -> void:
 	if busy:
 		return  # 移动/撤销补间或敌人回合进行中，不响应
+	if _overview:
+		_exit_overview()  # 俯瞰中右键/Esc = 拉回常规机位（交互态已清，无其他可取消）
+		return
 	if gm_panel != null:
 		gm_panel.cancel_placing()  # 右键同时退出 GM 放置模式
 	match state:
@@ -786,6 +1055,13 @@ func _handle_left_click(at_pos: Vector2) -> void:
 	# GM 放置模式优先：下一次棋盘左键落子，不走正常选择/移动流程
 	if gm_panel != null and gm_panel.placing:
 		gm_panel.place_at_mouse()
+		return
+	# 俯瞰模式：战场交互冻结；点单位 = 镜头拉回该单位（退出俯瞰），点空地忽略（平移用拖拽）
+	if _overview:
+		var ov_cell := board.world_to_grid(get_canvas_transform().affine_inverse() * at_pos)
+		var ov_target := Rules.unit_at(ov_cell, units)
+		if ov_target != null:
+			_exit_overview_to_unit(ov_target)
 		return
 	# 用按下锚点而非实时鼠标位置：点选落在按下处，按住后微小漂移不误触
 	var cell := board.world_to_grid(get_canvas_transform().affine_inverse() * at_pos)
@@ -1519,6 +1795,8 @@ func _on_wait_pressed() -> void:
 func _handle_hover() -> void:
 	if board == null:
 		return
+	if _overview:
+		return  # 俯瞰下交互冻结：不弹路径预览/悬停预估（点选拦截在 _handle_left_click 顶层）
 	if busy:
 		return  # 演出/补间进行中（2026-11-06）：悬停预览全暂停——状态仍停在 TARGETING，不拦截会把已收起的预伤害面板/路径预览重新弹出，挡住对战表现
 	var cell := board.world_to_grid(get_global_mouse_position())
@@ -1668,6 +1946,23 @@ func _paint_threat_zone() -> void:
 	board.highlight_cells(_threat_cells, GridBoard.HL_THREAT)
 
 
+## 可点目标标记层同步（attackable setter 驱动，2026-11-15）：attackable 全量送 board 画锁定角标——
+## 伤害/普攻模式存敌方、治疗/换位模式存友军，均应有"可点"动感反馈；不再按 team 过滤。
+## 颜色随 targeting_mode：治疗技 = 亮绿（同治疗高亮语义），其余 = 攻击红；swap 候选含敌我统一用红。
+## 标记层独立于 highlight_layer，悬停重绘 clear_highlights 不影响本层，无需随悬停补回
+func _sync_attackable_marks() -> void:
+	if board == null:
+		return
+	var cells: Array = []
+	for c: Variant in attackable:
+		var u: Unit = attackable[c] as Unit
+		if u != null and is_instance_valid(u):
+			cells.append(c)
+	var col := GridBoard.COLOR_HEAL_MARK if targeting_mode == "skill_heal" \
+		else Color(1.00, 0.34, 0.30)
+	board.set_attackable_marks(cells, col)
+
+
 ## 查看敌人三层高亮补回（盖顶层）：蓝=敌人移动范围（完整）→ 红=攻击范围在移动区外的延伸格 →
 ## 红=从任一可达落点可攻击到的目标（盖顶，蓝区内的目标因此仍可见）。与玩家选中态同一两色呈现
 func _paint_enemy_view() -> void:
@@ -1798,6 +2093,8 @@ func _on_end_turn_pressed() -> void:
 ## AI 决策 await ai.run_enemy_turn()；终局时直接返回（与旧逻辑一致：冻结在 busy，按钮保持禁用）
 func _run_enemy_turn() -> void:
 	busy = true
+	if _overview:
+		_exit_overview()  # 敌人回合要看 AI 行动演出：俯瞰渲染立即换回（补间与 AI 并行，不阻塞）
 	game_manager.start_enemy_turn()
 	hud.refresh_turn_label()      # 回合行切敌方配色（旧实现漏刷，敌方回合显示滞留玩家态）
 	hud.end_turn_button.disabled = true

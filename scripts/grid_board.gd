@@ -37,6 +37,7 @@ const COLOR_RANGE_HEAL := Color(0.30, 0.85, 0.45, 0.40)  # 治疗范围地砖：
 const COLOR_AOE := Color(0.72, 0.38, 0.92, 0.45)         # aoe 悬停十字波及预览：半透明紫（不可点）
 const COLOR_ENEMY_WEAK := Color(0.55, 0.20, 0.20, 0.35)  # 射程外敌人占格：暗红棕（纯展示，描边同高亮语义色）
 const COLOR_THREAT := Color(0.58, 0.24, 0.62, 0.34)      # 危险区：暗紫（移动∪攻击威胁并集；区别于 aoe 亮紫）
+const COLOR_HEAL_MARK := Color(0.35, 0.95, 0.45)         # 可点目标锁定角标（治疗模式）：亮绿，同治疗语义
 
 # 高亮程序图集在 TileSet 中的 source id（地块纯逻辑化后图集只剩这一个 source）
 const SRC_HIGHLIGHT := 12
@@ -104,7 +105,9 @@ var grid_lines_visible := true      # 地图格线层开关（F7 切换；与角
 var _badge_node: CellBadge = null   # 信息角标层（高度级 + 特殊地块角标，_build_tileset 挂载）
 var _grid_lines_node: GridLines = null  # 地图格线层（格子边线，_build_tileset 挂载）
 var _cursor_node: CellCursor = null # 格子光标层（批次①：点击白框 + 选中黄锚标，_build_tileset 挂载）
+var _attack_marks_node: AttackableMarks = null  # 可攻击标记层（2026-11-15：敌方占格锁定角标动画，_build_tileset 挂载）
 var _bg_sprite: Sprite2D = null     # 关卡美术底图（background 字段；等比 contain 居中，铺高亮层之下）
+var _backdrop_node: MapBackdrop = null  # 地图外空场衬底（2026-11-15：全屏/大视口下地图外不露黑底）
 
 
 ## 根据关卡 JSON 字典初始化棋盘
@@ -128,6 +131,14 @@ func setup(data: Dictionary) -> void:
 		_parse_cell_terrain(cell, data["terrains"][key])
 
 	_build_tileset()
+	# 地图外空场衬底（2026-11-15）：全屏/最大化/拖窗沿后视口可大于地图（缩放有 ZOOM_MAX 上限），
+	# 相机软边距也允许拖出地图——地图外区域由本层承接（面板底色同系暗地面），不再露视口黑底
+	if _backdrop_node != null:
+		_backdrop_node.queue_free()
+	_backdrop_node = MapBackdrop.new()
+	_backdrop_node.board = self
+	_backdrop_node.z_index = -2  # 压关卡美术底图（-1）之下
+	add_child(_backdrop_node)
 	_setup_background(data.get("background", ""))
 	if _badge_node != null:
 		_badge_node.queue_redraw()
@@ -456,6 +467,16 @@ func clear_highlights() -> void:
 	highlight_layer.clear()
 
 
+## 可点目标标记层格集同步（2026-11-15）：格集整体替换，空集即隐藏并停动画（零开销）。
+## 本层独立于 highlight_layer——悬停重绘 clear_highlights 不影响，无需随悬停补回；
+## 格集由 main 在 attackable 变更时传入（伤害/普攻 = 敌方，治疗/换位 = 友军，均应有锁定反馈）；
+## col 随模式语义（治疗绿 / 攻击红），角标呼吸与脉冲环共用同一颜色
+func set_attackable_marks(cells: Array, col := Color(1.00, 0.34, 0.30)) -> void:
+	if _attack_marks_node == null:
+		return
+	_attack_marks_node.set_cells(cells, col)
+
+
 # ---------------- 格子光标（批次①：点击白框 / 选中黄锚标 / 点击光圈） ----------------
 
 ## 白框停放格（传界外格或 CURSOR_OFF 隐藏；同格重复调用不重绘）。
@@ -550,6 +571,12 @@ func _build_tileset() -> void:
 	_cursor_node.cell_size = cell_size
 	_cursor_node.z_index = 3
 	add_child(_cursor_node)
+
+	# 可攻击标记层（2026-11-15）：敌方占格锁定角标动画，z 与光标层同级（后加入者居上）、压单位实体之上
+	_attack_marks_node = AttackableMarks.new()
+	_attack_marks_node.cell_size = cell_size
+	_attack_marks_node.z_index = 3
+	add_child(_attack_marks_node)
 
 
 ## 在图集指定坐标格绘制「描边 + 淡填充」高亮块（at 为图集格子坐标，与 create_tile 一一对应）
@@ -646,6 +673,27 @@ class GridLines:
 		for y: int in range(board.grid_height + 1):
 			var py := y * board.cell_size
 			draw_line(Vector2(0, py), Vector2(w, py), COLOR, WIDTH)
+
+
+# ---------------- 地图外空场衬底内部类 ----------------
+
+## 地图外空场衬底：棋盘矩形四向外扩大幅延伸的暗色地面，承接相机拖出地图（软/硬边距）
+## 与全屏大视口下可见的地图外区域（2026-11-15，原本露视口黑底）。纯 _draw 绘制（Node2D），
+## 数据全查 board；颜色取面板底色同色系（COLOR_PANEL_BG 去透明），地图边缘衔接不突兀
+class MapBackdrop:
+	extends Node2D
+
+	var board: GridBoard = null
+
+	const EXTEND := 4096.0                     # 地图外延伸（世界 px），覆盖一切合法机位/窗口尺寸
+	const COLOR := Color(0.05, 0.06, 0.05)    # 面板底同色系暗地面（opaque）
+
+	func _draw() -> void:
+		if board == null:
+			return
+		var map_size := Vector2(board.grid_width, board.grid_height) * float(board.cell_size)
+		draw_rect(Rect2(Vector2(-EXTEND, -EXTEND), \
+			map_size + Vector2(EXTEND, EXTEND) * 2.0), COLOR)
 
 
 # ---------------- 信息角标内部类（2026-11-01 地块逻辑化：格子唯一外显） ----------------
@@ -778,3 +826,71 @@ class ClickRipple:
 		var a := lerpf(0.85, 0.0, _t)
 		draw_arc(_center, r, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, a), 3.0)
 		draw_arc(_center, r * 0.58, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, a * 0.5), 2.0)
+
+
+# ---------------- 可攻击标记内部类（2026-11-15） ----------------
+
+## 可点目标标记层：可点单位占格的"锁定"动感反馈——四角角标（呼吸内缩）+ 每周期一圈扩散
+## 脉冲环（radar lock-on 感）。叠在静态铺地（HL_ATTACK 红 / HL_HEAL 绿）之上，专门传达"这格能点"。
+## 颜色随模式语义（攻击红 / 治疗绿，main 侧 COLOR_HEAL_MARK 等传入），呼吸明暗与脉冲环共用。
+## 纯 _draw 绘制（Node2D），不进 TileSet；格集由 main 在 attackable 变更时 set_attackable_marks 同步，
+## 空集即隐藏并停 _process（零开销）；悬停重绘 clear_highlights 与本层无关，无需补回
+class AttackableMarks:
+	extends Node2D
+
+	var cell_size := 64
+	var cells: Array = []
+	var color := Color(1.00, 0.34, 0.30)  # 当前轮角标颜色（攻击红缺省；治疗模式由 main 传亮绿）
+
+	const PERIOD := 1.2                  # 呼吸周期（秒）
+
+	var _time := 0.0
+
+	func _ready() -> void:
+		visible = false
+		set_process(false)
+
+	## 格集 + 颜色整体替换（main 每轮 attackable 变更驱动；空集隐藏停动画）
+	func set_cells(list: Array, col := Color(1.00, 0.34, 0.30)) -> void:
+		cells = list
+		color = col
+		visible = not cells.is_empty()
+		set_process(visible)
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		_time += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		if cells.is_empty():
+			return
+		var phase := fmod(_time, PERIOD) / PERIOD    # 0→1 循环
+		var breathe := 0.5 - 0.5 * cos(phase * TAU)  # 0→1→0 平滑呼吸
+		var col := Color(color, lerpf(0.55, 1.0, breathe))
+		var th := maxf(2.0, cell_size * 0.05)
+		var tick := cell_size * 0.24
+		var inset := lerpf(2.0, 6.0, breathe)
+		for cell: Vector2i in cells:
+			var o := Vector2(cell * cell_size)
+			_draw_brackets(o, tick, th, inset, col)
+			# 扩散脉冲环：每周期从格心外扩一圈后隐没
+			var c := o + Vector2(cell_size, cell_size) * 0.5
+			var ring_r := lerpf(cell_size * 0.16, cell_size * 0.46, phase)
+			var ring_a := (1.0 - phase) * 0.5
+			draw_arc(c, ring_r, 0.0, TAU, 40, Color(color, ring_a), 2.0)
+
+	## 四角 L 形角标（target-lock 感；几何同 CellCursor._draw_corner_ticks，内缩幅度联动呼吸）
+	func _draw_brackets(o: Vector2, tick: float, th: float, inset: float, col: Color) -> void:
+		var x0 := o.x + inset
+		var y0 := o.y + inset
+		var x1 := o.x + cell_size - inset
+		var y1 := o.y + cell_size - inset
+		draw_rect(Rect2(x0, y0, tick, th), col)              # 左上：横
+		draw_rect(Rect2(x0, y0, th, tick), col)              # 左上：竖
+		draw_rect(Rect2(x1 - tick, y0, tick, th), col)        # 右上：横
+		draw_rect(Rect2(x1 - th, y0, th, tick), col)          # 右上：竖
+		draw_rect(Rect2(x0, y1 - th, tick, th), col)          # 左下：横
+		draw_rect(Rect2(x0, y1 - tick, th, tick), col)        # 左下：竖
+		draw_rect(Rect2(x1 - tick, y1 - th, tick, th), col)    # 右下：横
+		draw_rect(Rect2(x1 - th, y1 - tick, th, tick), col)    # 右下：竖
