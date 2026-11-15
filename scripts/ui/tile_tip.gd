@@ -108,7 +108,7 @@ func _add_line(text: String, color: Color) -> void:
 	_body.add_child(l)
 
 
-## 右侧停靠：右缘 12px、垂直居中，底部上限避让抽屉（抽屉升起时按定版高度 + 13px 底边距）；
+## 右侧停靠：右缘 12px、垂直居中，底部上限避让抽屉（抽屉升起时按生效高度含尺度 + 13px 底边距）；
 ## 仅在显示时按内容实际尺寸算一次位置，之后不随鼠标/镜头移动
 func _dock() -> void:
 	await panel.get_tree().process_frame
@@ -116,8 +116,8 @@ func _dock() -> void:
 		return
 	_tip.update_size()  # 布局一帧后按实际行高定尺寸（自动换行行高才算得准）
 	var vp := main.get_viewport_rect().size
-	var drawer_h := 7.0  # 底部边距；抽屉升起时按定版高度避让
+	var drawer_h := 7.0  # 底部边距；抽屉升起时按生效高度（含尺度缩放）避让
 	if main.hud != null and main.hud.info_window != null and main.hud.info_window.window.visible:
-		drawer_h = maxf(drawer_h, CharacterInfoWindow.DRAWER_H + 13.0)
+		drawer_h = maxf(drawer_h, main.hud.info_window.effective_drawer_h() + 13.0)
 	var y_max := vp.y - drawer_h - panel.size.y
 	panel.position = Vector2(vp.x - panel.size.x - 12.0, clampf((vp.y - panel.size.y) / 2.0, 7.0, maxf(7.0, y_max)))

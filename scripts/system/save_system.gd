@@ -18,6 +18,7 @@ const SAVE_PATH := "user://savegame.json"
 const SLOTS_DIR := "user://save_slots/"
 const MAX_SLOTS := 8
 const GM_SETTINGS_PATH := "user://gm_debug.json"  # GM 调试设置（默认启动关卡等）：独立于存档，不触碰存档版本
+const UI_SETTINGS_PATH := "user://ui_settings.json"  # 界面设置（信息抽屉尺度等）：独立于存档与 GM 设置
 const SAVE_VERSION := 5  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
 # 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；
 #         v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）；
@@ -362,6 +363,32 @@ func write_gm_default_level(path: String) -> void:
 	var f := FileAccess.open(GM_SETTINGS_PATH, FileAccess.WRITE)
 	if f == null:
 		push_error("GM 设置写入失败: " + GM_SETTINGS_PATH)
+		return
+	f.store_string(JSON.stringify(settings, "  "))
+	f.close()
+
+
+# ---------------- 界面设置（ui_settings.json；与存档/GM 设置互不相干） ----------------
+
+## 读取界面设置全文；无文件/解析失败返回空字典（调用方按缺省处理）
+func read_ui_settings() -> Dictionary:
+	if not FileAccess.file_exists(UI_SETTINGS_PATH):
+		return {}
+	var f := FileAccess.open(UI_SETTINGS_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		push_warning("界面设置解析失败: " + UI_SETTINGS_PATH)
+		return {}
+	return data
+
+
+## 写入界面设置单个键（保留其余键）
+func write_ui_settings_value(key: String, value: Variant) -> void:
+	var settings := read_ui_settings()
+	settings[key] = value
+	var f := FileAccess.open(UI_SETTINGS_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("界面设置写入失败: " + UI_SETTINGS_PATH)
 		return
 	f.store_string(JSON.stringify(settings, "  "))
 	f.close()

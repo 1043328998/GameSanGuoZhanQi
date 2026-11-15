@@ -528,6 +528,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			board.set_grid_lines_visible(not board.grid_lines_visible)
 			hud.compose_hint(text_db.plain("ui.main.hint.grid_toggle",
 				{"state": text_db.plain("ui.main.state.on" if board.grid_lines_visible else "ui.main.state.off")}))
+	elif event is InputEventKey and event.keycode == KEY_F6 and event.pressed and not event.echo:
+		# 信息抽屉尺度循环（100% → 80% → 60%）：即时生效并持久化到 ui_settings.json，重启仍生效
+		if hud != null and hud.info_window != null and saver != null:
+			var s := hud.info_window.cycle_scale()
+			saver.write_ui_settings_value("drawer_scale", s)
+			hud.compose_hint(text_db.plain("ui.main.hint.drawer_scale",
+				{"pct": int(round(s * 100))}))
 	elif event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
 		# Esc = 右键取消的键盘别名（P1：方案「?」帮助承诺的快捷键；与右键同一分派出口）
 		_on_right_click()
@@ -811,8 +818,9 @@ func _kill_focus_tween() -> void:
 ## 两个关键点：
 ## ① 遮挡判定的对象 = 视觉下缘：Sprite2D 以锚点（格中心）居中，身体+脚下血条组向锚点下方延伸约半格
 ##    （世界 48px），只判锚点会漏掉"锚点在抽屉上方、下半身已被压"的情形（选中态抽屉已升起时常见）。
-## ② 抽屉高度取定版常量：2026-11-02 抽屉定版 DRAWER_H=360（CharacterInfoWindow），
-##    升起时按 DRAWER_H + 13px 底边距避让，未升起只留 DRAWER_BLOCK_H 兜底下限。
+## ② 抽屉高度取生效高度：2026-11-02 抽屉定版 DRAWER_H=519.4（CharacterInfoWindow；无缩放口径），
+##    2026-11-14 起支持整体尺度方案（F6 切换，100%/80%/60%），升起时按
+##    info_window.effective_drawer_h() + 13px 底边距避让，未升起只留 DRAWER_BLOCK_H 兜底下限。
 ## 坐标口径与 command_menu 同一公式（世界→屏幕：单位相对相机的偏移 × 缩放 + 视口半宽）；
 ## 总抬升 = 压线深度 + 16px 呼吸距，刚好压线时偏移约半格。0.2s QUAD 补间。
 ## 返回 true = 启动了平移（_enter_command 需等补间完成再弹指令菜单，避免菜单定位落在滑行途中）
@@ -821,10 +829,10 @@ func _ensure_unit_visible(u: Unit) -> bool:
 		return false
 	var vp := get_viewport_rect().size
 	var screen_pos := (u.position - camera.position) * camera.zoom + vp / 2.0
-	# 抽屉升起时按其定版高度避让（DRAWER_H + 底边距 13），否则只留兜底下限
+	# 抽屉升起时按其生效高度避让（effective_drawer_h 含尺度缩放 + 底边距 13），否则只留兜底下限
 	var drawer_h := DRAWER_BLOCK_H
 	if hud != null and hud.info_window != null and hud.info_window.window.visible:
-		drawer_h = maxf(drawer_h, CharacterInfoWindow.DRAWER_H + 13.0)
+		drawer_h = maxf(drawer_h, hud.info_window.effective_drawer_h() + 13.0)
 	var block_top := vp.y - drawer_h  # 安全带上缘（屏幕坐标，y 向下）
 	# 视觉下缘 = 锚点 + 锚点下方延伸（世界 48px：半格贴图 + 脚下血条组）× zoom；压住上缘才算被遮挡
 	var below := 48.0 * camera.zoom.y
@@ -1355,13 +1363,15 @@ func _back_to_command() -> void:
 ## （失血段闪烁 / 确定击杀红×），释放时镜头推向范围中心——全部不经过中央弹窗
 
 ## 锁定单体目标：出伤害预告（复用预估面板，避让定位不遮目标）+ 镜头转向目标
-## 镜头强制居中目标（2026-11-14 用户口径）：锁定即"看向目标"，不沿用视野安全区的克制规则——
-## 目标居中后预告弹板稳定停在屏幕上方，不会压住单位
+## 镜头强制居中目标（2026-11-14 用户口径）：锁定即"看向目标"，不沿用视野安全区的克制规则。
+## 顺序约束（2026-11-15 修遮挡）：必须先启动镜头补间，再按居中后的落点（vp/2，force=true
+## 确定性成立）做避让判定；若用补间前旧机位换算的屏幕位置判定，会把弹窗误翻到底部
+## 横带（1080p 下 y 493–786），镜头推完后角色正好被压在屏幕中央的弹窗下
 func _lock_target(t: Unit) -> void:
 	_locked_target = t
 	forecast.update_battle_forecast(selected, t, {} if targeting_mode == "attack" else active_skill)
-	_show_forecast_avoiding(board.world_to_grid(t.position), t.position)
 	_focus_camera_on_pos(t.position, true)
+	_show_forecast_avoiding(board.world_to_grid(t.position), t.position, get_viewport_rect().size / 2.0)
 
 
 ## 撤锁：预告收起 + 镜头明确回拉施法者（force：显式取消，与锁定的"转向"成对，可逆）；
@@ -1872,8 +1882,11 @@ func _cursor_on_game_over() -> void:
 ## 预估面板统一出口（2026-11-01 修闪动+遮挡）：去重 + 避让定位 + 幂等淡入。
 ## 调用方先完成内容更新（update_*）再进本函数；同一悬停格且面板已可见时直接跳过
 ## （鼠标在目标 footprint 内微动不再重播 120ms 淡入——这是原"闪动"的根源）。
-## 目标屏幕坐标换算与 main._ensure_unit_visible 同公式；避让上下沿与底部抽屉同口径。
-func _show_forecast_avoiding(cell: Vector2i, target_world: Vector2) -> void:
+## final_screen（2026-11-15）：锁定目标时由调用方传入镜头 force 居中后的确定性落点
+## （vp/2）；补间启动后 camera.position 仍是旧值，机位换算出来的是旧位置，避让判定失真。
+## 未传入时维持原行为，按当前机位换算（与 main._ensure_unit_visible 同公式）；
+## 避让上下沿与底部抽屉同口径。
+func _show_forecast_avoiding(cell: Vector2i, target_world: Vector2, final_screen := Vector2.INF) -> void:
 	if camera == null:
 		forecast.show()
 		return
@@ -1881,11 +1894,12 @@ func _show_forecast_avoiding(cell: Vector2i, target_world: Vector2) -> void:
 		return
 	_last_target_cell = cell
 	var vp := get_viewport_rect().size
-	var target_screen := (target_world - camera.position) * camera.zoom + vp / 2.0
-	# 底部避让：兜底下限；抽屉升起时按其定版高度避让（DRAWER_H + 底边距 13）
+	var target_screen := final_screen if final_screen != Vector2.INF \
+		else (target_world - camera.position) * camera.zoom + vp / 2.0
+	# 底部避让：兜底下限；抽屉升起时按其生效高度（含尺度缩放）避让（+ 底边距 13）
 	var drawer_h := DRAWER_BLOCK_H
 	if hud != null and hud.info_window != null and hud.info_window.window.visible:
-		drawer_h = maxf(drawer_h, CharacterInfoWindow.DRAWER_H + 13.0)
+		drawer_h = maxf(drawer_h, hud.info_window.effective_drawer_h() + 13.0)
 	forecast.place_avoid(target_screen, vp, drawer_h, 56.0 * camera.zoom.y)
 	forecast.show()
 
@@ -2149,6 +2163,12 @@ func _run_enemy_turn() -> void:
 			if u.max_mp > 0:
 				u.restore_mp(ai.mp_regen_amount(u))
 			hud.refresh_panel_if_showing(u)
+	# 敌方单位解除置暗兜底：当前 AI 出手走 main._finish_action 会置灰（moved=true）——
+	# 回到玩家回合时必须复位，否则进入新回合敌方单位仍滞留置暗；此循环即该复位点
+	for e in units:
+		if is_instance_valid(e) and e.team == TEAM_ENEMY and e.moved:
+			e.moved = false
+			e.refresh_tint()
 	busy = false
 	_refresh_threat_button()  # 敌人回合收尾：恢复危险区开关使能（回合切换时因 busy 被禁用）
 

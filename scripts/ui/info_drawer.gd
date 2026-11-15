@@ -47,8 +47,18 @@ func build(section_parent: Control) -> void:
 	section_parent.add_child(info_panel)
 
 	# 头像：贴槽位，keep-aspect 居中（正式图 → 程序空白兜底）
+	# 实测贴图超出框饰，锚定矩形四边各内收 10%（整体 80%，仍居中）
 	info_portrait = TextureRect.new()
-	_apply_anchor(info_portrait, ANCHOR_PORTRAIT)
+	var pa := ANCHOR_PORTRAIT
+	_apply_anchor(info_portrait, Vector4(
+		pa.x + (pa.z - pa.x) * 0.05,
+		pa.y + (pa.w - pa.y) * 0.05,
+		pa.z - (pa.z - pa.x) * 0.05,
+		pa.w - (pa.w - pa.y) * 0.05))
+	# 高度再下调 10px（上下各收 5px）；头像偏上，整体下移 10px
+	info_portrait.offset_top += UITheme.SPX(15)
+	info_portrait.offset_bottom += UITheme.SPX(5)
+	info_portrait.material = UITheme.make_edge_fade_material()   # 系统层边缘处理：圆角 + 5% 羽化
 	info_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	info_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	info_panel.add_child(info_portrait)
@@ -205,8 +215,7 @@ func update_info_panel(u: Unit) -> void:
 	_hp_text.text = "%d/%d" % [u.hp, u.max_hp]
 	if u.max_mp > 0:
 		_mp_fill.anchor_right = clampf(float(u.mp) / max(1, u.max_mp), 0.0, 1.0)
-		_mp_text.text = tr.plain("drawer.mp.line",
-			{"cur": u.mp, "max": u.max_mp, "regen": main.ai.mp_regen_amount(u)})
+		_mp_text.text = "%d/%d" % [u.mp, u.max_mp]  # 2026-11-15：回合恢复信息移入中区"法力恢复"槽，此处只留当前/最大
 	else:
 		_mp_fill.anchor_right = 0.0
 		_mp_text.text = "—"

@@ -82,6 +82,11 @@ func build() -> void:
 	info_window.main = main
 	info_window.icon_db = icon_db
 	info_window.build(popup_layer)
+	# 恢复上次保存的抽屉尺度（ui_settings.json；F6 切换时持久化，无效值回退 100%）
+	if main.saver != null:
+		var saved_scale := float(main.saver.read_ui_settings().get("drawer_scale", 1.0))
+		if saved_scale >= CharacterInfoWindow.SCALE_MIN:
+			info_window.apply_scale(saved_scale)
 
 	# 屏幕中央信息（胜利/失败/错误）：浮层，压过一切 HUD 元素
 	message_label = Label.new()

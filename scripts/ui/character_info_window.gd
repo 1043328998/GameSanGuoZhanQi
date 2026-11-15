@@ -22,6 +22,13 @@ const REGION_SKILL := Vector2(0.6380, 1.0000)   # 右区
 # 底板内容边距（木框实测 ≈30px 显示，防内容压框）
 const PAD_DRAWER := Vector4(34, 26, 34, 34)
 
+# ---- 整体尺度方案（2026-11-14）----
+## 窗口子树自包含（三区全部百分比锚定 + 字号/芯片经 UITheme 口径），故整体缩放只需对窗口根
+## 施加 Control.scale（绕底边中点），贴图/字号/图标/内边距一并等比变化，槽位无需逐个改。
+## 可选尺度 = 占原尺寸（1800×519.4）的比例；F6 循环切换，持久化 user://ui_settings.json。
+const SCALE_PRESETS: Array[float] = [1.0, 0.8, 0.6]
+const SCALE_MIN := 0.4
+
 
 var main: Main
 var icon_db: IconDB
@@ -31,6 +38,8 @@ var drawer: InfoDrawer                # 左区内容
 var char_panel: CharacterStatusPanel  # 中区内容
 var skill_panel: SkillPanel           # 右区内容
 var info_unit: Unit = null
+var drawer_scale := 1.0               # 当前尺度（SCALE_PRESETS 之一；apply_scale 设定）
+var _preset_idx := 0                  # 当前尺度在 SCALE_PRESETS 中的下标（cycle_scale 用）
 
 
 func build(parent: CanvasLayer) -> void:
@@ -47,6 +56,8 @@ func build(parent: CanvasLayer) -> void:
 	UITheme.apply_chrome(window)
 	window.visible = false
 	window.mouse_filter = Control.MOUSE_FILTER_STOP   # 抽屉区域点击不透给棋盘（点空地收起走 main 出口）
+	# 缩放绕底边中点：缩小时底边/水平居中不动，只向上收（pivot 取窗口矩形底边中点）
+	window.pivot_offset = Vector2(DRAWER_W / 2.0, DRAWER_H)
 	parent.add_child(window)
 
 	# 三区：按整合图立柱位置锚定的透明容器（不再均分拉伸比）
@@ -105,6 +116,30 @@ func refresh(u: Unit) -> void:
 	drawer.update_info_panel(u)
 	char_panel.open_unit(u)
 	skill_panel.open_unit(u)
+
+
+# ---------------- 尺度方案（整体等比缩放；外部避让统一走 effective_drawer_h） ----------------
+
+## 施加尺度：整棵子树等比缩放（贴图/字号/芯片/内边距同比例），即时生效无需重建
+func apply_scale(s: float) -> void:
+	drawer_scale = clampf(s, SCALE_MIN, 1.0)
+	var i := SCALE_PRESETS.find(drawer_scale)
+	_preset_idx = i if i >= 0 else 0
+	if window != null:
+		window.scale = Vector2(drawer_scale, drawer_scale)
+
+
+## F6 循环切换预设尺度（100% → 80% → 60% → 100%…），返回切换后的比例
+func cycle_scale() -> float:
+	_preset_idx = (_preset_idx + 1) % SCALE_PRESETS.size()
+	apply_scale(SCALE_PRESETS[_preset_idx])
+	return drawer_scale
+
+
+## 升起时实际占屏高度（含缩放）：main 选中避让 / 战斗预感避让 / 指令菜单底部避让统一读这里，
+## 替代直接引用 DRAWER_H 常量（常量是无缩放口径的定版尺寸）
+func effective_drawer_h() -> float:
+	return DRAWER_H * drawer_scale
 
 
 # ---------------- 内部 ----------------

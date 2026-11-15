@@ -366,3 +366,43 @@ static func plated(label: Label, style: StyleBox) -> PanelContainer:
 	p.add_theme_stylebox_override("panel", style)
 	p.add_child(label)
 	return p
+
+
+# ---- 贴图边缘处理材质（头像/图标通用）：圆角 + 边缘羽化 ----
+## 圆角矩形 SDF + smoothstep 羽化，alpha 渐隐至 0；feather/radius 均为占贴图宽高的比例，
+## 任意分辨率/贴图尺寸下视觉粗细一致。同参数共享同一 ShaderMaterial 实例。
+const PORTRAIT_FEATHER := 0.60   # 边缘羽化带宽
+const PORTRAIT_RADIUS := 0.30    # 圆角半径
+
+const EDGE_FADE_SHADER_CODE := """
+shader_type canvas_item;
+
+uniform float feather : hint_range(0.0, 0.5) = 0.30;
+uniform float radius : hint_range(0.0, 0.5) = 0.10;
+
+void fragment() {
+	vec2 d = abs(UV - vec2(0.5)) - vec2(0.5 - radius);
+	float dist = length(max(d, vec2(0.0))) - radius;  // 圆角矩形有符号距离（内负外正）
+	float w = max(feather * 0.5, 0.0001);             // smoothstep 半带宽 = feather/2
+	COLOR.a *= 1.0 - smoothstep(-w, w, dist);
+}
+"""
+
+static var _edge_fade_shader: Shader = null
+static var _edge_fade_mats: Dictionary = {}   # "feather:radius" -> ShaderMaterial
+
+
+## 边缘羽化 + 圆角材质：任何 TextureRect 一行 material = UITheme.make_edge_fade_material() 即可复用
+static func make_edge_fade_material(feather := PORTRAIT_FEATHER, radius := PORTRAIT_RADIUS) -> ShaderMaterial:
+	var key := "%.4f:%.4f" % [feather, radius]
+	if _edge_fade_mats.has(key):
+		return _edge_fade_mats[key]
+	if _edge_fade_shader == null:
+		_edge_fade_shader = Shader.new()
+		_edge_fade_shader.code = EDGE_FADE_SHADER_CODE
+	var m := ShaderMaterial.new()
+	m.shader = _edge_fade_shader
+	m.set_shader_parameter("feather", feather)
+	m.set_shader_parameter("radius", radius)
+	_edge_fade_mats[key] = m
+	return m

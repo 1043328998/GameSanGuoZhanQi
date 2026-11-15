@@ -5,7 +5,7 @@ extends Node
 ## 冷却 = 灰底角标「冷却N」，MP 不足 = 红字徽章；「← 返回」弱化样式并与技能组隔 8px。
 ## 键盘导航：菜单按钮 FOCUS_ALL，弹出时焦点落在首项，↑↓ 移动 + Enter/Space 确认（焦点邻居自动几何寻址）；
 ## Enter 快捷键分派在 main（COMMAND 状态不抢 end_turn，天然让位给菜单确认）。
-## 弹出位置跟随单位屏幕坐标并钳制在窗口内；抽屉升起时底部预留 DRAWER_H 避让。
+## 弹出位置跟随单位屏幕坐标并钳制在窗口内；抽屉升起时底部预留生效高度（含尺度缩放）避让。
 
 var main: Main
 var icon_db: IconDB
@@ -56,7 +56,8 @@ func _make_command_button(text: String, on_pressed: Callable) -> Button:
 
 ## 弹出指令菜单：跟随单位屏幕坐标，钳制在窗口内；按钮保持 STOP 以区分菜单点击与棋盘点击
 ## 高度按按钮数量动态计算（主菜单 3 个按钮，技能菜单 = 技能数 + 返回）；
-## 底部避让：抽屉升起时菜单下缘不得压到抽屉（信息区与操作区分层；DRAWER_H 取 CharacterInfoWindow 常量）
+## 底部避让：抽屉升起时菜单下缘不得压到抽屉（信息区与操作区分层；
+## 抽屉高取 info_window.effective_drawer_h() 含尺度缩放口径）
 ## 弹出后焦点落在首项（键盘导航入口）；隐藏自动释放焦点
 func show(drawer_visible: bool) -> void:
 	if main.selected == null or command_panel == null:
@@ -67,8 +68,10 @@ func show(drawer_visible: bool) -> void:
 	var menu_size := Vector2(UITheme.SPX(140), UITheme.SPX(36) * command_vbox.get_child_count() + UITheme.SPX(12))
 	var pos := screen_pos + Vector2(UITheme.SPX(30), -menu_size.y / 2.0)  # 默认弹在单位右侧
 	pos.x = clampf(pos.x, 7.0, maxf(7.0, vp.x - menu_size.x - 7.0))
-	# 抽屉升起时底部预留抽屉高 + 边距，否则只留边距
-	var bottom_reserve := CharacterInfoWindow.DRAWER_H + 7.0 if drawer_visible else 7.0
+	# 抽屉升起时底部预留抽屉生效高 + 边距，否则只留边距
+	var bottom_reserve := 7.0
+	if drawer_visible and main.hud != null and main.hud.info_window != null:
+		bottom_reserve = main.hud.info_window.effective_drawer_h() + 7.0
 	pos.y = clampf(pos.y, 7.0, maxf(7.0, vp.y - menu_size.y - bottom_reserve))
 	command_panel.position = pos
 	command_panel.visible = true

@@ -2,7 +2,7 @@ class_name CharacterStatusPanel
 extends Node
 ## 角色信息抽屉·中区（2026-11-02 整合图定版）：属性+天赋区，全部槽位按整合图实测锚定
 ## （相对中区容器，容器 = 窗口宽 0.3433~0.6157、整高）。底板归抽屉窗口根统一整合图，本区透明。
-##   6 小横槽（2列×3行）= 五维属性+移动力：左列 攻/防/技，右列 移/射/备用（第 6 槽留空）
+##   6 小横槽（2列×3行）= 攻/防/技/移/生命恢复/法力恢复（2026-11-15：射程下线，新增两恢复槽）
 ##   圆形槽         = 单位天赋图标（多条天赋时点击圆环循环切换）
 ##   圆右宽槽       = 天赋效果描述（名称+正文）
 ##   底宽槽         = Buff 信息栏（2026-11-08 右区迁入）：状态前缀 + 增益绿框/减益红框芯片
@@ -11,18 +11,20 @@ extends Node
 ## 构建：status = CharacterStatusPanel.new(); status.main = main; status.tr = main.text_db
 ##        status.icon_db = main.icon_db; status.build(parent)；status.open_unit(u) / open(data) / close_panel()
 
-# 属性图标 id（IconDB.CATEGORY_STATS 固定五枚）→ 中文名
+# 属性图标 id（IconDB.CATEGORY_STATS 目录）→ 中文名（2026-11-15：射程槽下线，
+# 新增 生命恢复/法力恢复；两恢复槽暂无正式图标，走首字兜底）
 const STAT_CN := {
-	"atk": "攻击", "def": "防御", "technique": "技术", "move": "移动", "range": "射程",
+	"atk": "攻击", "def": "防御", "technique": "技巧", "move": "移动",
+	"hp_regen": "生命恢复", "mp_regen": "法力恢复",
 }
-const STAT_IDS: Array[String] = ["atk", "def", "technique", "move", "range"]
+const STAT_IDS: Array[String] = ["atk", "def", "technique", "move", "hp_regen", "mp_regen"]
 
 # 槽位锚定表（相对中区容器；读自整合图像素 ÷ 有效画面 5412×1556）
 # 6 属性槽：左列 0.0448~0.4570，右列 0.5250~0.9563；三行 0.1285~0.2262 / 0.2596~0.3702 / 0.3933~0.4936
 const SLOT_COLS := [Vector2(0.0448, 0.4570), Vector2(0.5250, 0.9563)]
 const SLOT_ROWS := [Vector2(0.1285, 0.2262), Vector2(0.2596, 0.3702), Vector2(0.3933, 0.4936)]
-# 槽位排布（行优先列内）：左列 攻/防/技，右列 移/射/备用（"" = 第 6 槽留空）
-const SLOT_STATS := [["atk", "def", "technique"], ["move", "range", ""]]
+# 槽位排布（从左到右、从上到下）：攻/防｜技/移｜生命恢复/法力恢复（不再显示射程）
+const SLOT_STATS := [["atk", "technique", "hp_regen"], ["def", "move", "mp_regen"]]
 const ANCHOR_TALENT_CIRCLE := Vector4(0.0558, 0.5428, 0.2324, 0.7126)   # 天赋圆环
 const ANCHOR_TALENT_DESC := Vector4(0.2190, 0.5373, 0.9970, 0.7249)     # 天赋描述宽槽
 ## 底宽槽（0.7661~0.9280）：2026-11-08 起 = Buff 信息栏（ANCHOR_BARS 锚点沿用本常量）
@@ -65,7 +67,7 @@ func build(parent: Node) -> void:
 		for row in 3:
 			var stat_id: String = SLOT_STATS[col][row]
 			if stat_id == "":
-				continue   # 第 6 槽（右列第三行）留空备用
+				continue   # 兼容占位：当前 6 槽全排满，留空分支备用
 			var slot := Control.new()
 			_apply_anchor(slot, Vector4(SLOT_COLS[col].x, SLOT_ROWS[row].x,
 				SLOT_COLS[col].y, SLOT_ROWS[row].y))
@@ -82,14 +84,24 @@ func build(parent: Node) -> void:
 			chip.custom_minimum_size = Vector2(UITheme.SPX(20), UITheme.SPX(20))
 			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			chip.add_theme_stylebox_override("panel", UITheme.chip_style(Color(0.10, 0.12, 0.10), Color(0, 0, 0, 0)))
-			var icon := TextureRect.new()
-			icon.set_anchors_preset(Control.PRESET_FULL_RECT)
-			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			# 图标：stats 目录正式图；缺失（如两恢复槽暂无图标）回退中文首字占位
 			var tex := icon_db.get_icon(IconDB.CATEGORY_STATS, stat_id)
 			if tex != null:
+				var icon := TextureRect.new()
+				icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+				icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 				icon.texture = tex
-			chip.add_child(icon)
+				chip.add_child(icon)
+			else:
+				var glyph := Label.new()
+				glyph.set_anchors_preset(Control.PRESET_FULL_RECT)
+				glyph.text = STAT_CN[stat_id].substr(0, 1)
+				glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				glyph.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+				glyph.add_theme_color_override("font_color", Color(0.85, 0.88, 0.85))
+				chip.add_child(glyph)
 			row_box.add_child(chip)
 			var texts := VBoxContainer.new()
 			texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -189,11 +201,15 @@ func open(data: Dictionary) -> void:
 
 
 ## 单位直接打开（游戏主入口）：生效值取 eff_*（与旧抽屉口径一致；身份行在左区）
+## 法力恢复 = 回蓝公式（max_mp×10% 缓慢恢复 + 被动加成），无蓝单位（max_mp=0）显示 0
 func open_unit(u: Unit) -> void:
 	if u == null or not is_instance_valid(u):
 		return
+	var mp_regen := 0
+	if u.max_mp > 0 and main != null and main.ai != null:
+		mp_regen = main.ai.mp_regen_amount(u)
 	var stats := {"atk": u.eff_atk(), "def": u.eff_def(), "technique": u.eff_technique(),
-		"move": u.move, "range": u.range}
+		"move": u.move, "hp_regen": u.hp_regen, "mp_regen": mp_regen}
 	for stat_id in STAT_IDS:
 		_stat_values[stat_id].text = str(stats[stat_id])
 	_talents = collect_talents(main, u)
@@ -244,9 +260,11 @@ func _render_talent() -> void:
 		_talent_glyph.text = ticon if (ticon != "" 				and IconDB.classify_value(ticon) == IconDB.ValueKind.GLYPH) 			else (icon_db.first_char(tname) if icon_db != null else "?")
 
 
-## 收集单位天赋：[{name, desc}]——unit.talents（出厂已含角色固有 + 成长线授予）→ classes.json effects（职业触发规则）；同名去重
+## 收集单位天赋：[{name, desc}]——unit.talents（出厂已含角色固有 + 成长线授予）+ classes.json effects（职业触发规则）
+## 表现层优先级：单位天赋永远排最前（默认首条即显示天赋本名）；职业触发规则殿后；同名去重
 static func collect_talents(m: Main, u: Unit) -> Array:
 	var out: Array = []
+	var class_out: Array = []
 	var seen := {}
 	# 职业触发类规则（classes.json effects，底层规则挂载点，不在角色层）
 	var cdef: Dictionary = m.class_defs.get(u.class_id, {})
@@ -257,7 +275,7 @@ static func collect_talents(m: Main, u: Unit) -> Array:
 		if info.is_empty() or seen.has(info[0]):
 			continue
 		seen[info[0]] = true
-		out.append({"name": info[0], "desc": info[1], "icon": _configured_icon(eff as Dictionary, u.class_id),
+		class_out.append({"name": info[0], "desc": info[1], "icon": _configured_icon(eff as Dictionary, u.class_id),
 			"cat": IconDB.CATEGORY_SKILLS})
 	for tid: Variant in u.talents:
 		var raw: Dictionary = m.talent_defs.get(str(tid), {})
@@ -265,28 +283,19 @@ static func collect_talents(m: Main, u: Unit) -> Array:
 			continue
 		var rank := maxi(1, int(u.talents[tid]))
 		var tdef: Dictionary = AbilityConfig.effective(raw, rank)
-		if tdef.has("effects"):
-			for eff: Variant in tdef.get("effects", []):
-				if typeof(eff) != TYPE_DICTIONARY:
-					continue
-				var info: Array = _ability_effect_info(m, str(eff.get("func", "")), eff)
-				if info.is_empty() or seen.has(info[0]):
-					continue
-				seen[info[0]] = true
-				out.append({"name": info[0], "desc": info[1], "icon": _configured_icon(raw, str(tid)),
-					"cat": IconDB.CATEGORY_TALENTS})
-		else:
-			var tname := str(tdef.get("name", ""))
-			if tname == "":
-				tname = _ability_type_name(m, str(tdef.get("type", "")))
-			if rank >= 2:
-				tname += _rank_suffix(rank)
-			if seen.has(tname):
-				continue
-			seen[tname] = true
-			out.append({"name": tname, "desc": _fill_desc_params(str(tdef.get("desc", "")), tdef), "icon": _configured_icon(raw, str(tid)),
+		# 表现层以天赋条目为最高优先级：effects 只是逻辑层挂载点，不在面板展开为通用条目
+		# （否则天赋本名/描述/图标被吞：含不畏死曾被同名职业护卫去重消失，异域之箭曾显示成通用击退）
+		var tname := str(tdef.get("name", ""))
+		if tname == "":
+			tname = _ability_type_name(m, str(tdef.get("type", "")))
+		if rank >= 2:
+			tname += _rank_suffix(rank)
+		if seen.has(tname):
+			continue
+		seen[tname] = true
+		out.append({"name": tname, "desc": _fill_desc_params(str(tdef.get("desc", "")), tdef), "icon": _configured_icon(raw, str(tid)),
 			"cat": IconDB.CATEGORY_TALENTS})
-	return out
+	return out + class_out
 
 
 ## 图标 id 回退：策划表 "icon" 字段非空优先（天赋支持 "_pool/<名>" 直指备用池），缺省 fallback 约定
@@ -305,7 +314,14 @@ static func _fill_desc_params(desc: String, d: Dictionary) -> String:
 	for k: Variant in d:
 		var v: Variant = d[k]
 		if typeof(v) == TYPE_STRING or typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
-			out = out.replace("{%s}" % str(k), str(v))
+			# 整数化显示：JSON 读入的 3.0 渲染为 "3" 而非 "3.0"
+			var sv := str(v)
+			if typeof(v) == TYPE_FLOAT and float(v) == floor(float(v)):
+				sv = str(int(v))
+			out = out.replace("{%s}" % str(k), sv)
+			if typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
+				# 百分比约定：{key×100} → 数值×100 取整（含不畏死 heal_scale/医药世家 scale 描述用）
+				out = out.replace("{%s×100}" % str(k), str(int(round(float(v) * 100))))
 	return out
 
 
