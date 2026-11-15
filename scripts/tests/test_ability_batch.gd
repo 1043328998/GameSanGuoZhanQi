@@ -75,16 +75,12 @@ func _test_catalog_valid() -> void:
 		"lancer": ["piercing_thrust"], "bow_soldier": ["arrow_rain"],
 		"long_bowman": ["myriad_arrows", "piercing_sun"], "bow_rider": ["hail_arrows"],
 		"catapult": ["fire_stone"],
-		"counselor": ["fire_plan", "thunder_spell", "gale_force", "earth_stone", "water_burst", "heal_touch"],
-		"tactician": ["raging_fire", "thunder_crash", "hurricane", "stone_reject", "vortex",
-			"flame_burst", "thunder_fury", "typhoon", "rock_forest", "huge_wave"],
 		"curser": ["enfeeble_cast", "blind_cast", "ruse_cast"],
 		"physician": ["heal_touch", "reinforce", "inspire_cast"],
 		"light_cavalry": ["sneak_attack"], "raider_cavalry": ["execute"],
 		"heavy_cavalry": ["breakthrough_charge"],
 	}
 	var need_talents := {"bow_soldier": ["steady_aim"], "long_bowman": ["piercing_aim"],
-		"counselor": ["counselor_plan"], "tactician": ["tactician_art"],
 		"curser": ["curse_weaving"], "physician": ["support_aura"]}
 	for cid: String in need_skills:
 		var rid := "chr_%s" % cid
@@ -104,6 +100,62 @@ func _test_catalog_valid() -> void:
 				broken.append("%s 缺固有天赋 %s" % [rid, tid])
 			elif not talent_defs.has(tid):
 				broken.append("%s.talents→%s" % [rid, tid])
+	# 谋士/策士五系拆分（2026-11-14 P0）：chr_counselor_<元素> = 系法术+疗伤+谋划，
+	# chr_tactician_<元素> = 一阶+二阶+三阶系法术+策术
+	var elem_spell := {"fire": "fire_plan", "thunder": "thunder_spell", "wind": "gale_force",
+		"earth": "earth_stone", "water": "water_burst"}
+	var tact_line := {"fire": ["fire_plan", "raging_fire", "flame_burst"],
+		"thunder": ["thunder_spell", "thunder_crash", "thunder_fury"],
+		"wind": ["gale_force", "hurricane", "typhoon"],
+		"earth": ["earth_stone", "stone_reject", "rock_forest"],
+		"water": ["water_burst", "vortex", "huge_wave"]}
+	for e: String in elem_spell:
+		var coun: Dictionary = chars.get("chr_counselor_%s" % e, {})
+		if coun.is_empty():
+			broken.append("缺角色档案 chr_counselor_%s" % e)
+		else:
+			for sid: Variant in coun.get("skills", []):
+				if not skill_defs.has(str(sid)):
+					broken.append("chr_counselor_%s.skills→%s" % [e, str(sid)])
+			if not (coun.get("skills", []) as Array).has(elem_spell[e]):
+				broken.append("chr_counselor_%s 缺系法术 %s" % [e, elem_spell[e]])
+			if not (coun.get("skills", []) as Array).has("heal_touch"):
+				broken.append("chr_counselor_%s 缺疗伤" % e)
+			if not (coun.get("talents", {}) as Dictionary).has("counselor_plan"):
+				broken.append("chr_counselor_%s 缺谋划" % e)
+		var tact: Dictionary = chars.get("chr_tactician_%s" % e, {})
+		if tact.is_empty():
+			broken.append("缺角色档案 chr_tactician_%s" % e)
+		else:
+			for sid: String in tact_line[e]:
+				if not (tact.get("skills", []) as Array).has(sid):
+					broken.append("chr_tactician_%s 缺 %s" % [e, sid])
+			if not (tact.get("talents", {}) as Dictionary).has("tactician_art"):
+				broken.append("chr_tactician_%s 缺策术" % e)
+	# 具名英雄（2026-11-14）：档案存在 + 兵种/技能/天赋命中 enabled 条目
+	var heroes := {
+		"Hero1001": {"class": "light_infantry", "skills": ["break_formation"], "talents": ["otherworldly"]},
+		"Hero1002": {"class": "light_infantry", "skills": ["break_formation"], "talents": ["undaunted"]},
+		"Hero1003": {"class": "counselor", "skills": ["fire_plan", "heal_touch"], "talents": ["evil_genius"]},
+		"Hero1004": {"class": "counselor", "skills": ["water_burst", "heal_touch"], "talents": ["medic_heritage"]},
+		"Hero1005": {"class": "bow_soldier", "skills": ["arrow_rain"], "talents": ["exotic_arrow"]},
+		"Hero1006": {"class": "light_cavalry", "skills": ["sneak_attack"], "talents": ["surprise_raid"]},
+	}
+	for hid: String in heroes:
+		var hero: Dictionary = chars.get(hid, {})
+		if hero.is_empty():
+			broken.append("缺英雄档案 " + hid)
+			continue
+		if str(hero.get("class", "")) != heroes[hid]["class"]:
+			broken.append("%s class=%s 应为 %s" % [hid, str(hero.get("class", "")), heroes[hid]["class"]])
+		for sid: Variant in hero.get("skills", []):
+			if not skill_defs.has(str(sid)):
+				broken.append("%s.skills→%s" % [hid, str(sid)])
+		for tid: Variant in heroes[hid]["talents"]:
+			if not (hero.get("talents", {}) as Dictionary).has(tid):
+				broken.append("%s 缺天赋 %s" % [hid, tid])
+			elif not talent_defs.has(tid):
+				broken.append("%s.talents→%s" % [hid, tid])
 	# 新 buff 被新技能引用
 	for bid in ["fire_blaze", "slow", "blunt_edge", "keen_edge", "aegis", "enfeeble", "blind", "ruse", "inspire"]:
 		if not buff_defs.has(bid):

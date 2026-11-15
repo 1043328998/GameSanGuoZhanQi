@@ -132,7 +132,7 @@
       "level": 1.0,
       "name": "轻步兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_18",
       "skills": [
         "break_formation"
       ],
@@ -152,7 +152,7 @@
       "level": 1.0,
       "name": "重盾兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_04",
       "skills": [
         "sweep_strike"
       ],
@@ -172,7 +172,7 @@
       "level": 1.0,
       "name": "剑卫",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_22",
       "skills": [
         "keen_focus"
       ],
@@ -192,7 +192,7 @@
       "level": 1.0,
       "name": "武术家",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_44",
       "skills": [
         "fire_fist",
         "chaos_kick",
@@ -214,7 +214,7 @@
       "level": 1.0,
       "name": "枪兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_01",
       "skills": [
         "piercing_thrust"
       ],
@@ -236,7 +236,7 @@
       "level": 1.0,
       "name": "弓兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_06",
       "skills": [
         "arrow_rain"
       ],
@@ -256,7 +256,7 @@
       "level": 1.0,
       "name": "长弓兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_23",
       "skills": [
         "myriad_arrows",
         "piercing_sun"
@@ -277,7 +277,7 @@
       "level": 1.0,
       "name": "弓骑兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_20",
       "skills": [
         "hail_arrows"
       ],
@@ -313,16 +313,96 @@
         "active": "",
         "lines": []
       },
-      "id": "chr_counselor",
+      "id": "chr_counselor_fire",
       "level": 1.0,
-      "name": "谋士",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "name": "火谋士",
+      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：火系法术 + 疗伤",
+      "portrait": "Character_28",
       "skills": [
         "fire_plan",
+        "heal_touch"
+      ],
+      "sprite": "",
+      "talents": {
+        "counselor_plan": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "counselor",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_counselor_thunder",
+      "level": 1.0,
+      "name": "雷谋士",
+      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：雷系法术 + 疗伤",
+      "portrait": "Character_28",
+      "skills": [
         "thunder_spell",
+        "heal_touch"
+      ],
+      "sprite": "",
+      "talents": {
+        "counselor_plan": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "counselor",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_counselor_wind",
+      "level": 1.0,
+      "name": "风谋士",
+      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：风系法术 + 疗伤",
+      "portrait": "Character_28",
+      "skills": [
         "gale_force",
+        "heal_touch"
+      ],
+      "sprite": "",
+      "talents": {
+        "counselor_plan": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "counselor",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_counselor_earth",
+      "level": 1.0,
+      "name": "土谋士",
+      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：土系法术 + 疗伤",
+      "portrait": "Character_28",
+      "skills": [
         "earth_stone",
+        "heal_touch"
+      ],
+      "sprite": "",
+      "talents": {
+        "counselor_plan": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "counselor",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_counselor_water",
+      "level": 1.0,
+      "name": "水谋士",
+      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：水系法术 + 疗伤",
+      "portrait": "Character_28",
+      "skills": [
         "water_burst",
         "heal_touch"
       ],
@@ -338,21 +418,102 @@
         "active": "",
         "lines": []
       },
-      "id": "chr_tactician",
+      "id": "chr_tactician_fire",
       "level": 1.0,
-      "name": "策士",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "name": "火策士",
+      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：火系三阶法术",
+      "portrait": "Character_43",
       "skills": [
+        "fire_plan",
         "raging_fire",
+        "flame_burst"
+      ],
+      "sprite": "",
+      "talents": {
+        "tactician_art": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "tactician",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_tactician_thunder",
+      "level": 1.0,
+      "name": "雷策士",
+      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：雷系三阶法术",
+      "portrait": "Character_43",
+      "skills": [
+        "thunder_spell",
         "thunder_crash",
+        "thunder_fury"
+      ],
+      "sprite": "",
+      "talents": {
+        "tactician_art": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "tactician",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_tactician_wind",
+      "level": 1.0,
+      "name": "风策士",
+      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：风系三阶法术",
+      "portrait": "Character_43",
+      "skills": [
+        "gale_force",
         "hurricane",
+        "typhoon"
+      ],
+      "sprite": "",
+      "talents": {
+        "tactician_art": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "tactician",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_tactician_earth",
+      "level": 1.0,
+      "name": "土策士",
+      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：土系三阶法术",
+      "portrait": "Character_43",
+      "skills": [
+        "earth_stone",
         "stone_reject",
+        "rock_forest"
+      ],
+      "sprite": "",
+      "talents": {
+        "tactician_art": 1.0
+      },
+      "team_default": "enemy"
+    },
+    {
+      "class": "tactician",
+      "growth": {
+        "active": "",
+        "lines": []
+      },
+      "id": "chr_tactician_water",
+      "level": 1.0,
+      "name": "水策士",
+      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：水系三阶法术",
+      "portrait": "Character_43",
+      "skills": [
+        "water_burst",
         "vortex",
-        "flame_burst",
-        "thunder_fury",
-        "typhoon",
-        "rock_forest",
         "huge_wave"
       ],
       "sprite": "",
@@ -371,7 +532,7 @@
       "level": 1.0,
       "name": "咒师",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_40",
       "skills": [
         "enfeeble_cast",
         "blind_cast",
@@ -393,7 +554,7 @@
       "level": 1.0,
       "name": "医师",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_39",
       "skills": [
         "heal_touch",
         "reinforce",
@@ -415,7 +576,7 @@
       "level": 1.0,
       "name": "轻骑兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_18",
       "skills": [
         "sneak_attack"
       ],
@@ -435,7 +596,7 @@
       "level": 1.0,
       "name": "掠袭骑兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_07",
       "skills": [
         "execute"
       ],
@@ -455,7 +616,7 @@
       "level": 1.0,
       "name": "重骑兵",
       "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
+      "portrait": "Character_11",
       "skills": [
         "breakthrough_charge"
       ],
@@ -522,7 +683,7 @@
         "lines": []
       },
       "id": "99999999",
-      "level": 1,
+      "level": 1.0,
       "name": "GM测试角色",
       "notes": "",
       "portrait": "",
