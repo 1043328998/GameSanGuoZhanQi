@@ -144,7 +144,7 @@
   };
   // 技能目录：由 tools/sync_catalogs.py 从 data/skills.json 单向生成（锚点区内勿手改，改 JSON 后跑脚本）
   // type:"passive" 为被动技能（常驻生效，无按钮），勾选后同样进 "skills" 数组
-  // >>> CATALOG:skills (generated from data/skills.json — do not edit)
+  // >>> CATALOG:skills (generated from ability-db/skills.json — do not edit)
   var SKILL_CATALOG = [
     { id: "fireball", name: "火球术", type: "active", mp_cost: 3, desc: "射程2单体法术，atk+7-防御，森林减伤，敌人够不着则无反击" },
     { id: "heal", name: "治疗术", type: "active", mp_cost: 2, desc: "射程2治疗友方5点HP，不超过上限，不触发反击" },
@@ -156,7 +156,52 @@
     { id: "meditation", name: "冥想", type: "passive", mp_cost: 0, desc: "被动：每回合MP回复+2" },
     { id: "curse_blade", name: "咒刃", type: "active", mp_cost: 2, desc: "近战单体：战前施加破甲（目标防御 -2，覆盖本次交战）→ atk+2 伤害并照常反击 → 战后遗留虚弱（目标攻击 -3，持续 2 回合，重复施加刷新）" },
     { id: "curse", name: "诅咒", type: "active", mp_cost: 4, desc: "射程2单体：造成 atk+3-防御 的伤害，并附加2回合防御-2" },
-    { id: "heal_mass", name: "痊愈术", type: "active", mp_cost: 4, desc: "射程2治疗友方（含自己）10 点 HP，不超过上限，不触发反击" }
+    { id: "heal_mass", name: "痊愈术", type: "active", mp_cost: 4, desc: "射程2治疗友方（含自己）10 点 HP，不超过上限，不触发反击" },
+    { id: "break_formation", name: "破阵", type: "active", mp_cost: 4, desc: "对菱形1格内敌方造成【/攻击50%/】点伤害" },
+    { id: "sweep_strike", name: "席卷", type: "active", mp_cost: 6, desc: "对周围一圈敌方造成【/防御/】点伤害，施加【钝刃】1回合" },
+    { id: "keen_focus", name: "锐意", type: "active", mp_cost: 4, desc: "获得【锐意】状态3回合（攻击+3，攻击后移除）" },
+    { id: "fire_fist", name: "火烈拳", type: "active", mp_cost: 2, desc: "对目标造成【/攻击+2/】点伤害" },
+    { id: "chaos_kick", name: "混元脚", type: "active", mp_cost: 2, desc: "对面向直线2格内敌方造成【/攻击-3/】点伤害" },
+    { id: "origin_breath", name: "源罡气", type: "active", mp_cost: 2, desc: "获得【罡气】状态3回合（下一次受伤-50%）" },
+    { id: "piercing_thrust", name: "突刺", type: "active", mp_cost: 4, desc: "对面向直线2格内敌方造成【/攻击/】点伤害，后续敌人伤害-50%" },
+    { id: "arrow_rain", name: "箭雨", type: "active", mp_cost: 4, desc: "对菱形1格内敌方造成【/攻击50%/】点伤害" },
+    { id: "myriad_arrows", name: "万箭", type: "active", mp_cost: 6, desc: "对菱形1格内敌方造成【/攻击50%/】点伤害，施加【破甲】1回合" },
+    { id: "piercing_sun", name: "贯日", type: "active", mp_cost: 6, desc: "对目标造成【/攻击200%/】点伤害（十字射程）" },
+    { id: "hail_arrows", name: "乱箭", type: "active", mp_cost: 6, desc: "对菱形2格内敌方造成【/攻击30%/】点伤害，施加【迟滞】2回合" },
+    { id: "fire_stone", name: "火石", type: "active", mp_cost: 8, desc: "对一圈内敌方造成【/攻击50%/】点伤害，施加【火炎】" },
+    { id: "fire_plan", name: "火计", type: "active", mp_cost: 4, desc: "对目标造成【/攻击50%/】点伤害" },
+    { id: "thunder_spell", name: "雷术", type: "active", mp_cost: 10, desc: "对目标造成【/攻击60%/】点伤害" },
+    { id: "gale_force", name: "狂风", type: "active", mp_cost: 6, desc: "对目标造成【/攻击40%/】点伤害" },
+    { id: "earth_stone", name: "土石", type: "active", mp_cost: 6, desc: "对目标造成【/攻击40%/】点伤害，自身获得【/防御/】点护盾" },
+    { id: "water_burst", name: "水涌", type: "active", mp_cost: 4, desc: "对目标造成【/攻击40%/】点伤害" },
+    { id: "raging_fire", name: "烈火", type: "active", mp_cost: 12, desc: "对目标造成【/攻击100%/】点伤害，施加【火炎】" },
+    { id: "thunder_crash", name: "轰雷", type: "active", mp_cost: 20, desc: "对目标造成【/攻击120%/】点伤害" },
+    { id: "hurricane", name: "飓风", type: "active", mp_cost: 12, desc: "对目标造成【/攻击60%/】点伤害" },
+    { id: "stone_reject", name: "石拒", type: "active", mp_cost: 12, desc: "对目标造成【/攻击80%/】点伤害，自身获得【/防御/】点护盾" },
+    { id: "vortex", name: "漩涡", type: "active", mp_cost: 8, desc: "对目标造成【/攻击80%/】点伤害" },
+    { id: "flame_burst", name: "炎爆", type: "active", mp_cost: 12, desc: "对菱形1格内所有单位造成【/攻击60%/】点伤害，施加【火炎】" },
+    { id: "thunder_fury", name: "狂雷", type: "active", mp_cost: 20, desc: "对菱形2格内所有单位造成【/攻击80%/】点伤害" },
+    { id: "typhoon", name: "台风", type: "active", mp_cost: 12, desc: "对一圈内敌方造成【/攻击60%/】点伤害" },
+    { id: "rock_forest", name: "岩林", type: "active", mp_cost: 12, desc: "对菱形3格内敌方造成【/攻击50%/】点伤害，自身获得【/防御/】点护盾（每命中1个敌人额外1次）" },
+    { id: "huge_wave", name: "巨浪", type: "active", mp_cost: 4, desc: "对面向直线5×3范围内敌方造成【/攻击60%/】点伤害并击退2格" },
+    { id: "enfeeble_cast", name: "无力", type: "active", mp_cost: 12, desc: "对目标施加【无力】1回合（伤害-50%）" },
+    { id: "blind_cast", name: "盲目", type: "active", mp_cost: 12, desc: "对菱形1格内目标施加【致盲】1回合（无法暴击）" },
+    { id: "ruse_cast", name: "疑兵", type: "active", mp_cost: 30, desc: "对目标造成【/攻击60%/】点伤害，若目标受伤后气血≤50%施加【疑兵之计】1回合" },
+    { id: "heal_touch", name: "疗伤", type: "active", mp_cost: 4, desc: "恢复友方【/攻击/】点生命" },
+    { id: "reinforce", name: "援军", type: "active", mp_cost: 4, desc: "恢复范围内友方【/攻击50%/】点生命" },
+    { id: "inspire_cast", name: "振奋", type: "active", mp_cost: 8, desc: "友方获得【振奋】2回合（移动力+1）" },
+    { id: "sneak_attack", name: "偷袭", type: "active", mp_cost: 6, desc: "对目标造成【/攻击110%/】点伤害，目标气血低于40%时提升至130%" },
+    { id: "execute", name: "斩杀", type: "active", mp_cost: 6, desc: "对目标造成【/攻击120%/】点伤害，目标气血低于50%时提升至180%" },
+    { id: "breakthrough_charge", name: "突破", type: "active", mp_cost: 6, desc: "沿面向突进至首个敌人前，造成【/攻击130%/】点伤害并击退1格；无法击退则180%" },
+    { id: "emergency_supply", name: "紧急补给", type: "active", mp_cost: 0, desc: "消耗自身全部 MP，恢复等量 HP" },
+    { id: "supply_pack", name: "补给", type: "active", mp_cost: 4, desc: "恢复友方【/攻击+2/】点生命" },
+    { id: "sinister_scheme", name: "恶计", type: "active", mp_cost: 4, desc: "目标获得【虚弱】1回合（攻击-1）" },
+    { id: "charged_shot", name: "蓄力一击", type: "active", mp_cost: 2, desc: "对射程内敌方造成【6-防御】点伤害（镂空射程；单体技能触发反击）" },
+    { id: "displacement", name: "移形换位", type: "active", mp_cost: 4, desc: "与菱形2格内任一单位（不分敌我）交换位置，自身恢复【2】点HP" },
+    { id: "breakthrough_dash", name: "突破", type: "active", mp_cost: 4, desc: "沿面向突刺5格：穿越的所有单位受到【/攻击-1/】点伤害（不分敌我），停在最后空格" },
+    { id: "pierce", name: "对穿", type: "active", mp_cost: 4, desc: "对面向直线2格内敌方造成【/攻击/】点伤害，之后每个单位伤害-1（最低为0）" },
+    { id: "horse_cleave", name: "斩马", type: "active", mp_cost: 4, desc: "对目标造成【/攻击/】点伤害，施加【断足】状态1回合（移动力-1）" },
+    { id: "mp_regen_1", name: "法力恢复+1", type: "passive", mp_cost: 0, desc: "每回合 MP 回复 +1（被动）" }
   ];
   // <<< CATALOG:skills
   // 职业目录：由 tools/sync_catalogs.py 从 data/classes.json 单向生成（锚点区内勿手改）
@@ -180,7 +225,11 @@
     { id: "heavy_cavalry", name: "重骑兵" },
     { id: "behemoth", name: "巨兽" },
     { id: "golem", name: "魔像" },
-    { id: "titan", name: "泰坦" }
+    { id: "titan", name: "泰坦" },
+    { id: "imperial_guard", name: "大内近卫" },
+    { id: "white_strategist", name: "白羽谋臣" },
+    { id: "shenji_camp", name: "神机大营" },
+    { id: "yulin_heavy_cavalry", name: "羽林重骑" }
   ];
   // <<< CATALOG:classes
 

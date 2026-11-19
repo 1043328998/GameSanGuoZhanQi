@@ -30,3 +30,7 @@ __pycache__/
 /split_icons_*.py
 /tools/fine-edited*.png
 /tools/fine-edited*.png.import
+
+# 测试运行时临时产物（test_level_data/test_deploy_phase 落盘即删）
+/assets/scenes/_tmp_*.json
+/data/levels/_tmp_*.json

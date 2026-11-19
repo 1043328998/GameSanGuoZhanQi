@@ -172,7 +172,8 @@ func load_ai_profiles() -> Dictionary:
 ## 分层格式（场景/关卡分离，2026-11-15）：关卡含 "scenes" 字段（场景 JSON 路径有序列表）时，
 ## 惰性取第 0 场（当前战斗场景），把场景的 grid_width/grid_height/cell_size/background/terrains
 ## 合并进关卡数据——场景 = 格子地貌/棋盘几何/美术底图唯一真相源，关卡层不做格级覆盖；
-## units 只保留 scene 下标缺失或 == 0 的单位（缺省 = 首场，坐标相对所属场景格子）。
+## units 只保留 scene 下标缺失或 == 0 的单位（缺省 = 首场，坐标相对所属场景格子）；
+## deploy.slots 同口径过滤；camera（初始视角中心）为关卡级字段直通。
 ## 旧内联格式（无 scenes 字段）原样直通，terrains/background 仍在关卡文件内。
 func load_level(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -211,6 +212,15 @@ func _resolve_scenes(data: Dictionary, level_path: String) -> Dictionary:
 		if typeof(u) == TYPE_DICTIONARY and int(u.get("scene", 0)) == 0:
 			filtered.append(u)
 	data["units"] = filtered
+	# 布阵槽位同口径过滤（camera 为关卡级字段直通，不随场景过滤）
+	if typeof(data.get("deploy")) == TYPE_DICTIONARY:
+		var dep: Dictionary = data["deploy"]
+		if typeof(dep.get("slots")) == TYPE_ARRAY:
+			var fslots: Array = []
+			for s: Variant in dep["slots"]:
+				if typeof(s) == TYPE_DICTIONARY and int(s.get("scene", 0)) == 0:
+					fslots.append(s)
+			dep["slots"] = fslots
 	return {"data": data}
 
 
@@ -219,18 +229,18 @@ func _resolve_scenes(data: Dictionary, level_path: String) -> Dictionary:
 func load_campaign() -> Array:
 	if not FileAccess.file_exists(CAMPAIGN_PATH):
 		push_error("战役配置不存在: " + CAMPAIGN_PATH)
-		return ["res://levels/Map1001.json"]
+		return ["res://data/levels/Map1001.json"]
 	var f := FileAccess.open(CAMPAIGN_PATH, FileAccess.READ)
 	var data = JSON.parse_string(f.get_as_text())
 	if data == null or typeof(data) != TYPE_DICTIONARY:
 		push_error("战役配置解析失败: " + CAMPAIGN_PATH)
-		return ["res://levels/Map1001.json"]
+		return ["res://data/levels/Map1001.json"]
 	var levels: Array = []
 	for p: Variant in data.get("levels", []):
 		levels.append(str(p))
 	if levels.is_empty():
 		push_error("战役配置 levels 为空: " + CAMPAIGN_PATH)
-		return ["res://levels/Map1001.json"]
+		return ["res://data/levels/Map1001.json"]
 	return levels
 
 

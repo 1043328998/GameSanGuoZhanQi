@@ -1,0 +1,7 @@
+{
+ "background": "res://assets/maps/level02_world.png",
+ "cell_size": 64,
+ "grid_height": 24,
+ "grid_width": 32,
+ "terrains": {}
+}

@@ -40,10 +40,17 @@ func _click_world(world: Vector2) -> void:
 
 
 func _run() -> void:
+	# 钉死启动关（同 test_ai_turn 口径）；Map1001 在役带布阵段 → 快速布阵并确认开战，
+	# 解除 busy 冻结（本套件用合成单位驱动交互，与关卡阵容无关）
+	Main.pending_level_path = "res://data/levels/Map1001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
 	await process_frame
+	if m.deploy_panel != null:
+		m.deploy_panel.quick_deploy()
+		m.deploy_panel._confirm.pressed.emit()
+		await process_frame
 	# ---- 场景①：单体普攻两段式确认 ----
 	var atk := _mk("player", "剑客", Vector2i(4, 4), 1)
 	var tgt := _mk("enemy", "目标", Vector2i(0, 6), 1)  # 屏幕安全区外：锁定应触发镜头转向

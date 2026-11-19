@@ -76,6 +76,8 @@ func _wipe_all() -> void:
 func _run() -> void:
 	_backup_all()
 	_wipe_all()  # 清场：槽位全部删除 + savegame.json 移除（结束 _restore_all 原样写回）
+	# 钉死启动关（同 test_ai_turn 口径）：GM 默认关可能指向布阵关，相位 busy 会拒存致全红
+	Main.pending_level_path = "res://data/levels/Map1001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
@@ -85,6 +87,13 @@ func _run() -> void:
 		_finish()
 		return
 	_check(true, "前置：主场景世界构建成功")
+	# 启动关是布阵关（Map1001 在役带 deploy 段）：快速布阵并确认开战，解除 busy 冻结
+	# （本套件测的是战斗中存读档；存档点在确认之后，不碰布阵相位守卫）
+	if m.deploy_panel != null:
+		m.deploy_panel.quick_deploy()
+		m.deploy_panel._confirm.pressed.emit()
+		await process_frame
+		_check(m.deploy_panel == null and not m.busy, "前置：布阵相位已确认开战")
 
 	# ① 保存到槽位 3 → 元数据
 	m.saver.save_game(3)
