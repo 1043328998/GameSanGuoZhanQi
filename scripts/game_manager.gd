@@ -47,11 +47,12 @@ func advance_turn() -> void:
 
 ## 胜负判定：传入当前存活单位列表，返回获胜方 team 名，"" 表示未分胜负
 ## 规则集 = 基础全灭判定 + 目标扩展（批次④）：must_survive 名单单位全部失踪（阵亡）判敌胜
+## 存活口径 = hp>0：阵亡演出中的尸体（死亡动画播完前延迟出列，2026-11-20）不算存活
 func judge(units: Array[Unit]) -> String:
 	var has_player := false
 	var has_enemy := false
 	for u in units:
-		if not is_instance_valid(u):
+		if not is_instance_valid(u) or u.hp <= 0:
 			continue
 		if u.team == "player":
 			has_player = true
@@ -61,11 +62,11 @@ func judge(units: Array[Unit]) -> String:
 		return "enemy"
 	if not has_enemy:
 		return "player"
-	# 护送/主角存活类目标：名单单位已从场上消失（阵亡清理出列）即判负
+	# 护送/主角存活类目标：名单单位阵亡（出列或 hp<=0 演出中）即判负
 	for name: Variant in objectives.get("must_survive", []):
 		var alive := false
 		for u in units:
-			if is_instance_valid(u) and u.unit_name == str(name):
+			if is_instance_valid(u) and u.hp > 0 and u.unit_name == str(name):
 				alive = true
 				break
 		if not alive:

@@ -717,16 +717,14 @@ static func load_new_system_class_ids() -> Dictionary:
 	return out
 
 
-## Lv1 属性一览文本（base + growth×0 的通用口径：血/蓝/攻/防/技/移/射）。
-## 键口径：新体系 base 用 tec=技巧（class_grades 体系），旧档案写 technique，两者都认
+## Lv1 属性一览文本（base + growth×0 的通用口径：血/蓝/攻/防/移/射）。
+## 技巧（tec/technique）已随暴击体系整体移除（2026-11-20）：tec 键出现也跳过，旧档宽容不显示
 static func class_stats_text(cdef: Dictionary) -> String:
 	var base: Dictionary = cdef.get("base", {})
 	var parts: Array[String] = []
-	for spec: Array in [["hp", "血", ""], ["mp", "蓝", ""], ["atk", "攻", ""], ["def", "防", ""],
-			["tec", "技", "technique"], ["move", "移", ""], ["range", "射", ""]]:
+	for spec: Array in [["hp", "血"], ["mp", "蓝"], ["atk", "攻"], ["def", "防"],
+			["move", "移"], ["range", "射"]]:
 		var v: Variant = base.get(spec[0], null)
-		if v == null and not spec[2].is_empty():
-			v = base.get(spec[2], null)
 		if v != null:
 			var num := float(v)
 			# JSON 读入的数字一律 float（Godot 已知坑）：整数值去小数点显示

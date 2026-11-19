@@ -73,23 +73,24 @@ func _ready() -> void:
 		_bag.open(_sample_bag())
 
 
-## classes.json 取「轻步兵」类组装角色数据（等级/血蓝为演示 mock）
+## classes.json 取「剑卫」类组装角色数据（等级/血蓝为演示 mock；2026-11-20 原轻步兵已随旧兵种移除）
 func _sample_character() -> Dictionary:
 	var cls := {}
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/classes.json"))
 	for c in parsed:
-		if c.get("id") == "light_infantry":
+		if c.get("id") == "sword_warden":
 			cls = c
 			break
 	var base: Dictionary = cls.get("base", {})
 	var stats := {}
-	var key_map := {"atk": "atk", "def": "def", "tec": "technique", "move": "move", "range": "range"}
+	var key_map := ["atk", "def", "move", "range"]
 	for k in key_map:
-		stats[key_map[k]] = base.get(k, 0)
+		stats[k] = base.get(k, 0)
 	var passives := []
 	var skills = JSON.parse_string(FileAccess.get_file_as_string("res://ability-db/skills.json"))
 	# 2026-11-08：兵种表不再带 default_skills（技能归角色表）——演示面板用固定示例技能
-	for sid in ["break_formation"]:
+	# 2026-11-20：示例技 break_formation 随旧技能移除，换列阵
+	for sid in ["lie_zhen"]:
 		var sdef := _find_by_id(skills, sid)
 		if not sdef.is_empty():
 			passives.append({"id": sid, "name": sdef.get("name", sid), "desc": sdef.get("description", "")})
@@ -117,8 +118,8 @@ func _sample_character() -> Dictionary:
 				params = {"n": e.get("radius", 1)}
 		talents.append({"name": tname, "desc": _tr.plain(tkey + ".desc", params)})
 	return {
-		"name": cls.get("name", "轻步兵"), "class_name": cls.get("name", ""), "level": 12,
-		"sprite_id": "light_infantry",
+		"name": cls.get("name", "剑卫"), "class_name": cls.get("name", ""), "level": 12,
+		"sprite_id": "sword_warden",
 		"hp": 268, "hp_max": 320, "mp": 45, "mp_max": 60,
 		"stats": stats,
 		"talents": talents,
@@ -131,12 +132,12 @@ func _sample_bag() -> Dictionary:
 	return {
 		"capacity": 18,
 		"items": [
-			{"icon_cat": "skills", "icon_id": "fireball", "name": "火焰卷轴", "desc": "造成范围火焰伤害。", "count": 3},
-			{"icon_cat": "skills", "icon_id": "heal", "name": "治疗药剂", "desc": "恢复 80 点生命。", "count": 12},
-			{"icon_cat": "skills", "icon_id": "power_strike", "name": "战锤", "desc": "攻击 +15。", "count": 1},
+			{"icon_cat": "skills", "icon_id": "fire_plan", "name": "火计卷轴", "desc": "造成法术伤害。", "count": 3},
+			{"icon_cat": "skills", "icon_id": "emergency_supply", "name": "治疗药剂", "desc": "恢复生命。", "count": 12},
+			{"icon_cat": "skills", "icon_id": "charged_shot", "name": "战弓", "desc": "蓄力一击。", "count": 1},
 			{"icon_cat": "buffs", "icon_id": "rage", "name": "狂战印记", "desc": "三回合内攻击 +30%。", "count": 2},
-			{"icon_cat": "buffs", "icon_id": "focus", "name": "专注之石", "desc": "技 +10。", "count": 5},
-			{"icon_cat": "skills", "icon_id": "shadow_burst", "name": "暗影结晶", "desc": "material", "count": 7},
+			{"icon_cat": "buffs", "icon_id": "keen_edge", "name": "锐刃之石", "desc": "攻击 +3。", "count": 5},
+			{"icon_cat": "skills", "icon_id": "pierce", "name": "穿甲箭", "desc": "material", "count": 7},
 		],
 	}
 

@@ -56,7 +56,7 @@ func union_all(team: String) -> Dictionary:
 	var cells := {}
 	var sources := {}
 	for u: Unit in units:
-		if not is_instance_valid(u) or u.team != team:
+		if not is_instance_valid(u) or u.team != team or u.hp <= 0:  # 尸体（阵亡演出中）不产生威胁
 			continue
 		var t: Dictionary = for_unit(u)
 		for c: Vector2i in t["landing"]:

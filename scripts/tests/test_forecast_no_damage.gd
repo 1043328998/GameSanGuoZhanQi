@@ -53,8 +53,8 @@ func _run() -> void:
 		"辅助技右卡显示\"无伤害\"（实际：%s）" % [dmg_label.text])
 	var hp_text: Label = m.forecast.def_card["hp_text"]
 	_check(hp_text.text == "HP 20 → 20", "辅助技右卡 HP 不变（实际：%s）" % [hp_text.text])
-	_check(not m.forecast.crit.visible, "辅助技不显示暴击率")
 	_check(not m.forecast.info.visible, "辅助技无护卫预告行")
+	_check(m.forecast.get("crit") == null, "暴击显示已随暴击体系整体移除（2026-11-20）")
 	# 对照：普攻仍正常预测伤害（守卫回归不破）
 	m.forecast.update_battle_forecast(caster, tgt)
 	_check(m.forecast.def_card["dmg_label"].text.contains("伤害"),

@@ -7,7 +7,7 @@ extends RefCounted
 ## 缓存键 path → Texture2D（null = 已探明缺失，走兜底），懒加载，首次请求才探文件。
 ##
 ## 类别目录：talents（天赋，按 talents.json id；_pool/ 为未启用备用池）/ skills（技能/被动共用，按技能 id）
-## / buffs（按 buff id）/ stats（固定五枚 atk/def/technique/move/range）。
+## / buffs（按 buff id）/ stats（固定四枚 atk/def/range/move；technique 已随暴击体系移除 2026-11-20）。
 ## portraits（P1）：单位头像，assets/portraits/<sprite_id>.png 缺省由 characters/<sprite_id>_down.png
 ## 运行时派生空白资源（压暗 20% + 暗边标识），美术落盘正式图即自动接管——同路径替换，不改代码。
 
@@ -19,7 +19,7 @@ const CATEGORY_SKILLS := "skills"
 const CATEGORY_BUFFS := "buffs"
 const CATEGORY_STATS := "stats"
 ## 属性图标固定五枚（底部抽屉属性网格用；id 即 stats 目录下的文件名）
-const STAT_IDS: Array[String] = ["atk", "def", "technique", "move", "range"]
+const STAT_IDS: Array[String] = ["atk", "def", "range", "move"]  # technique 图标随暴击体系移除（2026-11-20）
 # 头像派生参数（空白资源口径：与正式图同尺寸同接口，压暗 + 暗边标识"顶班"状态）
 const PORTRAIT_SIZE := 96
 const PORTRAIT_DARKEN := 0.80     # 派生头像压暗系数（正式图 1.0，一眼可辨）

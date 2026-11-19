@@ -10,7 +10,7 @@ extends SceneTree
 ## 运行：
 ##   Godot_v4.7.2-stable_win64_console.exe --headless --path D:\game-01 -s res://scripts/tests/test_framework_skills.gd
 ## 退出码 0 = 全绿；1 = 有失败（输出里搜 FAIL）。
-##  determinism：攻方 technique=1 / 守方 technique=100 → 暴击率 clamp(5+(1-100)*2,0,50)=0，无随机。
+##  determinism：命中恒 100% 必中、暴击体系已整体移除（2026-11-20）——strike 无任何随机分支。
 
 var checks := 0
 var failures := 0
@@ -38,7 +38,6 @@ func _mk_unit(team: String, name: String, cell: Vector2i, hp := 30) -> Unit:
 	u.def = 5
 	u.hp = hp
 	u.max_hp = 30
-	u.technique = 100  # 守方tec高 → 压攻方暴击
 	u.position = Vector2(cell.x * 64 + 32, cell.y * 64 + 32)
 	return u
 
@@ -47,7 +46,6 @@ func _mk_attacker(team: String, name: String, cell: Vector2i, atk := 4, def := 2
 	var u := _mk_unit(team, name, cell)
 	u.atk = atk
 	u.def = def
-	u.technique = 1  # 攻方tec=1：对 tec=100 守方暴击率 0
 	return u
 
 

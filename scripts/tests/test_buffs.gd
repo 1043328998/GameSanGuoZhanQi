@@ -54,7 +54,6 @@ func _mk_unit() -> Unit:
 	u.team = "player"
 	u.atk = 5
 	u.def = 2
-	u.technique = 5
 	return u
 
 
@@ -63,7 +62,7 @@ func _mk_unit() -> Unit:
 func _test_eff_calc() -> void:
 	print("[eff_*] 属性修正计算")
 	var u := _mk_unit()
-	_check(u.eff_atk() == 5 and u.eff_def() == 2 and u.eff_technique() == 5, "无 buff 时 eff 恒等于基础值")
+	_check(u.eff_atk() == 5 and u.eff_def() == 2, "无 buff 时 eff 恒等于基础值")
 	u.add_buff(buff_defs["rage"], "测试员")
 	_check(u.eff_atk() == 8, "rage（atk+3）→ eff_atk 8")
 	_check(u.atk == 5, "基础值 atk 不被改写（到期无需回减）")

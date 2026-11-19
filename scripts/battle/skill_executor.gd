@@ -39,6 +39,12 @@ var buff_defs: Dictionary = {}  # buff id -> 定义（阶段 B，main 加载后�
 var abilities: AbilityResolver  # 注入（2026-11-14）：技能致死的天赋通报（奇袭/邪恶天才），击杀归属 = 施法者
 
 var _registry: Dictionary = {}  # func id -> Callable，_init 装配
+# ---- 死亡清理延迟（2026-11-20 行动轮次优化）：execute() 结算期间不中途清理死者——
+# 同一技能的击杀统一在全部 effects（含击退）结算完后一次清理；延迟窗口内尸体仍占格，
+# 击退落点（Rules.birth_valid）自动把尸体格当阻挡，杜绝"被击退单位停进尸体格"重合
+var _defer_dead := false          # execute() 结算中 = true（延迟发出）
+var _pending_dead: Array = []     # 待清理尸体（Unit，去重）
+var _pending_killers: Array = []  # 与 _pending_dead 对齐的击杀归属（天赋通报用）
 
 
 ## 效果执行统一上下文：所有效果函数只经 ctx 取上下文，禁止散装参数
@@ -133,6 +139,7 @@ func execute(caster: Unit, def: Dictionary, target: Variant) -> void:
 	ctx.main_target = target
 	ctx.foe_team = "enemy" if caster.team == "player" else "player"
 	ctx.skill_def = def
+	_defer_dead = true  # 死亡清理延迟到 effects 链收尾：击杀在击退等全部效果之后才结算
 	for eff: Variant in def.get("gameplay", {}).get("effects", []):
 		if typeof(eff) != TYPE_DICTIONARY:
 			continue
@@ -141,6 +148,35 @@ func execute(caster: Unit, def: Dictionary, target: Variant) -> void:
 			push_error("未知技能效果 func: " + str(eff.get("func", "")))
 			continue
 		await fn.call(ctx, eff)
+	_defer_dead = false
+	_flush_dead()
+
+
+## 死亡清理统一出口（效果函数调用）：defer 期间只累计不发出（execute 末尾 _flush_dead 统一发）；
+## 非 defer（测试/单效果直调）立即发出——行为与旧版逐效果即时清理等价
+func _request_dead(killer: Unit, list: Array) -> void:
+	for u: Unit in list:
+		if not is_instance_valid(u) or u.hp > 0 or _pending_dead.has(u):
+			continue
+		_pending_dead.append(u)
+		_pending_killers.append(killer)
+	if not _defer_dead:
+		_flush_dead()
+
+
+## defer 期满统一发出：按累计顺序逐条天赋通报（notify_deaths 内部按 _death_counted 去重），
+## 再一次性 dead_cleanup——同一技能造成的多处死亡同批出列
+func _flush_dead() -> void:
+	if _pending_dead.is_empty():
+		return
+	var list := _pending_dead
+	var killers := _pending_killers
+	_pending_dead = []
+	_pending_killers = []
+	if abilities != null:
+		for i: int in list.size():
+			abilities.notify_deaths([list[i]], killers[i])
+	dead_cleanup.emit(list)
 
 
 ## 纯评估（公式层，与结算同一组函数）：AI 击杀评估与预估面板共用，禁止另算口径。
@@ -280,9 +316,7 @@ func _fx_def_plus_strike(ctx: SkillContext, params: Dictionary) -> void:
 					vfx.spawn_buff_text(t.position, str(bdef.get("name", bid)), true)
 					vfx.flash_status(t, true)
 					hp_changed.emit(t)
-	if abilities != null:
-		abilities.notify_deaths([t, victim, ctx.caster], ctx.caster)
-	dead_cleanup.emit([t, victim, ctx.caster])
+	_request_dead(ctx.caster, [t, victim, ctx.caster])
 
 
 ## damage：单体伤害（现 kind=damage 平移，行为逐条等价）——
@@ -311,9 +345,7 @@ func _fx_damage(ctx: SkillContext, params: Dictionary) -> void:
 	if abilities != null and hit:
 		await abilities.on_skill_landed(ctx.caster, t)  # 剑卫/大内近卫"使用技能后"追击（followup_lowest）
 	_apply_conditional_buff(ctx, t, params)
-	if abilities != null:
-		abilities.notify_deaths([t, victim, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
-	dead_cleanup.emit([t, victim, ctx.caster])
+	_request_dead(ctx.caster, [t, victim, ctx.caster])  # 天赋死亡通报 + 清理（技能击杀归属 = 施法者；execute defer 期累计）
 
 
 ## damage 系可选尾效：buff_if_below —— 目标存活且气血比例 ≤ below_ratio（默认 0.5）时施加指定 buff
@@ -376,10 +408,9 @@ func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 	if abilities != null and not results.is_empty():
 		await abilities.on_skill_landed(ctx.caster, ctx.main_target if ctx.main_target is Unit else null)  # 斩马等"使用技能后"追击
 	await get_tree().create_timer(0.3).timeout
-	# 阵亡统一移除（aoe 不触发反击）；friendly_fire 时友军伤亡同在本列表清理（dead_cleanup 只清 hp<=0）
-	if abilities != null:
-		abilities.notify_deaths(victims, ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
-	dead_cleanup.emit(victims)
+	# 阵亡统一移除（aoe 不触发反击）；friendly_fire 时友军伤亡同在本列表清理（dead_cleanup 只清 hp<=0）；
+	# execute defer 期仅累计——击退等后续效果结算时死者仍占格（落点判定自动绕开尸体格）
+	_request_dead(ctx.caster, victims)
 
 
 ## heal：治疗（现 kind=heal 平移，行为逐条等价）——
@@ -487,7 +518,7 @@ func _fx_breakthrough(ctx: SkillContext, params: Dictionary) -> void:
 		if not board.is_in_bounds(c):
 			break
 		var u := Rules.unit_at(c, units)
-		if u != null and u != ctx.caster:
+		if u != null and u != ctx.caster and u.hp > 0:  # 尸体（阵亡演出中）不当突破目标，但照常识挡路
 			if u.team == ctx.foe_team:
 				target = u
 				tcell = c
@@ -511,9 +542,7 @@ func _fx_breakthrough(ctx: SkillContext, params: Dictionary) -> void:
 		target.position = board.grid_to_world(push_cell)
 		# 同 _fx_knockback：被击退不转向，面向保持原状
 		vfx.spawn_buff_text(target.position, "击退", true)
-	if abilities != null:
-		abilities.notify_deaths([target, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
-	dead_cleanup.emit([target, ctx.caster])
+	_request_dead(ctx.caster, [target, ctx.caster])  # 天赋死亡通报 + 清理（execute defer 期累计）
 
 
 ## apply_buff：施加 buff（阶段 B 落地）——对 ctx 指定对象施加，生效即时（eff_* 下次读取即变）：
@@ -605,7 +634,7 @@ func _fx_dash_strike(ctx: SkillContext, params: Dictionary) -> void:
 	var seen := {}
 	for p: Vector2i in path:
 		var u := Rules.unit_at(p, units)
-		if u == null or u == ctx.caster or seen.has(u):
+		if u == null or u == ctx.caster or u.hp <= 0 or seen.has(u):  # 尸体不结算伤害（仍占格，落点回退已绕开）
 			continue
 		seen[u] = true  # 大体型跨多格只结算一次
 		var dmg := resolver.calc_skill_damage(ctx.caster, u, params)
@@ -618,6 +647,4 @@ func _fx_dash_strike(ctx: SkillContext, params: Dictionary) -> void:
 	for r: Array in results:
 		if is_instance_valid(r[0]):
 			victims.append(r[0])
-	if abilities != null:
-		abilities.notify_deaths(victims, ctx.caster)
-	dead_cleanup.emit(victims)
+	_request_dead(ctx.caster, victims)  # 天赋死亡通报 + 清理（execute defer 期累计）

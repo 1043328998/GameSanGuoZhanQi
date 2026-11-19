@@ -226,7 +226,7 @@ func _snapshot_state(target: Object) -> Array:
 			"team": u.team, "name": u.unit_name, "x": c.x, "y": c.y,
 			"hp": u.hp, "max_hp": u.max_hp, "mp": u.mp, "max_mp": u.max_mp,
 			"atk": u.atk, "def": u.def, "move": u.move, "range": u.range,
-			"technique": u.technique, "level": u.level,
+			"level": u.level,
 			"skills": u.skills.duplicate(), "cooldowns": u.cooldowns.duplicate(),
 			"moved": u.moved, "mp_regen_bonus": u.mp_regen_bonus,
 			"buffs": _buffs_sig(u),

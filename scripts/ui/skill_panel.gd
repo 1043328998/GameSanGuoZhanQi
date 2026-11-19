@@ -388,7 +388,7 @@ func _tip_layer() -> TipLayer:
 func _skill_effect_summary(sdef: Dictionary) -> String:
 	var tr := main.text_db
 	var stat_cn := {"atk": tr.plain("drawer.stat.atk.short"), "def": tr.plain("drawer.stat.def.short"),
-		"technique": tr.plain("drawer.stat.technique.short")}
+		"range": tr.plain("drawer.stat.range.short")}
 	var parts: Array[String] = []
 	for eff: Variant in sdef.get("gameplay", {}).get("effects", []):
 		if typeof(eff) != TYPE_DICTIONARY:

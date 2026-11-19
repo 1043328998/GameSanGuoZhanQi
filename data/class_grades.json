@@ -1,268 +1,122 @@
 {
-  "classes": [
+ "classes": [
+  {
+   "atk": "B",
+   "def": "S",
+   "effects": [
     {
-      "atk": "B",
-      "def": "B",
-      "effects": [
-        {
-          "func": "guard",
-          "radius": 1.0
-        }
-      ],
-      "hp": "B",
-      "id": "light_infantry",
-      "move": 3.0,
-      "mp": "B",
-      "name": "轻步兵",
-      "range": {
-        "dist": 1.0,
-        "pattern": "diamond"
-      },
-      "tec": "B"
-    },
-    {
-      "atk": "B",
-      "def": "S",
-      "effects": [
-        {
-          "func": "guard",
-          "radius": 2.0
-        }
-      ],
-      "hp": "S",
-      "id": "heavy_guard",
-      "move": 3.0,
-      "mp": "C",
-      "name": "重盾兵",
-      "range": {
-        "dist": 1.0,
-        "pattern": "diamond"
-      },
-      "sprite_art": "static",
-      "tec": "C"
-    },
-    {
-      "atk": "A",
-      "def": "B",
-      "effects": [
-        {
-          "fixed": 2.0,
-          "func": "followup_damage"
-        }
-      ],
-      "hp": "A",
-      "id": "sword_warden",
-      "move": 3.0,
-      "mp": "B",
-      "name": "剑卫",
-      "range": {
-        "dist": 1.0,
-        "pattern": "diamond"
-      },
-      "sprite_art": "static",
-      "tec": "B"
-    },
-    {
-      "atk": "A",
-      "def": "D+",
-      "hp": "C+",
-      "id": "pugilist",
-      "move": 3.0,
-      "mp": "A",
-      "name": "武术家",
-      "range": {
-        "dist": 1.0,
-        "pattern": "ring"
-      },
-      "tec": "A"
-    },
-    {
-      "atk": "B+",
-      "def": "B+",
-      "hp": "A+",
-      "id": "lancer",
-      "move": 3,
-      "mp": "C+",
-      "name": "枪兵",
-      "range": {
-        "dist": 2,
-        "pattern": "cross"
-      },
-      "sprite_art": "static",
-      "tec": "B"
-    },
-    {
-      "atk": "S",
-      "def": "D",
-      "hp": "D",
-      "id": "bow_soldier",
-      "move": 3.0,
-      "mp": "B",
-      "name": "弓兵",
-      "range": {
-        "dist": 2.0,
-        "pattern": "hollow_diamond"
-      },
-      "sprite_art": "static",
-      "tec": "S"
-    },
-    {
-      "atk": "A",
-      "def": "B",
-      "hp": "B",
-      "id": "long_bowman",
-      "move": 3.0,
-      "mp": "B+",
-      "name": "长弓兵",
-      "range": {
-        "dist": 2.0,
-        "pattern": "hollow_diamond"
-      },
-      "tec": "B+"
-    },
-    {
-      "atk": "B+",
-      "def": "B",
-      "hp": "B+",
-      "id": "bow_rider",
-      "move": 5.0,
-      "mp": "B",
-      "name": "弓骑兵",
-      "range": {
-        "dist": 2.0,
-        "pattern": "hollow_diamond"
-      },
-      "tec": "B+"
-    },
-    {
-      "atk": "S",
-      "def": "C",
-      "effects": [
-        {
-          "fixed": 1.0,
-          "func": "splash_damage",
-          "radius": 1.0
-        }
-      ],
-      "hp": "C+",
-      "id": "catapult",
-      "move": 2.0,
-      "mp": "C+",
-      "name": "投石机",
-      "range": {
-        "dist": 3.0,
-        "pattern": "hollow_diamond"
-      },
-      "tec": "A+"
-    },
-    {
-      "atk": "A",
-      "def": "C",
-      "hp": "C",
-      "id": "counselor",
-      "move": 3.0,
-      "mp": "S",
-      "name": "谋士",
-      "range": {
-        "dist": 2.0,
-        "pattern": "diamond"
-      },
-      "tec": "C"
-    },
-    {
-      "atk": "A+",
-      "def": "C",
-      "hp": "C+",
-      "id": "tactician",
-      "move": 3.0,
-      "mp": "S+",
-      "name": "策士",
-      "range": {
-        "dist": 2.0,
-        "pattern": "diamond"
-      },
-      "sprite_art": "static",
-      "tec": "C+"
-    },
-    {
-      "atk": "B",
-      "def": "B",
-      "hp": "B",
-      "id": "curser",
-      "move": 3.0,
-      "mp": "S++",
-      "name": "咒师",
-      "range": {
-        "dist": 2.0,
-        "pattern": "diamond"
-      },
-      "tec": "D"
-    },
-    {
-      "atk": "A",
-      "def": "B",
-      "hp": "B",
-      "id": "physician",
-      "move": 3.0,
-      "mp": "S",
-      "name": "医师",
-      "range": {
-        "dist": 2.0,
-        "pattern": "diamond"
-      },
-      "tec": "C"
-    },
-    {
-      "atk": "A",
-      "def": "C",
-      "hp": "B",
-      "id": "light_cavalry",
-      "move": 5.0,
-      "mp": "C",
-      "name": "轻骑兵",
-      "range": {
-        "dist": 1.0,
-        "pattern": "diamond"
-      },
-      "sprite_art": "static",
-      "tec": "B"
-    },
-    {
-      "atk": "A+",
-      "def": "C",
-      "hp": "B",
-      "id": "raider_cavalry",
-      "move": 5.0,
-      "mp": "C",
-      "name": "掠袭骑兵",
-      "range": {
-        "dist": 1.0,
-        "pattern": "diamond"
-      },
-      "tec": "B+"
-    },
-    {
-      "atk": "A+",
-      "def": "A",
-      "effects": [
-        {
-          "distance": 1.0,
-          "func": "knockback",
-          "threshold": 4.0
-        }
-      ],
-      "hp": "S",
-      "id": "heavy_cavalry",
-      "move": 4.0,
-      "mp": "E+",
-      "name": "重骑兵",
-      "range": {
-        "dist": 1.0,
-        "pattern": "diamond"
-      },
-      "sprite_art": "static",
-      "tec": "C"
+     "func": "guard",
+     "radius": 2.0
     }
-  ],
-  "comment": "设计师视角的兵种档案：这里只写评级/移动力/射程模式，不写最终数值。数值由 tools/gen_classes.py 或 Godot 的 class_designer 插件按 grade_table.json 自动生成进 classes.json，两边永远解耦。"
+   ],
+   "hp": "S",
+   "id": "heavy_guard",
+   "move": 3.0,
+   "mp": "C",
+   "name": "重盾兵",
+   "range": {
+    "dist": 1.0,
+    "pattern": "diamond"
+   },
+   "sprite_art": "static"
+  },
+  {
+   "atk": "A",
+   "def": "B",
+   "effects": [
+    {
+     "fixed": 2.0,
+     "func": "followup_damage"
+    }
+   ],
+   "hp": "A",
+   "id": "sword_warden",
+   "move": 3.0,
+   "mp": "B",
+   "name": "剑卫",
+   "range": {
+    "dist": 1.0,
+    "pattern": "diamond"
+   },
+   "sprite_art": "static"
+  },
+  {
+   "atk": "B+",
+   "def": "B+",
+   "hp": "A+",
+   "id": "lancer",
+   "move": 3,
+   "mp": "C+",
+   "name": "枪兵",
+   "range": {
+    "dist": 2,
+    "pattern": "cross"
+   },
+   "sprite_art": "static"
+  },
+  {
+   "atk": "S",
+   "def": "D",
+   "hp": "D",
+   "id": "bow_soldier",
+   "move": 3.0,
+   "mp": "B",
+   "name": "弓兵",
+   "range": {
+    "dist": 2.0,
+    "pattern": "hollow_diamond"
+   },
+   "sprite_art": "static"
+  },
+  {
+   "atk": "A+",
+   "def": "C",
+   "hp": "C+",
+   "id": "tactician",
+   "move": 3.0,
+   "mp": "S+",
+   "name": "策士",
+   "range": {
+    "dist": 2.0,
+    "pattern": "diamond"
+   },
+   "sprite_art": "static"
+  },
+  {
+   "atk": "A",
+   "def": "C",
+   "hp": "B",
+   "id": "light_cavalry",
+   "move": 5.0,
+   "mp": "C",
+   "name": "轻骑兵",
+   "range": {
+    "dist": 1.0,
+    "pattern": "diamond"
+   },
+   "sprite_art": "static"
+  },
+  {
+   "atk": "A+",
+   "def": "A",
+   "effects": [
+    {
+     "distance": 1.0,
+     "func": "knockback",
+     "threshold": 4.0
+    }
+   ],
+   "hp": "S",
+   "id": "heavy_cavalry",
+   "move": 4.0,
+   "mp": "E+",
+   "name": "重骑兵",
+   "range": {
+    "dist": 1.0,
+    "pattern": "diamond"
+   },
+   "sprite_art": "static"
+  }
+ ],
+ "comment": "设计师视角的兵种档案：这里只写评级/移动力/射程模式，不写最终数值。数值由 tools/gen_classes.py 或 Godot 的 class_designer 插件按 grade_table.json 自动生成进 classes.json，两边永远解耦。"
 }

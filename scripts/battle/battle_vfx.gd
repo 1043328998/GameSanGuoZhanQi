@@ -19,16 +19,12 @@ func flash_hit(u: Unit) -> void:
 
 
 ## 伤害飘字：向上飘出并淡出；is_counter=反击（橙色带前缀），offset_right=头顶略偏右
-## is_crit=暴击：橙色大号"暴击 -X！"（字号比正常大 4），优先级高于反击措辞
+## 暴击体系已移除（2026-11-20），暴击样式分支一并删除
 ## 正手偏左 / 反击偏右，避免相邻单位的两串数字叠在一起
-func spawn_damage_text(world_pos: Vector2, dmg: int, is_counter := false, offset_right := false, is_crit := false) -> void:
+func spawn_damage_text(world_pos: Vector2, dmg: int, is_counter := false, offset_right := false) -> void:
 	var l := Label.new()
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 飘字不拦截点击
-	if is_crit:
-		l.text = "暴击 -%d！" % dmg
-		l.add_theme_font_size_override("font_size", 26)
-		l.modulate = Color(1.0, 0.62, 0.15)
-	elif is_counter:
+	if is_counter:
 		l.text = "反击 -%d" % dmg
 		l.add_theme_font_size_override("font_size", 22)
 		l.modulate = Color(1.0, 0.75, 0.2)
@@ -120,17 +116,13 @@ func flash_status(u: Unit, is_debuff := false) -> void:
 	tw.tween_property(u, "modulate", Color.WHITE, 0.16)
 
 
-## 护卫代伤飘字：蓝白「护卫 -X」（暴击时大号「护卫 暴击 -X！」）——区别于普通红字/反击橙字，
+## 护卫代伤飘字：蓝白「护卫 -X」——区别于普通红字/反击橙字，
 ## 明确"这一击是替队友吃的"；位置偏左，与反击飘字错开不叠字
-func spawn_guard_damage_text(world_pos: Vector2, dmg: int, is_crit := false) -> void:
+func spawn_guard_damage_text(world_pos: Vector2, dmg: int) -> void:
 	var l := Label.new()
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if is_crit:
-		l.text = "护卫 暴击 -%d！" % dmg
-		l.add_theme_font_size_override("font_size", 26)
-	else:
-		l.text = "护卫 -%d" % dmg
-		l.add_theme_font_size_override("font_size", 22)
+	l.text = "护卫 -%d" % dmg
+	l.add_theme_font_size_override("font_size", 22)
 	l.modulate = Color(0.55, 0.75, 1.0)
 	l.position = world_pos + Vector2(-26.0, -cell_size_half())
 	add_child(l)

@@ -37,7 +37,7 @@ func run_enemy_turn() -> void:
 	for enemy in main.units.duplicate():
 		if main.game_manager.game_over:
 			return
-		if not is_instance_valid(enemy) or enemy.team != TEAM_ENEMY:
+		if not is_instance_valid(enemy) or enemy.team != TEAM_ENEMY or enemy.hp <= 0:  # 尸体（阵亡演出中）不行动
 			continue
 		await main.focus_camera_on(enemy)  # 镜头跟随：行动前平移到该敌人（视野内则不动），看不到行动的问题
 		await enemy_act(enemy)
@@ -63,7 +63,7 @@ func pick_focus_target() -> Unit:
 	var best: Unit = null
 	var best_dur := 1 << 30
 	for u: Unit in main.units:
-		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
+		if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:  # 尸体不参与集火
 			continue
 		var dur := u.hp + u.eff_def() * 2
 		if dur < best_dur:
@@ -119,7 +119,7 @@ func adjacent_player_count(cell: Vector2i) -> int:
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	for dir: Vector2i in dirs:
 		var u := Rules.unit_at(cell + dir, main.units)
-		if u != null and is_instance_valid(u) and u.team == TEAM_PLAYER:
+		if u != null and is_instance_valid(u) and u.hp > 0 and u.team == TEAM_PLAYER:
 			count += 1
 	return count
 
@@ -143,7 +143,7 @@ func enemy_act(enemy: Unit) -> void:
 	var best_target: Unit = null
 	var best_score := -1e9
 	for u: Unit in main.units:
-		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
+		if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:  # 尸体不评分
 			continue
 		var score: float = enemy_target_score(enemy, u)
 		if score > best_score:
@@ -167,7 +167,7 @@ func enemy_act(enemy: Unit) -> void:
 		var alt: Unit = null
 		var alt_score := -1e9
 		for u: Unit in main.units:
-			if not is_instance_valid(u) or u.team != TEAM_PLAYER:
+			if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:  # 尸体不作机会攻击目标
 				continue
 			if not targeting.can_hit_unit(enemy, eff_range, enemy.range_pattern, u):
 				continue  # 只考虑当前站位就够得着的目标（射程形状口径：镂空贴脸不算够得着）
@@ -233,7 +233,7 @@ func enemy_act(enemy: Unit) -> void:
 	var alt: Unit = null
 	var alt_score := -1e9
 	for u: Unit in main.units:
-		if not is_instance_valid(u) or u.team != TEAM_PLAYER:
+		if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:  # 尸体不作机会攻击目标
 			continue
 		if not targeting.can_hit_unit(enemy, eff_range, enemy.range_pattern, u):
 			continue  # 只考虑移动后站位够得着的目标（射程形状口径）
@@ -299,7 +299,7 @@ func enemy_try_heal(enemy: Unit) -> bool:
 	var ally: Unit = null
 	var best_ratio := 1.0
 	for u: Unit in main.units:
-		if not is_instance_valid(u) or u.team != enemy.team:
+		if not is_instance_valid(u) or u.team != enemy.team or u.hp <= 0:  # 尸体不算残血友军
 			continue
 		var ratio := float(u.hp) / maxi(1, u.max_hp)
 		if ratio < best_ratio:
@@ -405,7 +405,7 @@ func enemy_try_aoe(enemy: Unit, fallback_target: Unit) -> bool:
 	elif center_mode == "unit":
 		# 单位中心：以每个玩家单位所在格为中心，走位到其射程内施放
 		for u: Unit in main.units:
-			if not is_instance_valid(u) or u.team != TEAM_PLAYER:
+			if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:  # 尸体不作 AOE 中心
 				continue
 			var pc := board.world_to_grid(u.position)
 			var victims := targeting.aoe_victims(enemy, sdef, pc, TEAM_PLAYER)

@@ -1,10 +1,11 @@
 class_name CombatResolver
 extends Node
 ## 结算链（架构重构 Step 2.4 从 main.gd 迁出，行为零变化）：
-## 伤害公式 / 反击判定 / 命中暴击 / 单次击打 / 普攻分步结算编排。
+## 伤害公式 / 反击判定 / 必中命中 / 单次击打 / 普攻分步结算编排。
 ## 依赖注入 board/vfx；与 main 的耦合全部走信号（hp_changed/dead_cleanup/attack_finished），
 ## 本模块不碰 busy、units 数组与 UI 状态——冻结与收尾由 main 的 _do_attack 包装与信号回调负责。
 ## 预估面板（main 的 forecast 函数）与本模块共用同一组公式函数，保证"预估即结算"。
+## 2026-11-20 设计裁定：暴击体系整体移除（CRIT 常量/暴击率/暴击伤害/暴击飘字），伤害无随机放大
 
 signal hp_changed(u: Unit)              # 击打命中掉血后（main 接到 _refresh_panel_if_showing）
 signal dead_cleanup(list: Array)        # 需要阵亡清理（main 接到 _remove_dead）
@@ -15,14 +16,10 @@ var board: GridBoard
 var vfx: BattleVFX
 var abilities: AbilityResolver   # 注入（main._build_world）：兵种专属能力加成/护卫/追击的唯一入口
 
-# 命中/暴击公式常量（原 main.gd 常量区，随函数迁入；调平衡只改这里）
+# 命中公式常量（原 main.gd 常量区，随函数迁入；调平衡只改这里）
 # 命中概念对玩家隐藏：无命中博弈，HIT_BASE = 100% 必中。
 # 未来闪避效果（技能/地形）统一在 hit_rate() 里对 HIT_BASE 做扣减，勿在 strike 散写判定
 const HIT_BASE := 100
-const CRIT_BASE := 5
-const CRIT_PER_DIFF := 2
-const CRIT_MAX := 50
-const CRIT_MUL := 1.6
 
 
 ## 伤害公式：max(0, 攻击方atk + 能力加成 - 目标def - 目标所在格地貌防御加成)
@@ -111,27 +108,14 @@ func hit_rate(_attacker: Unit, _target: Unit) -> int:
 	return HIT_BASE
 
 
-## 暴击率(%) = clamp(CRIT_BASE + (攻方技巧 - 守方技巧) × CRIT_PER_DIFF, 0, CRIT_MAX)
-## 致盲（攻方 gameplay.no_crit 标记）：无法暴击，恒返回 0
-func crit_rate(attacker: Unit, target: Unit) -> int:
-	if attacker.buff_flag("no_crit") != null:
-		return 0
-	return clampi(CRIT_BASE + (attacker.eff_technique() - target.eff_technique()) * CRIT_PER_DIFF, 0, CRIT_MAX)
-
-
-## 暴击伤害 = floor(伤害 × CRIT_MUL)，保底比原伤害 +1
-func crit_damage(dmg: int) -> int:
-	return maxi(int(floor(dmg * CRIT_MUL)), dmg + 1)
-
-
 ## 单次攻击判定 + 演出（Stage 2.2）：
 ## 先掷命中（randi_range(1,100) ≤ 命中率；当前恒 100% 必中，闪避效果预留见 hit_rate 注释）
 ## -> 灰色"未命中！"飘字、无伤害，返回 false；
-## 命中再独立掷暴击，暴击 -> 橙色大号"暴击 -X！"飘字（字号 +4），伤害按 crit_damage 计算
+## 命中结算伤害飘字（暴击体系 2026-11-20 已整体移除，伤害无随机放大）
 ## 状态修正（公式层统一在此，预估即结算）：
-##   无力（攻方 dmg_dealt_mul）——伤害减半类，暴击前结算，造成伤害后移除
-##   罡气（守方 dmg_taken_mul）——受击减半类，暴击后结算，受到伤害后移除
-##   触发式移除（remove_on）：攻方 "attack"（钝刃/锐意，攻击后移除）/"deal_damage"（无力）；
+##   无力（攻方 dmg_dealt_mul）——伤害减半类，造成伤害后移除
+##   罡气（守方 dmg_taken_mul）——受击减半类，受到伤害后移除
+##   触发式移除（remove_on）：攻方 "attack"（钝刃/锐意，攻击后移除）/"deal_damage"（无力/脱力）；
 ##   守方 "take_damage"（罡气/疑兵之计，受伤后移除）——均由本函数在击打后统一清
 ## is_counter = 是否反击步（决定飘字措辞与偏移）；guarded = 护卫代伤（蓝白"护卫 -X"飘字 + 盾蓝挡刀闪）；
 ## 返回是否命中，供调用方决定是否触发反击
@@ -140,24 +124,21 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 		vfx.spawn_miss_text(target.position)
 		return false
 	var dmg := base_dmg
-	# 无力：攻方造成伤害 -50%（类），暴击前结算
+	# 无力：攻方造成伤害 -50%（类）
 	var dealt_mul := attacker.damage_dealt_mul()
 	if dealt_mul < 1.0:
 		dmg = int(floor(dmg * dealt_mul))
-	var is_crit := randi_range(1, 100) <= crit_rate(attacker, target)
-	if is_crit:
-		dmg = crit_damage(dmg)
-	# 罡气：守方受到的下一次伤害 -50%（类），暴击后结算
+	# 罡气：守方受到的下一次伤害 -50%（类）
 	var taken_mul := target.damage_taken_mul()
 	if taken_mul < 1.0:
 		dmg = maxi(0, int(floor(dmg * taken_mul)))
 	target.take_damage(dmg)  # 护盾先行吸收（unit.take_damage 内）
 	target.play_action("hit", attacker.position - target.position)  # 批次③：受击演出（程序化模式按远离攻击者方向倾倒）
 	if guarded:
-		vfx.spawn_guard_damage_text(target.position, dmg, is_crit)
+		vfx.spawn_guard_damage_text(target.position, dmg)
 		vfx.flash_guard_block(target)
 	else:
-		vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter, is_crit)
+		vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter)
 		vfx.flash_hit(target)
 	# 触发式状态移除：出手即清"攻击后移除"（锐意/钝刃），命中再清"造成伤害后移除"（无力）、
 	# "受到伤害后移除"（罡气/疑兵之计）——先于 hp_changed 发出，面板与 buff 芯片一次刷新即终态

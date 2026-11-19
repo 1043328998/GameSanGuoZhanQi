@@ -40,7 +40,8 @@ var def := 0             # 防御力
 var range := 1           # 攻击距离（到目标 footprint 最近边缘的曼哈顿间隙，单位：格）
 var range_pattern := "diamond"  # 射程形状（Rules.RANGE_PATTERNS；classes.json range_pattern 装配，未知回退 diamond）
 var moved := false       # 本回合是否已移动过
-var technique := 5       # 技巧（影响暴击率——与目标技巧的差值决定暴击率；高技巧 = 高暴击低被暴击）
+# 技巧（technique）属性随暴击体系一并移除（2026-11-20 设计裁定）：设计表无此属性，
+# 旧存档的 technique 键读档时自然忽略（save_system 仍写 0 占位，免 bump 版本）
 var cls_name := ""       # 职业名（class 制单位在属性面板显示，空 = 无职业/手动数值）
 var level := 1           # 等级（class 制成长公式用）
 # 体型（Stage 2.6 多体型系统）：1=1×1、2=2×2、3=3×3，锚点 = 占用矩形的左上角格。
@@ -93,6 +94,7 @@ var _death_counted := false     # 死亡已计入邪恶天才/奇袭通报（dea
 # ---- 框架规则支撑字段（2026-11-19 设计.xlsx v6 默认规则页）----
 var guard_used := false         # 护卫承伤本回合已用（每回合 1 次；行动结束 upkeep 复位）
 var mp_spent_this_cast := 0     # 本次施法实际消耗的 MP（紧急补给"耗全部 MP 回等量 HP"用，_cast_skill 写入）
+var dying := false              # 阵亡演出中（death 播完前）：仍占格不可被选/被命中（main._remove_dead 延迟出列，2026-11-20）
 
 var _body: ColorRect
 var _border_segs: Array[ColorRect] = []  # 选中框 = footprint 四边细框（Stage 2.6：大单位沿外轮廓高亮）
@@ -166,7 +168,6 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 	def = int(data.get("def", 0))
 	range = int(data.get("range", 1))
 	range_pattern = Rules.norm_range_pattern(str(data.get("range_pattern", "diamond")))
-	technique = int(data.get("technique", data.get("skill", 5)))  # 旧键名 "skill"（重命名前的手写关卡 JSON）兼容
 	# 技能与冷却：冷却统一初始化为 0（可使用）
 	skills = []
 	for skill_id: Variant in data.get("skills", []):
@@ -931,7 +932,7 @@ func restore_mp(amount: int) -> void:
 
 
 ## 被动技能生效（Stage 2.2 被动体系）：
-## stat_boost -> 直接加到对应属性（atk/def/technique）；mp_regen -> 累加到 mp_regen_bonus
+## stat_boost -> 直接加到对应属性（atk/def；technique 已随暴击体系移除）；mp_regen -> 累加到 mp_regen_bonus
 ## 调用时机：main.gd _build_world 中"职业公式/显式数值 → setup()"之后统一调用，
 ## 即顺序为 先基础值（职业/显式覆盖） → 后被动加成，被动永远叠加在最终基础值之上
 func _apply_passives(defs: Dictionary) -> void:
@@ -950,7 +951,6 @@ func _apply_passives(defs: Dictionary) -> void:
 					match str(eff.get("stat", "")):
 						"atk": atk += int(eff.get("value", 0))
 						"def": def += int(eff.get("value", 0))
-						"technique": technique += int(eff.get("value", 0))
 						# "speed" 已随闪避属性移除（命中恒 100%，combat_resolver.hit_rate 注释）；speed 系被动需另做效果
 				"mp_regen":
 					mp_regen_bonus += int(eff.get("value", 0))
@@ -1035,8 +1035,6 @@ func eff_def() -> int:
 	return _eff_stat(def, "def")
 
 
-func eff_technique() -> int:
-	return _eff_stat(technique, "technique")
 
 
 func _eff_stat(base: int, stat: String) -> int:
@@ -1062,7 +1060,8 @@ func eff_move() -> int:
 
 
 ## buff gameplay 标记查询：返回第一个携带该标记的 buff 的标记值（无则 null）。
-## 供状态机制读取：no_crit（致盲）/no_move（疑兵）/dmg_dealt_mul（无力）/dmg_taken_mul（罡气）/remove_on/dot
+## 供状态机制读取：no_move（疑兵）/dmg_dealt_mul（无力）/dmg_taken_mul（罡气）/remove_on/dot
+## no_crit（致盲）随暴击体系一并移除（2026-11-20），buff_flag 机制保留
 func buff_flag(key: String) -> Variant:
 	for b: BattleBuff in buffs:
 		if b.def.get("gameplay", {}).has(key):

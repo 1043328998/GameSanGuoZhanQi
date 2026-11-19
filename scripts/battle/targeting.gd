@@ -146,7 +146,7 @@ func compute_attackable(u: Unit, reach: Dictionary, rng: int = -1) -> Dictionary
 	for cell in from_cells:
 		var cover := Rules.pattern_cover_cells(cell, u.size, used_rng, u.range_pattern, board)
 		for other: Unit in units:
-			if not is_instance_valid(other) or other.team != enemy_team:
+			if not is_instance_valid(other) or other.team != enemy_team or other.hp <= 0:  # 尸体不可被攻击
 				continue
 			for f: Vector2i in other.footprint_cells():
 				if cover.has(f):
@@ -218,7 +218,7 @@ func skill_targets_in_range(caster: Unit, team: String, rng: int, pattern: Strin
 	var cover := Rules.pattern_cover_cells(caster.anchor_cell(), caster.size, rng,
 		pattern if pattern != "" else caster.range_pattern, board)
 	for u: Unit in units:
-		if not is_instance_valid(u) or u.team != team:
+		if not is_instance_valid(u) or u.team != team or u.hp <= 0:  # 尸体不可作为技能目标
 			continue
 		var covered := false
 		for f: Vector2i in u.footprint_cells():
@@ -241,7 +241,7 @@ func aoe_unit_targets_in_range(caster: Unit, rng: int, pattern: String = "") -> 
 	var cover := Rules.pattern_cover_cells(caster.anchor_cell(), caster.size, rng,
 		pattern if pattern != "" else caster.range_pattern, board)
 	for u: Unit in units:
-		if not is_instance_valid(u) or u.team == caster.team:
+		if not is_instance_valid(u) or u.team == caster.team or u.hp <= 0:  # 尸体不算 AOE 中心目标
 			continue
 		for f: Vector2i in u.footprint_cells():
 			if cover.has(f):
@@ -256,7 +256,7 @@ func heal_targets_in_range(caster: Unit, rng: int, pattern: String = "") -> Dict
 	var cover := Rules.pattern_cover_cells(caster.anchor_cell(), caster.size, rng,
 		pattern if pattern != "" else caster.range_pattern, board)
 	for u: Unit in units:
-		if not is_instance_valid(u) or u.team != "player":
+		if not is_instance_valid(u) or u.team != "player" or u.hp <= 0:  # 尸体不可被治疗
 			continue
 		var covered := false
 		for f: Vector2i in u.footprint_cells():
@@ -430,7 +430,7 @@ func aoe_self_area_at(anchor: Vector2i, unit_size: int, def: Dictionary, dir: Ve
 func aoe_victims_of_area(area: Dictionary, team: String) -> Array[Unit]:
 	var result: Array[Unit] = []
 	for u: Unit in units:
-		if not is_instance_valid(u) or u.team != team:
+		if not is_instance_valid(u) or u.team != team or u.hp <= 0:  # 尸体（阵亡演出中）不算命中
 			continue
 		for f: Vector2i in u.footprint_cells():
 			if area.has(f):

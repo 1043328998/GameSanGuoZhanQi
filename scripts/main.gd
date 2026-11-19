@@ -93,6 +93,7 @@ var _legend_selected_shown := false    # 图例气泡一次性标记：进入过
 var _legend_targeting_shown := false   # 图例气泡一次性标记：进入过 TARGETING（每局一次）
 
 var busy := false      # 移动补间 / 敌人回合进行中，冻结玩家操作
+var _dying_count := 0  # 阵亡演出中的尸体数（death 动画播完前仍占格，main._remove_dead 延迟出列；保存守卫用）
 # game_over / winner / turn_no 已收归 GameManager（阶段 3，回合状态唯一真相源），经 game_manager.* 访问
 var level_name := ""   # 当前关卡名（存档 battle 段用，读档时从存档还原）
 var level_path := ""   # 当前关卡路径（阶段 5a：战役选关结果或 LEVEL_PATH 调试覆盖，存档 battle/progress 段共用）
@@ -1207,6 +1208,8 @@ func _handle_left_click(at_pos: Vector2) -> void:
 	if _overview:
 		var ov_cell := board.world_to_grid(get_canvas_transform().affine_inverse() * at_pos)
 		var ov_target := Rules.unit_at(ov_cell, units)
+		if ov_target != null and ov_target.hp <= 0:
+			ov_target = null  # 阵亡演出中的尸体：视同空格
 		if ov_target != null:
 			_exit_overview_to_unit(ov_target)
 		return
@@ -1219,6 +1222,8 @@ func _handle_left_click(at_pos: Vector2) -> void:
 	board.play_click_ripple(cell)  # 批次①：任何棋盘内点击先播落点光圈（有手感）
 	board.set_cursor_cell(cell)  # 白框 = 点击落点反馈：仅随点击停放/转移，不再跟随鼠标悬停（11-01 改版）
 	var target := Rules.unit_at(cell, units)
+	if target != null and target.hp <= 0:
+		target = null  # 阵亡演出中的尸体：点选视同空格（尸体仍占格，移动/击退落点不会落到该格）
 	match state:
 		State.IDLE:
 			if target != null and target.team == TEAM_PLAYER and not target.moved:
@@ -1545,7 +1550,7 @@ func _aoe_bar_preview(center: Vector2i, dir: Vector2i = Vector2i.ZERO) -> void:
 	if all_teams:
 		var area := targeting.aoe_area_cells(selected, active_skill, center, dir)
 		for u: Unit in units:
-			if not is_instance_valid(u) or u == selected:
+			if not is_instance_valid(u) or u == selected or u.hp <= 0:  # 尸体不进悬停预览
 				continue
 			for f: Vector2i in u.footprint_cells():
 				if area.has(f):
@@ -1825,29 +1830,51 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		hud.compose_hint(text_db.plain("ui.main.hint.re_action"))
 
 
-## 阵亡清理：列表中 hp<=0 的单位移除出列；有动画层先播 death 延迟释放（演出看得完），
-## 静态回退（色块/静态贴图）立即释放——移除出列即刻生效，AI/规则不再命中尸体，延迟仅为视觉
+## 阵亡清理：列表中 hp<=0 单位移除出列。有动画层先播 death、延迟出列（演出看得完）——
+## 延迟期间尸体仍留在 units 占格：死亡动画播完前，任何单位（移动/击退/AI）都进不了该格，
+## 播完才 erase + queue_free，杜绝"尸体还在倒地、下一个单位已站上同格"的重合；
+## 静态回退（色块/静态贴图）无演出，立即释放。dying 标记防多路 dead_cleanup 信号重复进队列
 func _remove_dead(list: Array) -> void:
 	for u: Unit in list:
-		if is_instance_valid(u) and u.hp <= 0:
-			hud.refresh_panel_if_showing(u)
+		if not is_instance_valid(u) or u.hp > 0 or u.dying:
+			continue
+		hud.refresh_panel_if_showing(u)
+		if _enemy_view == u:
+			_clear_enemy_view_state()  # 查看中的敌人阵亡：查看层数据随尸体出列
+		if u.has_animation():
+			u.dying = true
+			_dying_count += 1
+			u.play_action("death")
+			_spawn_death_fx(u)  # 死亡动画一开始就绽放烟团（覆盖倒地过程），不等出列
+			_defer_free_unit(u)
+		else:
+			u.dying = true  # 同帧多路 dead_cleanup 信号防重复：静态分支立即释放，dying 挡二次进队列
 			units.erase(u)
-			if _enemy_view == u:
-				_clear_enemy_view_state()  # 查看中的敌人阵亡：查看层数据随尸体出列
-			if u.has_animation():
-				u.play_action("death")
-				_defer_free_unit(u)
-			else:
-				u.queue_free()
+			_spawn_death_fx(u)  # 静态单位（色块/无动画）无倒地演出：出列瞬间直接烟团消散
+			u.queue_free()
 	if threat_zone_on:
 		_update_threat_cells()  # 危险区数据来源变化（阵亡）：重算缓存，可见重绘随行动收尾/回合切换的自然出口完成
 
 
-## 延迟释放（批次③）：death 动画播完再 queue_free；场景可能已重载，is_instance_valid 兜底
+## 延迟释放（批次③）：death 动画播完再出列 + queue_free；场景可能已重载，is_instance_valid 兜底
 func _defer_free_unit(u: Unit) -> void:
 	await get_tree().create_timer(0.9).timeout
 	if is_instance_valid(u):
+		units.erase(u)
 		u.queue_free()
+	_dying_count = maxi(0, _dying_count - 1)
+
+
+## 死亡烟团特效（ronin-effect 烟团消散序列帧，加法混合黑底不遮挡场景）：
+## z=2 盖过单位贴图与血条（0/1）、低于棋盘角标/光标/标记（2~4）；尺寸按体型分档
+func _spawn_death_fx(u: Unit) -> void:
+	var fx := DeathFx.create(self, u.global_position, 0.75 if u.size < 2 else 1.15)  # 大型单位（size≥2，即 Boss 档）放大
+	fx.z_index = 2
+
+
+## 阵亡演出中的尸体数（>0 = 有尸体占格待出列）——保存按钮守卫用（dying 尸体不入档）
+func dying_count() -> int:
+	return _dying_count
 
 
 ## 行动完毕收尾（普攻与技能共用，避免两处漂移）：
@@ -1946,7 +1973,7 @@ func action_end_upkeep(u: Unit) -> void:
 		return
 	var dot := u.dot_damage()
 	if dot > 0:
-		vfx.spawn_damage_text(u.position, dot, false, false, false)
+		vfx.spawn_damage_text(u.position, dot)
 		u.take_damage(dot)
 		u.clear_dot()
 		vfx.flash_hit(u)

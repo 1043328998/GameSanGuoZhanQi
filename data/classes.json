@@ -1,27 +1,5 @@
 [
  {
-  "id": "light_infantry",
-  "name": "轻步兵",
-  "base": {
-   "hp": 30,
-   "mp": 20,
-   "atk": 18,
-   "def": 6,
-   "move": 3,
-   "range": 1,
-   "technique": 10
-  },
-  "growth": {},
-  "range_pattern": "diamond",
-  "effects": [
-   {
-	"func": "guard",
-	"radius": 1.0
-   }
-  ],
-  "editor_hidden": true
- },
- {
   "id": "heavy_guard",
   "name": "重盾兵",
   "base": {
@@ -30,8 +8,7 @@
    "atk": 3,
    "def": 2,
    "move": 3,
-   "range": 1,
-   "technique": 9
+   "range": 1
   },
   "growth": {},
   "range_pattern": "diamond",
@@ -53,7 +30,6 @@
    "def": 1,
    "move": 3,
    "range": 1,
-   "technique": 10,
    "mp_regen": 2
   },
   "growth": {},
@@ -68,22 +44,6 @@
   ]
  },
  {
-  "id": "pugilist",
-  "name": "武术家",
-  "base": {
-   "hp": 28,
-   "mp": 24,
-   "atk": 19,
-   "def": 5,
-   "move": 3,
-   "range": 1,
-   "technique": 11
-  },
-  "growth": {},
-  "range_pattern": "ring",
-  "editor_hidden": true
- },
- {
   "id": "lancer",
   "name": "枪兵",
   "base": {
@@ -92,8 +52,7 @@
    "atk": 4,
    "def": 1,
    "move": 3,
-   "range": 2,
-   "technique": 10
+   "range": 2
   },
   "growth": {},
   "range_pattern": "cross",
@@ -108,84 +67,11 @@
    "atk": 4,
    "def": 0,
    "move": 3,
-   "range": 2,
-   "technique": 12
+   "range": 2
   },
   "growth": {},
   "range_pattern": "hollow_diamond",
   "sprite_art": "static"
- },
- {
-  "id": "long_bowman",
-  "name": "长弓兵",
-  "base": {
-   "hp": 30,
-   "mp": 22,
-   "atk": 19,
-   "def": 6,
-   "move": 3,
-   "range": 2,
-   "technique": 11
-  },
-  "growth": {},
-  "range_pattern": "hollow_diamond",
-  "editor_hidden": true
- },
- {
-  "id": "bow_rider",
-  "name": "弓骑兵",
-  "tier": "medium",
-  "base": {
-   "hp": 32,
-   "mp": 20,
-   "atk": 19,
-   "def": 6,
-   "move": 5,
-   "range": 2,
-   "technique": 11
-  },
-  "growth": {},
-  "range_pattern": "hollow_diamond",
-  "editor_hidden": true
- },
- {
-  "id": "catapult",
-  "name": "投石机",
-  "base": {
-   "hp": 28,
-   "mp": 18,
-   "atk": 20,
-   "def": 5,
-   "move": 2,
-   "range": 3,
-   "technique": 12
-  },
-  "growth": {},
-  "range_pattern": "hollow_diamond",
-  "effects": [
-   {
-	"fixed": 1.0,
-	"func": "splash_damage",
-	"radius": 1.0
-   }
-  ],
-  "editor_hidden": true
- },
- {
-  "id": "counselor",
-  "name": "谋士",
-  "base": {
-   "hp": 26,
-   "mp": 28,
-   "atk": 19,
-   "def": 5,
-   "move": 3,
-   "range": 2,
-   "technique": 9
-  },
-  "growth": {},
-  "range_pattern": "diamond",
-  "editor_hidden": true
  },
  {
   "id": "tactician",
@@ -197,44 +83,11 @@
    "atk": 2,
    "def": 0,
    "move": 2,
-   "range": 2,
-   "technique": 10
+   "range": 2
   },
   "growth": {},
   "range_pattern": "diamond",
   "sprite_art": "static"
- },
- {
-  "id": "curser",
-  "name": "咒师",
-  "base": {
-   "hp": 30,
-   "mp": 32,
-   "atk": 18,
-   "def": 6,
-   "move": 3,
-   "range": 2,
-   "technique": 8
-  },
-  "growth": {},
-  "range_pattern": "diamond",
-  "editor_hidden": true
- },
- {
-  "id": "physician",
-  "name": "医师",
-  "base": {
-   "hp": 30,
-   "mp": 28,
-   "atk": 19,
-   "def": 6,
-   "move": 3,
-   "range": 2,
-   "technique": 9
-  },
-  "growth": {},
-  "range_pattern": "diamond",
-  "editor_hidden": true
  },
  {
   "id": "light_cavalry",
@@ -246,29 +99,11 @@
    "atk": 4,
    "def": 0,
    "move": 5,
-   "range": 1,
-   "technique": 10
+   "range": 1
   },
   "growth": {},
   "range_pattern": "diamond",
   "sprite_art": "static"
- },
- {
-  "id": "raider_cavalry",
-  "name": "掠袭骑兵",
-  "tier": "medium",
-  "base": {
-   "hp": 30,
-   "mp": 16,
-   "atk": 20,
-   "def": 5,
-   "move": 5,
-   "range": 1,
-   "technique": 11
-  },
-  "growth": {},
-  "range_pattern": "diamond",
-  "editor_hidden": true
  },
  {
   "id": "heavy_cavalry",
@@ -280,8 +115,7 @@
    "atk": 5,
    "def": 1,
    "move": 4,
-   "range": 1,
-   "technique": 9
+   "range": 1
   },
   "growth": {},
   "range_pattern": "diamond",
@@ -299,46 +133,42 @@
   "name": "巨兽",
   "role": "敌方 2×2 活动城墙：慢速高血高攻前排（size=2，免疫森林加成，可踏上Ⅱ级地貌）",
   "base": {
-   "hp": 30,
+   "hp": 12,
    "mp": 0,
-   "atk": 9,
-   "def": 3,
+   "atk": 5,
+   "def": 2,
    "move": 3,
-   "range": 1,
-   "technique": 5
+   "range": 1
   },
   "growth": {
-   "hp": 3,
+   "hp": 2,
    "mp": 0,
-   "atk": 1,
-   "def": 0.5,
+   "atk": 0.5,
+   "def": 0.2,
    "move": 0,
-   "range": 0,
-   "technique": 0.4
+   "range": 0
   },
   "editor_hidden": true
  },
  {
   "id": "golem",
   "name": "魔像",
-  "role": "玩家 2×2 重型前排：慢速高防铁坨，旋风斩扫周围（演示大体型 + 自身 AOE 组合手感）",
+  "role": "玩家 2×2 重型前排：慢速高防铁坨，纯近战（旋风斩随旧技能体系移除，2026-11-20）",
   "base": {
-   "hp": 28,
+   "hp": 12,
    "mp": 6,
-   "atk": 8,
-   "def": 4,
+   "atk": 4,
+   "def": 3,
    "move": 3,
-   "range": 1,
-   "technique": 4
+   "range": 1
   },
   "growth": {
-   "hp": 3,
+   "hp": 2,
    "mp": 0.5,
-   "atk": 1,
-   "def": 0.6,
+   "atk": 0.4,
+   "def": 0.3,
    "move": 0,
-   "range": 0,
-   "technique": 0.3
+   "range": 0
   },
   "editor_hidden": true
  },
@@ -347,22 +177,20 @@
   "name": "泰坦",
   "role": "敌方 3×3 Boss：超大体型压迫感（size=3，可踏上Ⅱ/Ⅲ级地貌，免疫森林加成）",
   "base": {
-   "hp": 45,
+   "hp": 18,
    "mp": 0,
-   "atk": 11,
-   "def": 3,
+   "atk": 6,
+   "def": 2,
    "move": 2,
-   "range": 1,
-   "technique": 4
+   "range": 1
   },
   "growth": {
-   "hp": 4,
+   "hp": 2.5,
    "mp": 0,
-   "atk": 1,
-   "def": 0.5,
+   "atk": 0.6,
+   "def": 0.2,
    "move": 0,
-   "range": 0,
-   "technique": 0.3
+   "range": 0
   },
   "editor_hidden": true
  },
@@ -375,7 +203,6 @@
    "atk": 5,
    "move": 3,
    "range": 1,
-   "technique": 10,
    "def": 1
   },
   "growth": {},
@@ -399,7 +226,6 @@
    "atk": 3,
    "move": 3,
    "range": 2,
-   "technique": 10,
    "def": 0
   },
   "growth": {},
@@ -416,7 +242,6 @@
    "atk": 5,
    "move": 3,
    "range": 2,
-   "technique": 12,
    "def": 1
   },
   "growth": {},
@@ -434,7 +259,6 @@
    "atk": 5,
    "move": 4,
    "range": 1,
-   "technique": 9,
    "def": 2
   },
   "growth": {},
@@ -458,7 +282,6 @@
    "def": 2,
    "move": 3,
    "range": 1,
-   "technique": 10,
    "mp_regen": 1
   },
   "growth": {},
@@ -481,7 +304,6 @@
    "def": 1,
    "move": 2,
    "range": 2,
-   "technique": 10,
    "mp_regen": 1
   },
   "growth": {},
@@ -498,8 +320,7 @@
    "atk": 5,
    "def": 0,
    "move": 5,
-   "range": 1,
-   "technique": 10
+   "range": 1
   },
   "growth": {},
   "range_pattern": "diamond",

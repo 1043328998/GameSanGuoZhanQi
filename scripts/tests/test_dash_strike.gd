@@ -36,20 +36,26 @@ func _mk_unit(team: String, cell: Vector2i) -> Unit:
 	u.hp = 30
 	u.max_hp = 30
 	u.move = 3
-	u.technique = 100  # 必中（strike 不掷 miss）
+
 	u.position = Vector2(cell.x * 64 + 32, cell.y * 64 + 32)
 	return u
 
 
 func _mk_executor(board: GridBoard, list: Array) -> SkillExecutor:
 	var ex := SkillExecutor.new()
+	root.add_child(ex)
 	ex.board = board
 	ex.units = list
 	var resolver := CombatResolver.new()
+	root.add_child(resolver)
 	resolver.board = board
-	ex.resolver = resolver
+	# vfx 注入 resolver（strike 飘字/闪光出口）：2026-11-20 修复——此前本测试因 technique 解析错误
+	# 整体未编译，落点断言从未真正执行；解析修掉后暴露出 vfx/tree 未接线的存量问题
 	var vfx := BattleVFX.new()
+	root.add_child(vfx)
 	vfx.board = board
+	resolver.vfx = vfx
+	ex.resolver = resolver
 	ex.vfx = vfx
 	return ex
 

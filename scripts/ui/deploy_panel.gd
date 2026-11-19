@@ -418,7 +418,7 @@ func _refresh_detail() -> void:
 	var stats := _stat_preview(prof)
 	var stat_defs := [["hp", "deploy.stat.hp"], ["mp", "deploy.stat.mp"],
 		["atk", "drawer.stat.atk.name"], ["def", "drawer.stat.def.name"],
-		["technique", "drawer.stat.technique.name"], ["move", "drawer.stat.move.name"]]
+		["range", "drawer.stat.range.name"], ["move", "drawer.stat.move.name"]]
 	for def: Array in stat_defs:
 		var lab := Label.new()
 		if stats.has(def[0]):
@@ -601,9 +601,10 @@ func _stat_preview(prof: Dictionary) -> Dictionary:
 	var base: Dictionary = cdef.get("base", {})
 	var growth: Dictionary = cdef.get("growth", {})
 	for key: Variant in base:
-		var stat_key := "technique" if str(key) == "tec" else str(key)
-		out[stat_key] = int(round(float(base[key]) \
-			+ float(growth.get(key, growth.get(stat_key, 0))) * (lv - 1)))
+		# tec/technique 已随暴击体系移除（2026-11-20）：旧键跳过
+		if str(key) == "tec" or str(key) == "technique":
+			continue
+		out[str(key)] = int(round(float(base[key]) + float(growth.get(key, 0)) * (lv - 1)))
 	return out
 
 

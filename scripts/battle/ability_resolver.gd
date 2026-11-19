@@ -437,7 +437,7 @@ func _fx_followup_damage(ctx: AbilityContext, params: Dictionary) -> void:
 	var fixed := int(params.get("fixed", 0))
 	if fixed <= 0:
 		return
-	vfx.spawn_damage_text(t.position, fixed, false, false, false)
+	vfx.spawn_damage_text(t.position, fixed)
 	t.take_damage(fixed)
 	flash_and_emit(t)
 	await get_tree().create_timer(0.3).timeout
@@ -461,7 +461,7 @@ func _fx_followup_lowest(ctx: AbilityContext, params: Dictionary) -> void:
 				best = u
 	if best == null:
 		return
-	vfx.spawn_damage_text(best.position, fixed, false, false, false)
+	vfx.spawn_damage_text(best.position, fixed)
 	best.take_damage(fixed)
 	flash_and_emit(best)
 	await get_tree().create_timer(0.3).timeout
@@ -481,7 +481,7 @@ func _fx_splash_damage(ctx: AbilityContext, params: Dictionary) -> void:
 			victims.append(u)
 	# 所有溅射目标同一帧受击 + 飘字（同步弹出）
 	for u: Unit in victims:
-		vfx.spawn_damage_text(u.position, fixed, false, false, false)
+		vfx.spawn_damage_text(u.position, fixed)
 		u.take_damage(fixed)
 		flash_and_emit(u)
 	if not victims.is_empty():

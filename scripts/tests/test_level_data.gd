@@ -229,7 +229,7 @@ func _test_split_level_model() -> void:
 		"切场景 1：单位子列表跟随")
 	_check(d.unit_index_at(Vector2i(5, 5)) == 0, "切场景 1：单位反查跟随")
 	# 新增单位按当前场景盖章
-	var new_idx: int = d.add_unit({"character": "chr_long_bowman", "team": "enemy", "x": 7, "y": 7, "size": 1})
+	var new_idx: int = d.add_unit({"character": "chr_bow_soldier", "team": "enemy", "x": 7, "y": 7, "size": 1})
 	_check(new_idx == 1 and int(d.get_units()[1].get("scene", -1)) == 1, "add_unit 按当前场景盖章 scene=1")
 	# 移除场景 0：其上单位删除，scene 1 单位顺移为 scene 0
 	_check(d.remove_scene_at(0), "remove_scene_at(0) 成功")
@@ -340,7 +340,7 @@ func _test_placement_valid() -> void:
 			"反向验证：Map1001 单位 %d（%s %s）合法" % [i, u.get("team", "?"), u.get("name", "?")])
 	# 非法用例：障碍格 / 与他单位重叠 / 越界（高度>体型用例见下方合成关）
 	_check(not d.placement_valid(Vector2i(3, 0), 1), "障碍格拒绝")
-	_check(not d.placement_valid(Vector2i(16, 12), 2), "2×2 footprint 与轻骑兵/长弓兵重叠拒绝")
+	_check(not d.placement_valid(Vector2i(16, 12), 2), "2×2 footprint 与轻骑兵/弓兵重叠拒绝")
 	_check(not d.placement_valid(Vector2i(35, 21), 2), "footprint 伸出右边界拒绝")
 	_check(not d.placement_valid(Vector2i(-1, 0), 1), "负坐标拒绝")
 	# 单位格反查（与游戏点选口径一致；Map1001 全 1×1 阵容）
@@ -358,9 +358,9 @@ func _test_placement_valid() -> void:
 func _test_unit_commands() -> void:
 	var d: RefCounted = LevelData.create("单位关", 12, 10)
 	var idx: int = d.add_unit({"team": "player", "name": "策士", "class": "tactician",
-		"level": 3, "x": 3, "y": 6, "skills": ["fireball"]})
+		"level": 3, "x": 3, "y": 6, "skills": ["fire_plan"]})
 	_check(idx == 0, "add_unit 返回下标")
-	_check(d.get_units()[0]["size"] == 1 and d.get_units()[0]["skills"] == ["fireball"],
+	_check(d.get_units()[0]["size"] == 1 and d.get_units()[0]["skills"] == ["fire_plan"],
 		"size 缺省补 1 / skills 保留")
 	var idx2: int = d.add_unit({"team": "enemy", "name": "泰坦", "class": "titan",
 		"level": 1, "x": 8, "y": 0, "size": 3})
@@ -381,7 +381,7 @@ func _test_unit_commands() -> void:
 		_check(r.get_units().size() == 1 and str(ru["name"]) == "大策士"
 			and str(ru["team"]) == "player" and str(ru["class"]) == "tactician"
 			and int(ru["level"]) == 5 and int(ru["x"]) == 4 and int(ru["y"]) == 6
-			and ru["skills"] == ["fireball"], "单位 command roundtrip 语义相等")
+			and ru["skills"] == ["fire_plan"], "单位 command roundtrip 语义相等")
 
 
 ## 单位出生朝向（2026-11-20 批次）：dir 字段随关卡 JSON 往返；
@@ -636,18 +636,19 @@ func _test_size_tiers() -> void:
 
 func _test_class_catalog_sync() -> void:
 	var ids := LevelData.load_new_system_class_ids()
-	_check(ids.size() == 16, "class_grades.json 新体系 16 个职业")
-	_check(ids.has("curser") and ids.has("light_infantry"), "新体系含咒刃/轻步兵")
+	_check(ids.size() == 7, "class_grades.json 新体系 7 个职业（三期移除 9 旧兵种后）")
+	_check(ids.has("heavy_guard") and ids.has("sword_warden"), "新体系含重盾/剑卫")
 	_check(not ids.has("titan") and not ids.has("behemoth") and not ids.has("golem"),
 		"泰坦/巨兽/魔像为保留档案（不在新体系集）")
 	var classes: Variant = LevelData.load_json("res://data/classes.json")
-	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 26, "classes.json 26 个（16 评级档 + 4 v6 玩家专属 + 3 v6 通用 + 3 大体型保留档案）")
+	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 17, "classes.json 17 个（7 评级档 + 4 玩家专属 + 3 v6 通用 + 3 大体型保留档案）")
 	var bad_shape := 0
 	for c: Variant in classes:
-		if typeof(c) != TYPE_DICTIONARY or not c.has("id") or not c.has("name") \
-				or typeof(c.get("base")) != TYPE_DICTIONARY:
+		if typeof(c) != TYPE_DICTIONARY or not c.has("id") or not c.has("name") 				or typeof(c.get("base")) != TYPE_DICTIONARY:
 			bad_shape += 1
-	_check(bad_shape == 0, "职业条目齐备 id/name/base")
+		if typeof(c) == TYPE_DICTIONARY and (c.get("base", {}) as Dictionary).has("technique"):
+			bad_shape += 1
+	_check(bad_shape == 0, "职业条目齐备 id/name/base，且 base 无 technique 残留（暴击体系已移除）")
 	var outside: Array = []
 	for c: Variant in classes:
 		if typeof(c) == TYPE_DICTIONARY and c.has("id") and not ids.has(str(c["id"])):
@@ -655,22 +656,17 @@ func _test_class_catalog_sync() -> void:
 	outside.sort()
 	_check(outside == ["behemoth", "beidi_huwei", "golem", "imperial_guard", "shenji_camp", "titan",
 			"white_strategist", "xiandeng_huben", "xiqiang_light_cavalry", "yulin_heavy_cavalry"],
-		"class_grades.json 之外恰 10 个：4 v6 玩家专属 + 3 v6 通用 + 3 大体型保留档案")
-	# Lv1 预览：新体系 tec 键与保留档案 technique 键同口径；蓝/技随新数值口径入列
+		"class_grades.json 之外恰 10 个：4 玩家专属 + 3 v6 通用 + 3 大体型保留档案")
+	# Lv1 预览：血/蓝/攻/防/移/射（技巧列随暴击体系移除，2026-11-20）
 	var by_id := {}
 	for c: Variant in classes:
 		by_id[str(c["id"])] = c
-	_check(LevelData.class_stats_text(by_id["light_infantry"]) == "Lv1：血30 蓝20 攻18 防6 技10 移3 射1",
-		"新体系 Lv1 预览（tec 键，2026-11-08 数值定义同步）")
-	_check(LevelData.class_stats_text(by_id["titan"]) == "Lv1：血45 蓝0 攻11 防3 技4 移2 射1",
-		"保留档案 Lv1 预览（technique 键回退）")
+	_check(LevelData.class_stats_text(by_id["heavy_guard"]) == "Lv1：血8 蓝4 攻3 防2 移3 射1",
+		"评级档 Lv1 预览（重盾，v6 数值口径）")
+	_check(LevelData.class_stats_text(by_id["titan"]) == "Lv1：血18 蓝0 攻6 防2 移2 射1",
+		"大体型 Lv1 预览（泰坦，2026-11-20 重定值暂定）")
 	_check(LevelData.class_stats_text({}) == "Lv1：", "空定义预览为空表")
 
-
-## 运行时棋盘（GridBoard，2026-11-01 地块纯逻辑化重构）：
-## Map1001 有整图底图 → 底图节点挂载且 region=全图；地块无贴图渲染（逻辑/表现分离）；
-## 查询语义不变：平地可停留、障碍不可通过；flags 接口（配置表 + 格级覆盖）行为正确
-## （分层后关卡 JSON 不含场景字段：本用例走 catalog.load_level 真实运行时合并通路）
 func _test_board_background() -> void:
 	var res: Dictionary = CatalogDB.new().load_level("res://data/levels/Map1001.json")
 	var d: Dictionary = res.get("data", {})

@@ -1,8 +1,8 @@
 extends SceneTree
-## 天赋/技能/buff 批次落地测试（2026-11-08，《兵种职业设定_已修订》批次）：
-## 覆盖：目录全量校验（含 classes.json 引用解析）、unit 新机制（eff_move/护盾/DoT/伤害倍率/触发式移除）、
-## 新天赋 type（谋划/策术/咒法/支援）、技能伤害新量化（atk_scale/flat_from_caster/low_scale）、
-## 新面积形状（ring/diamond/line/line_wide）。
+## 能力目录与机制回归测试（2026-11-20 三期重梳：旧兵种/旧技能/旧天赋整体移除后基线）：
+## 覆盖：目录全量校验（含 characters.json 引用解析）、unit 机制（eff_move/护盾/DoT/伤害倍率/触发式移除）、
+## 保留天赋结算（蓄势/奔袭/反骑/枪林/截杀）、技能伤害公式（atk_scale/flat_from_caster/low_scale）、
+## 伤害类型（法术无视防御）、面积形状（ring/diamond/line/line_wide）。
 ##
 ## 运行：
 ##   D:\Godot_v4.7.2-stable_win64_console.exe --headless --path D:\game-01 -s res://scripts/tests/test_ability_batch.gd
@@ -36,7 +36,7 @@ func _run() -> void:
 	_test_catalog_valid()
 	_test_unit_mechanics()
 	_test_talent_types()
-	_test_hero_talents()
+	_test_ignore_def_guard()
 	_test_skill_damage_formula()
 	_test_damage_type()
 	_test_area_shapes()
@@ -50,8 +50,8 @@ func _run() -> void:
 
 ## ---- 目录与引用校验（配置错误在此一次性暴露） ----
 func _test_catalog_valid() -> void:
-	_check(talent_defs.size() >= 18 and skill_defs.size() >= 47 and buff_defs.size() >= 14,
-		"目录加载 talents=%d skills=%d buffs=%d" % [talent_defs.size(), skill_defs.size(), buff_defs.size()])
+	_check(talent_defs.size() == 8 and skill_defs.size() == 13 and buff_defs.size() == 16,
+		"目录加载 talents=%d skills=%d buffs=%d（三期基线 8/13/16）" % [talent_defs.size(), skill_defs.size(), buff_defs.size()])
 	var cfg := AbilityConfig.new()
 	cfg.load_all()
 	var all_errs := cfg.validate_all()
@@ -69,20 +69,14 @@ func _test_catalog_valid() -> void:
 	var catalog := CatalogDB.new()
 	var chars: Dictionary = catalog.load_characters()
 	var broken: Array = []
-	# 设计.xlsx v6（2026-11-20 落实）：新口径兵种绑定——重盾=紧急补给、剑卫=斩马、枪卫=对穿、
-	# 弓手=蓄力一击（无天赋）、轻骑/重骑=无技能；旧兵种（屏蔽中）维持旧绑定不动
+	# 设计.xlsx v6（2026-11-20 三期落实）：兵种绑定——保留兵种全清单；
+	# 旧兵种（轻步兵/武术家/长弓兵/弓骑兵/投石车/谋士/咒师/医师/掠骑 + 策士旧四系）已整体移除
 	var need_skills := {
-		"light_infantry": ["break_formation"],
 		"heavy_guard": ["emergency_supply"],
-		"sword_warden": ["horse_cleave"], "pugilist": ["fire_fist", "chaos_kick", "origin_breath"],
+		"sword_warden": ["horse_cleave"],
 		"lancer": ["pierce"],
 		"bow_soldier": ["charged_shot"],
-		"long_bowman": ["myriad_arrows", "piercing_sun"], "bow_rider": ["hail_arrows"],
-		"catapult": ["fire_stone"],
-		"curser": ["enfeeble_cast", "blind_cast", "ruse_cast"],
-		"physician": ["heal_touch", "reinforce", "inspire_cast"],
-		"light_cavalry": [], "raider_cavalry": ["execute"],
-		"heavy_cavalry": [],
+		"light_cavalry": [], "heavy_cavalry": [],
 		"imperial_guard": ["horse_cleave", "displacement"],
 		"white_strategist": ["fire_plan", "supply_pack", "huge_wave", "sinister_scheme"],
 		"shenji_camp": ["charged_shot", "arrow_rain"],
@@ -91,10 +85,9 @@ func _test_catalog_valid() -> void:
 		"beidi_huwei": ["pierce", "lie_zhen"],
 		"xiqiang_light_cavalry": [],
 	}
-	var need_talents := {"lancer": ["cavalry_hunter"], "long_bowman": ["piercing_aim"],
-		"curser": ["curse_weaving"], "physician": ["support_aura"],
-		"light_cavalry": ["raid_charge"], "white_strategist": ["arcane_insight"],
-		"xiandeng_huben": [], "beidi_huwei": ["cavalry_hunter", "spear_forest"],
+	var need_talents := {"lancer": ["cavalry_hunter"], "light_cavalry": ["raid_charge"],
+		"white_strategist": ["arcane_insight"],
+		"beidi_huwei": ["cavalry_hunter", "spear_forest"],
 		"xiqiang_light_cavalry": ["raid_charge", "raid_rush", "jie_sha"]}
 	for cid: String in need_skills:
 		var rid := "chr_%s" % cid
@@ -114,48 +107,19 @@ func _test_catalog_valid() -> void:
 				broken.append("%s 缺固有天赋 %s" % [rid, tid])
 			elif not talent_defs.has(tid):
 				broken.append("%s.talents→%s" % [rid, tid])
-	# 谋士/策士五系拆分（2026-11-14 P0）：chr_counselor_<元素> = 系法术+疗伤+谋划，
-	# chr_tactician_<元素> = 一阶+二阶+三阶系法术+策术
-	var elem_spell := {"fire": "fire_plan", "thunder": "thunder_spell", "wind": "gale_force",
-		"earth": "earth_stone", "water": "water_burst"}
-	var tact_line := {"fire": ["fire_plan", "raging_fire", "flame_burst"],
-		"thunder": ["thunder_spell", "thunder_crash", "thunder_fury"],
-		"wind": ["gale_force", "hurricane", "typhoon"],
-		"earth": ["earth_stone", "stone_reject", "rock_forest"],
-		"water": ["water_burst", "vortex", "huge_wave"]}
-	for e: String in elem_spell:
-		var coun: Dictionary = chars.get("chr_counselor_%s" % e, {})
-		if coun.is_empty():
-			broken.append("缺角色档案 chr_counselor_%s" % e)
-		else:
-			for sid: Variant in coun.get("skills", []):
-				if not skill_defs.has(str(sid)):
-					broken.append("chr_counselor_%s.skills→%s" % [e, str(sid)])
-			if not (coun.get("skills", []) as Array).has(elem_spell[e]):
-				broken.append("chr_counselor_%s 缺系法术 %s" % [e, elem_spell[e]])
-			if not (coun.get("skills", []) as Array).has("heal_touch"):
-				broken.append("chr_counselor_%s 缺疗伤" % e)
-			if not (coun.get("talents", {}) as Dictionary).has("counselor_plan"):
-				broken.append("chr_counselor_%s 缺谋划" % e)
-		var tact: Dictionary = chars.get("chr_tactician_%s" % e, {})
-		if tact.is_empty():
-			broken.append("缺角色档案 chr_tactician_%s" % e)
-		elif e == "fire":
-			# 设计.xlsx v6（2026-11-20）：火策士改为新口径策士——火计/补给/巨浪 + 无视防御，
-			# 不再走五系三阶策术线（雷/风/土/水四系为屏蔽旧内容，维持旧断言不动）
-			for sid: String in ["fire_plan", "supply_pack", "huge_wave"]:
-				if not (tact.get("skills", []) as Array).has(sid):
-					broken.append("chr_tactician_%s 缺 %s" % [e, sid])
-			if not (tact.get("talents", {}) as Dictionary).has("arcane_insight"):
-				broken.append("chr_tactician_%s 缺无视防御" % e)
-		else:
-			for sid: String in tact_line[e]:
-				if not (tact.get("skills", []) as Array).has(sid):
-					broken.append("chr_tactician_%s 缺 %s" % [e, sid])
-			if not (tact.get("talents", {}) as Dictionary).has("tactician_art"):
-				broken.append("chr_tactician_%s 缺策术" % e)
-	# 新 buff 被新技能引用
-	for bid in ["fire_blaze", "slow", "blunt_edge", "keen_edge", "aegis", "enfeeble", "blind", "ruse", "inspire",
+	# 策士仅保留火系（设计表唯一策士）：火计/补给/巨浪 + 无视防御；
+	# 谋士五系拆分与策士旧四系（雷/风/土/水）档案随旧技能体系一并移除（2026-11-20 三期）
+	var tact_fire: Dictionary = chars.get("chr_tactician_fire", {})
+	if tact_fire.is_empty():
+		broken.append("缺角色档案 chr_tactician_fire")
+	else:
+		for sid: String in ["fire_plan", "supply_pack", "huge_wave"]:
+			if not (tact_fire.get("skills", []) as Array).has(sid):
+				broken.append("chr_tactician_fire 缺 %s" % sid)
+		if not (tact_fire.get("talents", {}) as Dictionary).has("arcane_insight"):
+			broken.append("chr_tactician_fire 缺无视防御")
+	# 新 buff 被新技能引用（致盲 buff 随唯一施加技"盲目"移除，2026-11-20）
+	for bid in ["fire_blaze", "slow", "blunt_edge", "keen_edge", "aegis", "enfeeble", "ruse", "inspire",
 		"sunder_armor", "maim"]:  # v6：碎甲（箭雨）/断足（斩马）
 		if not buff_defs.has(bid):
 			broken.append("buff 缺失 " + bid)
@@ -172,6 +136,15 @@ func _mk_unit(team: String, atk: int, def: int, hp: int, move: int) -> Unit:
 	u.max_hp = hp
 	u.move = move
 	return u
+
+
+## 天赋 resolver 测试夹具（三期重梳误删恢复：下方 _test_talent_types/_test_death_talents 仍调用）
+func _mk_resolver() -> AbilityResolver:
+	var r := AbilityResolver.new()
+	r.units = []
+	r.class_defs = {}
+	r.talent_defs = talent_defs
+	return r
 
 
 ## ---- unit 新机制：eff_move / 护盾 / DoT / 伤害倍率 / 触发式移除 ----
@@ -218,77 +191,63 @@ func _test_unit_mechanics() -> void:
 	_check(u.damage_taken_mul() == 0.5, "罡气：damage_taken_mul=0.5")
 	u.remove_buffs_by_flag("remove_on", "take_damage")
 	_check(not u.has_buff("aegis"), "罡气：受到伤害后移除")
-	# 钝刃（攻击-3，攻击后移除）/ 致盲 / 减益计数
+	# 钝刃（攻击-3，攻击后移除）/ 减益计数（致 blind 随暴击体系移除，2026-11-20）
 	var blunt: Dictionary = buff_defs["blunt_edge"]
 	u.add_buff(blunt, "测试")
 	_check(u.eff_atk() == 7, "钝刃：攻击 10−3=7")
 	u.remove_buffs_by_flag("remove_on", "attack")
 	_check(u.eff_atk() == 10 and not u.has_buff("blunt_edge"), "钝刃：攻击后移除，攻击回 10")
-	var blind: Dictionary = buff_defs["blind"]
-	u.add_buff(blind, "测试")
-	_check(u.buff_flag("no_crit") == true, "致盲：no_crit 标记")
-	_check(u.count_debuffs() == 2, "减益计数：钝刃已移除，剩 slow+blind=%d" % u.count_debuffs())
+	_check(u.count_debuffs() == 1, "减益计数：钝刃已移除，剩 slow=%d" % u.count_debuffs())
 
 
-## ---- 新天赋 type：谋划/策术/咒法/支援 ----
-func _mk_resolver() -> AbilityResolver:
-	var r := AbilityResolver.new()
-	r.units = []
-	r.class_defs = {}
-	r.talent_defs = talent_defs
-	return r
-
-
+## ---- 保留天赋结算：蓄势 / 奔袭 / 反骑 / 枪林 / 截杀 ----
 func _test_talent_types() -> void:
 	var r := _mk_resolver()
-	# 咒法：目标减益数 ×1（上限 5）
-	var curser := _mk_unit("enemy", 18, 6, 30, 3)
-	curser.talents = {"curse_weaving": 1}
-	var target := _mk_unit("player", 10, 5, 30, 3)
-	_check(r.attack_bonus(curser, target) == 0, "咒法：目标无减益 +0")
-	target.add_buff(buff_defs["slow"], "测试")
-	target.add_buff(buff_defs["blind"], "测试")
-	_check(r.attack_bonus(curser, target) == 2, "咒法：普攻 2 减益 +2")
-	_check(r.skill_damage_bonus(curser, target) == 2, "咒法：技能 2 减益 +2")
-	# 谋划/策术：满血技能加成
-	var counselor := _mk_unit("enemy", 18, 6, 30, 3)
-	counselor.talents = {"counselor_plan": 1}
-	var dummy := _mk_unit("player", 10, 5, 30, 3)
-	_check(r.skill_damage_bonus(counselor, dummy) == 1, "谋划：满血技能 +1")
-	counselor.hp = 20
-	_check(r.skill_damage_bonus(counselor, dummy) == 0, "谋划：残血不加")
-	var tactician := _mk_unit("enemy", 19, 5, 30, 3)
-	tactician.talents = {"tactician_art": 1}
-	_check(r.skill_damage_bonus(tactician, dummy) == 3, "策术：满血技能 +3")
-	# 支援（医师）：行动结束治疗光环
-	var physician := _mk_unit("player", 10, 5, 30, 3)
-	physician.talents = {"support_aura": 1}
-	var ally := _mk_unit("player", 10, 5, 30, 3)
-	ally.hp = 20
-	var far_ally := _mk_unit("player", 10, 5, 40, 3)
-	far_ally.hp = 10
-	# anchor_cell 由 position 推导：放到 physician 旁（切比雪夫 ≤1）
-	physician.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
-	ally.position = Vector2(64 * 6 + 32, 64 * 5 + 32)
-	far_ally.position = Vector2(64 * 9 + 32, 64 * 5 + 32)
-	r.units = [physician, ally, far_ally]
-	var healed: Array = r.action_end_heal(physician)
-	var healed_ids := {}
-	for h: Dictionary in healed:
-		healed_ids[h["unit"]] = h["amount"]
-	_check(healed_ids.has(ally) and healed_ids[ally] == 3, "支援：1 格内残血友方回 30×10%=3")
-	_check(not healed_ids.has(far_ally), "支援：3 格外友方不受影响")
-	# 角色固有天赋（出厂并入 unit.talents）：瞄准
+	# 蓄势（no_move_atk +1）：未移动 +1，移动后失效
 	var archer := _mk_unit("player", 18, 6, 30, 3)
-	archer.class_id = "bow_soldier_mock"
-	archer.talents = {"steady_aim": 1}
-	r.class_defs = {"bow_soldier_mock": {}}
+	archer.talents = {"steady_shot": 1}
 	archer.moved_cells = 0
 	var t2 := _mk_unit("enemy", 10, 5, 30, 3)
-	_check(r.attack_bonus(archer, t2) == 2, "瞄准（unit.talents）：未移动 +2")
+	_check(r.attack_bonus(archer, t2) == 1, "蓄势：未移动 +1")
 	archer.moved_cells = 1
-	_check(r.attack_bonus(archer, t2) == 0, "瞄准：移动后失效")
-
+	_check(r.attack_bonus(archer, t2) == 0, "蓄势：移动后失效")
+	# 奔袭（charge：本回合移动 ≥4 格，攻击+1）
+	var rider := _mk_unit("player", 18, 6, 30, 3)
+	rider.talents = {"raid_charge": 1}
+	rider.moved_cells = 3
+	_check(r.attack_bonus(rider, t2) == 0, "奔袭：移动 3 格未达阈值 +0")
+	rider.moved_cells = 4
+	_check(r.attack_bonus(rider, t2) == 1, "奔袭：移动 4 格 +1")
+	# 反骑（anti_cavalry：对骑兵 +2，对非骑兵 +0）
+	var lancer_u := _mk_unit("player", 18, 6, 30, 3)
+	lancer_u.talents = {"cavalry_hunter": 1}
+	var cav := _mk_unit("enemy", 10, 5, 30, 3)
+	cav.class_id = "heavy_cavalry"
+	var foot := _mk_unit("enemy", 10, 5, 30, 3)
+	foot.class_id = "heavy_guard"
+	_check(r.attack_bonus(lancer_u, cav) == 2, "反骑：对重骑 +2")
+	_check(r.attack_bonus(lancer_u, foot) == 0, "反骑：对步兵 +0")
+	_check(r.counter_bonus(lancer_u, cav) == 2, "反骑反击：对骑兵 +2")
+	_check(r.counter_bonus(lancer_u, foot) == 0, "反骑反击：对步兵 +0")
+	# 枪林（counter_up：反击 +2，与主动攻击无关）
+	var pike := _mk_unit("player", 18, 6, 30, 3)
+	pike.talents = {"spear_forest": 1}
+	_check(r.counter_bonus(pike, t2) == 2, "枪林：反击 +2")
+	_check(r.attack_bonus(pike, t2) == 0, "枪林：主动攻击不加")
+	# 截杀（kill_re_action：击杀置标 + 冷却期不重复触发）
+	var cao := _mk_unit("player", 19, 5, 30, 5)
+	cao.talents = {"jie_sha": 1}
+	var victim := _mk_unit("enemy", 10, 5, 30, 3)
+	r.units = [cao, victim]
+	victim.hp = 0
+	r.notify_deaths([victim], cao)
+	_check(cao.raid_grant_pending and cao.raid_cooldown == 1, "截杀：击杀置标 cd=1")
+	cao.raid_grant_pending = false
+	var victim2 := _mk_unit("enemy", 10, 5, 30, 3)
+	r.units.append(victim2)
+	victim2.hp = 0
+	r.notify_deaths([victim2], cao)
+	_check(not cao.raid_grant_pending, "截杀：冷却中不再触发")
 
 ## ---- 技能伤害新量化：atk_scale / flat_from_caster / low_scale ----
 func _test_skill_damage_formula() -> void:
@@ -312,23 +271,19 @@ func _test_skill_damage_formula() -> void:
 	target.hp = 12
 	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 1.2, "power": 0, "low_ratio": 0.5, "low_scale": 1.8}) == 26,
 		"斩杀残血 180%：round(32.4)=32−6=26")
-	# 致盲：crit_rate 归 0
-	var blind_caster := _mk_unit("player", 18, 8, 30, 3)
-	blind_caster.technique = 50
-	blind_caster.add_buff(buff_defs["blind"], "测试")
-	_check(resolver.crit_rate(blind_caster, target) == 0, "致盲：暴击率归 0")
-	blind_caster.remove_buff("blind")
-	_check(resolver.crit_rate(blind_caster, target) > 0, "移除致盲：暴击率恢复")
-	# 技能伤害加成接线（谋划 + 咒法 同局叠加）
+	# 技能加成接线：蓄势（no_move_atk）对普攻生效——calc_damage 经 attack_bonus 汇总
 	var abilities := _mk_resolver()
 	resolver.abilities = abilities
-	var mage := _mk_unit("player", 20, 5, 30, 3)
-	mage.talents = {"counselor_plan": 1, "curse_weaving": 1}
+	var striker := _mk_unit("player", 20, 5, 30, 3)
+	striker.talents = {"steady_shot": 1}
+	striker.moved_cells = 0
 	var victim := _mk_unit("enemy", 10, 4, 30, 3)
-	victim.add_buff(buff_defs["slow"], "测试")
-	# 20×0.5 −4 + 谋划1 + 咒法1 = 8
-	_check(resolver.calc_skill_damage(mage, victim, {"atk_scale": 0.5, "power": 0}) == 8,
-		"技能加成接线：10−4+谋划1+咒法1=8")
+	# 普攻 20+1(蓄势) −4 = 17
+	_check(resolver.calc_damage(striker, victim) == 17,
+		"普攻加成接线：20+蓄势1−4=17")
+	striker.moved_cells = 1
+	_check(resolver.calc_damage(striker, victim) == 16,
+		"普攻加成接线：移动后蓄势失效 20−4=16")
 
 
 ## ---- 伤害类型：法术无视防御与地貌，物理正常结算 ----
@@ -365,14 +320,14 @@ func _test_damage_type() -> void:
 					n_bad += 1
 					print("    伤害效果缺 damage_type: " + id)
 	_check(n_bad == 0, "目录：全部伤害效果均带合法 damage_type")
-	for id: String in ["fireball", "curse", "fire_plan", "thunder_spell", "ruse_cast", "rock_forest"]:
+	for id: String in ["fire_plan", "huge_wave"]:  # 保留的法术伤害技（三期基线）
 		var effs: Array = skill_defs[id].get("gameplay", {}).get("effects", [])
 		var dt := ""
 		for eff: Variant in effs:
 			if typeof(eff) == TYPE_DICTIONARY and ["damage", "aoe_damage"].has(str(eff.get("func", ""))):
 				dt = str(eff.get("damage_type", ""))
 		_check(dt == "magical", "目录：%s 为法术伤害" % id)
-	for id: String in ["power_strike", "curse_blade", "fire_fist", "piercing_sun", "sneak_attack", "execute"]:
+	for id: String in ["arrow_rain", "charged_shot", "pierce", "horse_cleave"]:  # 保留的物理伤害技
 		var effs2: Array = skill_defs[id].get("gameplay", {}).get("effects", [])
 		var dt2 := ""
 		for eff2: Variant in effs2:
@@ -381,9 +336,9 @@ func _test_damage_type() -> void:
 		_check(dt2 == "physical", "目录：%s 为物理伤害" % id)
 	# damage_type_of 统一入口（面板标签与公式层共用）
 	var executor := SkillExecutor.new()
-	_check(executor.damage_type_of(skill_defs["fireball"]) == "magical", "damage_type_of：火球术 = magical")
-	_check(executor.damage_type_of(skill_defs["power_strike"]) == "physical", "damage_type_of：重击 = physical")
-	_check(executor.damage_type_of(skill_defs["heal_touch"]) == "", "damage_type_of：治疗技能无伤害类型")
+	_check(executor.damage_type_of(skill_defs["fire_plan"]) == "magical", "damage_type_of：火计 = magical")
+	_check(executor.damage_type_of(skill_defs["charged_shot"]) == "physical", "damage_type_of：蓄力一击 = physical")
+	_check(executor.damage_type_of(skill_defs["emergency_supply"]) == "", "damage_type_of：治疗技能无伤害类型")
 	_check(executor.damage_type_of({"gameplay": {"effects": [{"func": "damage", "power": 1}]}}) == "physical",
 		"damage_type_of：旧数据缺省 physical")
 
@@ -416,98 +371,34 @@ func _test_area_shapes() -> void:
 	_check(cross.size() == 5, "cross 缺省 5 格不变")
 
 
-## ---- 英雄天赋（2026-11-14 P1）：邪恶天才/异域之箭/医药世家/奇袭/含不畏死/异界来者 ----
-func _test_hero_talents() -> void:
+## ---- 无视防御（arcane_insight）与护卫（guard 效果）（三期基线重写：旧英雄天赋已整体移除） ----
+func _test_ignore_def_guard() -> void:
+	var board := GridBoard.new()
+	var resolver := CombatResolver.new()
+	resolver.board = board
+	resolver.abilities = _mk_resolver()
+	# 无视防御：目标防御按 0 计（物理技同样受益）
+	var caster := _mk_unit("player", 18, 8, 30, 3)
+	caster.talents = {"arcane_insight": 1}
+	var target := _mk_unit("enemy", 10, 6, 30, 3)
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 0.5, "power": 0}) == 9,
+		"无视防御：round(18×0.5)=9−0=9（目标防御 6 被无视）")
+	caster.talents = {}
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 0.5, "power": 0}) == 3,
+		"无天赋对照：9−6=3")
+	# 护卫：radius 内友军被普攻/单体技能时 guard_for 命中承伤者（不含自身、每回合 1 次）
 	var r := _mk_resolver()
-	# 邪恶天才：击杀堆叠 + 普攻/技能同吃
-	var genius := _mk_unit("player", 19, 5, 26, 3)
-	genius.talents = {"evil_genius": 1}
+	var guard := _mk_unit("player", 10, 5, 30, 3)
+	guard.class_id = "heavy_guard"
+	var ward := _mk_unit("player", 10, 5, 30, 3)
+	ward.class_id = "sword_warden"
 	var foe := _mk_unit("enemy", 10, 5, 30, 3)
-	var pal := _mk_unit("player", 10, 5, 30, 3)
-	r.units = [genius, foe, pal]
-	_check(r.attack_bonus(genius, foe) == 0, "邪恶天才：初始无堆叠 +0")
-	foe.hp = 0
-	r.notify_deaths([foe], genius)  # 自己击杀敌方 → +1
-	_check(genius.evil_genius_stacks == 1, "邪恶天才：自己击杀敌方 +1")
-	pal.hp = 0
-	r.notify_deaths([pal], null)  # 友方死亡（无归属）→ +1
-	_check(genius.evil_genius_stacks == 2, "邪恶天才：友方死亡 +1")
-	_check(r.attack_bonus(genius, foe) == 2 and r.skill_damage_bonus(genius, foe) == 2,
-		"邪恶天才：普攻/技能同吃堆叠 +2")
-	# 上限 10
-	genius.evil_genius_stacks = 10
-	var foe2 := _mk_unit("enemy", 10, 5, 30, 3)
-	foe2.hp = 0
-	r.units.append(foe2)
-	r.notify_deaths([foe2], genius)
-	_check(genius.evil_genius_stacks == 10, "邪恶天才：上限 10 封顶")
-	# 异域之箭：同列（十字直线）→ 不加攻（走击退分支）；错开 → +3
-	var kade := _mk_unit("player", 20, 4, 22, 3)
-	kade.talents = {"exotic_arrow": 1}
-	kade.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
-	var aligned := _mk_unit("enemy", 10, 5, 30, 3)
-	aligned.position = Vector2(64 * 5 + 32, 64 * 8 + 32)  # 同列
-	_check(r.attack_bonus(kade, aligned) == 0, "异域之箭：十字直线内 +0（击退分支）")
-	var off_line := _mk_unit("enemy", 10, 5, 30, 3)
-	off_line.position = Vector2(64 * 7 + 32, 64 * 8 + 32)  # 不同行不同列
-	_check(r.attack_bonus(kade, off_line) == 3, "异域之箭：十字直线外 +3")
-	# 医药世家：治疗半径内气血比例最低友方（含自身）
-	var ajie := _mk_unit("player", 20, 5, 30, 3)
-	ajie.talents = {"medic_heritage": 1}
-	var hurt1 := _mk_unit("player", 10, 5, 40, 3)
-	hurt1.hp = 30  # 75%
-	var hurt2 := _mk_unit("player", 10, 5, 20, 3)
-	hurt2.hp = 5  # 25% 最低
-	var full := _mk_unit("player", 10, 5, 30, 3)
-	ajie.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
-	hurt1.position = Vector2(64 * 6 + 32, 64 * 5 + 32)  # 切比雪夫 1
-	hurt2.position = Vector2(64 * 8 + 32, 64 * 5 + 32)  # 切比雪夫 3 ≤ 5
-	full.position = Vector2(64 * 6 + 32, 64 * 6 + 32)
-	r.units = [ajie, hurt1, hurt2, full]
-	var ph: Dictionary = r.post_skill_heal(ajie)
-	_check(ph.get("unit") == hurt2 and ph.get("amount") == 10, "医药世家：治比例最低友方 20×50%=10")
-	_check(hurt2.hp == 15, "医药世家：治疗生效 hp 5→15")
-	r.units = [ajie, full]  # 无残血友方
-	_check(r.post_skill_heal(ajie).is_empty(), "医药世家：无残血友方不触发")
-	# 奇袭：击杀置标 + 冷却期不重复触发
-	var cao := _mk_unit("player", 19, 5, 30, 5)
-	cao.talents = {"surprise_raid": 1}
-	var victim := _mk_unit("enemy", 10, 5, 30, 3)
-	r.units = [cao, victim]
-	victim.hp = 0
-	r.notify_deaths([victim], cao)
-	_check(cao.raid_grant_pending and cao.raid_cooldown == 2, "奇袭：击杀置标 cd=2")
-	cao.raid_grant_pending = false
-	var victim2 := _mk_unit("enemy", 10, 5, 30, 3)
-	r.units.append(victim2)
-	victim2.hp = 0
-	r.notify_deaths([victim2], cao)
-	_check(not cao.raid_grant_pending, "奇袭：冷却中不再触发")
-	# 含不畏死：免死一次 + 恢复上限 30%；再用即死
-	var chen := _mk_unit("player", 18, 6, 30, 3)
-	chen.talents = {"undaunted": 1}
-	r.init_unit_talent_state(chen)
-	_check(chen.death_save_scale == 0.3 and r.death_save_available(chen), "含不畏死：比例投影 0.3 可用")
-	chen.take_damage(30)
-	_check(chen.hp == 9 and not r.death_save_available(chen), "含不畏死：致死免疫并恢复 30×30%=9")
-	chen.take_damage(30)
-	_check(chen.hp == 0, "含不畏死：一场一次，再次致死")
-	# 异界来者：候选 = 菱形2格（曼哈顿≤2）内 1×1 存活单位（含敌我）
-	var hero := _mk_unit("player", 18, 6, 30, 3)
-	hero.talents = {"otherworldly": 1}
-	hero.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
-	var near_ally := _mk_unit("player", 10, 5, 30, 3)
-	near_ally.position = Vector2(64 * 7 + 32, 64 * 5 + 32)  # 曼哈顿 2
-	var near_foe := _mk_unit("enemy", 10, 5, 30, 3)
-	near_foe.position = Vector2(64 * 5 + 32, 64 * 6 + 32)  # 曼哈顿 1
-	var far_unit := _mk_unit("enemy", 10, 5, 30, 3)
-	far_unit.position = Vector2(64 * 5 + 32, 64 * 8 + 32)  # 曼哈顿 3 超出
-	var big := _mk_unit("enemy", 10, 5, 30, 3)
-	big.size = 2
-	big.position = Vector2(64 * 4 + 32, 64 * 5 + 32)  # 曼哈顿 1 但 2×2 不参与
-	r.units = [hero, near_ally, near_foe, far_unit, big]
-	var cands: Array = r.swap_candidates(hero)
-	_check(cands.has(near_ally) and cands.has(near_foe), "异界来者：菱形2格敌我皆候选")
-	_check(not cands.has(far_unit) and not cands.has(big) and not cands.has(hero),
-		"异界来者：超距/大体型/自身排除")
-	_check(r.has_swap(hero) and not r.has_swap(near_ally), "异界来者：has_swap 判定")
+	guard.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
+	ward.position = Vector2(64 * 6 + 32, 64 * 5 + 32)  # 曼哈顿 1 ≤ 护卫半径
+	foe.position = Vector2(64 * 8 + 32, 64 * 5 + 32)
+	r.units = [guard, ward, foe]
+	r.class_defs = {"heavy_guard": {"effects": [{"func": "guard", "radius": 1.0}]}}
+	_check(r._guard_radius(guard) == 1, "护卫半径读取 class effects")
+	_check(r.guard_for(ward, false) == guard, "护卫：半径内友方受保护（不消耗承伤次数）")
+	_check(r.guard_for(foe, false) == foe, "护卫：敌方不受我方护卫")
+	_check(r.guard_for(guard, false) == guard, "护卫：不含自身")

@@ -15,7 +15,6 @@ var atk_card: Dictionary = {}    # 左卡部件（panel/style/name/stats/hp_text
 var def_card: Dictionary = {}    # 右卡部件
 var vs: Label                     # 中栏：VS 标志（仅表达双方交战，不承担伤害数字）
 var info: Label                   # 中栏第二行：技能名 / aoe 命中预览等补充文字
-var crit: Label                   # 中栏第三行：暴击率 %（橙色，heal 隐藏；命中率概念已隐藏不显示——默认必中）
 var _fade: Tween = null           # P2 淡入动画：show() 120ms 透明度 0→1（悬停高频触发，先杀旧 tween）
 var _at_top := true               # 当前是否顶部定位（place_avoid 在顶部/底部间翻转，避免压住指向目标）
 
@@ -69,14 +68,6 @@ func build(ui_layer: CanvasLayer) -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.visible = false
 	fc_mid.add_child(info)
-	# 暴击率（橙 14px）：伤害类预估显示，治疗隐藏；命中率概念对玩家隐藏（默认 100% 必中，不显示）
-	crit = Label.new()
-	crit.add_theme_font_size_override("font_size", UITheme.SPX(14))
-	crit.add_theme_color_override("font_color", Color(1.0, 0.62, 0.15))
-	crit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	crit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	crit.visible = false
-	fc_mid.add_child(crit)
 
 	def_card = _build_card()
 	fc_hbox.add_child(def_card["panel"])
@@ -168,11 +159,6 @@ func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary, dir: V
 	vs.text = _skill_title(skill)
 	info.text = main.text_db.plain("forecast.aoe.info", {"n": hits.size(), "dmg": max_dmg})
 	info.visible = true
-	# 暴击率以十字范围内第一个敌人为准（不同敌人技巧不同，取代表值）；命中率概念已隐藏
-	if hits.is_empty():
-		_hide_crit()
-	else:
-		_show_crit(caster, hits[0])
 
 
 ## 战斗预估：更新三栏内容。左卡=攻击方 attacker，右卡=受击方 target
@@ -183,7 +169,6 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 		return
 	if not skill.is_empty() and executor.has_effect(skill, "heal"):
 		vs.text = _skill_title(skill)
-		_hide_crit()  # 治疗不显示暴击
 		_update_card(atk_card, attacker, 0, "none")
 		var amount: int = mini(executor.heal_power_of(skill, attacker), target.max_hp - target.hp)
 		_update_card(def_card, target, amount, "heal")
@@ -193,17 +178,15 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 	if not skill.is_empty() and not executor.has_effect(skill, "damage") \
 			and not executor.has_effect(skill, "aoe_damage"):
 		vs.text = _skill_title(skill)
-		_hide_crit()
 		info.visible = false
 		_update_card(atk_card, attacker, 0, "none")
 		_update_card(def_card, target, 0, "no_damage")
 		return
-	# 伤害显示期望值（不乘暴击）——暴击在结算飘字阶段才揭晓，火纹传统
+	# 伤害显示期望值（暴击体系已整体移除 2026-11-20，结算无暴击分支）
 	# 正手：左 -> 右，右卡标注受到的伤害
 	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() \
 		else resolver.calc_skill_damage(attacker, target, executor.damage_params_of(skill))
 	vs.text = "VS" if skill.is_empty() else _skill_title(skill)
-	_show_crit(attacker, target)
 	# P2 护卫预告（2026-11-19 框架裁定）：普攻**与单体技能**将被同队护卫拦截时，中栏蓝白提示实际承伤者；
 	# 查询用 guard_for(target, false) 不消耗承伤次数；承伤伤害按护卫自身防御重算后显示在右卡（预估=结算）
 	info.visible = false
@@ -228,14 +211,7 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 		_update_card(atk_card, attacker, 0, "none")
 
 
-## 预估面板中栏：显示暴击率（橙色）；命中率概念对玩家隐藏（默认 100% 必中，不显示）
-func _show_crit(attacker: Unit, target: Unit) -> void:
-	crit.text = main.text_db.plain("forecast.crit", {"rate": resolver.crit_rate(attacker, target)})
-	crit.visible = true
-
-
-func _hide_crit() -> void:
-	crit.visible = false
+## 预估面板中栏：命中率/暴击率概念均已隐藏（必中、无暴击体系，2026-11-20）
 
 
 ## 技能标题：技能名 + MP 消耗标注（预估面板中栏用），如 "火球术 · MP3"；伤害类技能追加物理/法术标签

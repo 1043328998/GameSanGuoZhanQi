@@ -48,7 +48,6 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			saved_pattern = str(class_defs[str(udata.get("class", ""))].get("range_pattern", ""))
 		if saved_pattern != "":
 			u.range_pattern = Rules.norm_range_pattern(saved_pattern)
-		u.technique = int(udata.get("technique", u.technique))
 		u.level = int(udata.get("level", 1))
 		u.cls_name = str(udata.get("class", ""))
 		u.class_id = str(udata.get("class", ""))  # 能力表 key 一并还原（旧档无 class 则为空，能力不生效）
@@ -100,11 +99,11 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			var base: Dictionary = cdef.get("base", {})
 			var growth: Dictionary = cdef.get("growth", {})
 			for key: Variant in base:
-				# 键名归一：设计师侧 tec = 运行时 technique（生成端已统一写 technique，
-				# 此处兜底兼容未重新生成的旧 classes.json/手写 JSON）
-				var stat_key := "technique" if str(key) == "tec" else str(key)
-				if not eff.has(stat_key):
-					eff[stat_key] = int(round(float(base[key]) + float(growth.get(key, growth.get(stat_key, 0))) * (lv - 1)))
+				# technique/tec 已随暴击体系移除（2026-11-20）：base 里的旧键跳过，不进入装配
+				if str(key) == "tec" or str(key) == "technique":
+					continue
+				if not eff.has(str(key)):
+					eff[str(key)] = int(round(float(base[key]) + float(growth.get(key, 0)) * (lv - 1)))
 			# 成长线档位（growth.json 曲线，角色档案 growth.active 指定生效线）
 			var kit := collect_growth(eff.get("growth", {}), lv)
 			# 技能并集（保序去重）：显式 skills（角色档案/关卡 JSON）> 成长线档位授予
@@ -281,10 +280,16 @@ static func expand_character(udata: Dictionary) -> Dictionary:
 	for k: Variant in udata:  # 关卡显式字段覆盖档案默认值
 		eff[k] = udata[k]
 	# 关卡可临时切换生效成长线（精英怪变体入口）：growth_active 覆盖档案 growth.active；
-	# 注意同名杂兵共享一份档案，覆盖对同 id 所有副本同时生效
+	# 注意同名杂兵共享一份档案，覆盖对同 id 所有副本同时生效；
+	# 2026-11-20 三期修复：档案 lines 未引用该线时一并登记（否则 active 不在 lines = 空集，覆盖永不生效）
 	var ga := str(eff.get("growth_active", ""))
 	if ga != "" and typeof(eff.get("growth")) == TYPE_DICTIONARY:
-		(eff["growth"] as Dictionary)["active"] = ga
+		var gdict: Dictionary = eff["growth"]
+		gdict["active"] = ga
+		var glines: Array = gdict.get("lines", [])
+		if not glines.has(ga):
+			glines.append(ga)
+			gdict["lines"] = glines
 	eff.erase("growth_active")
 	# 阵营缺省映射：team_default 是档案默认值，关卡未显式给 team 时才生效
 	if not udata.has("team"):

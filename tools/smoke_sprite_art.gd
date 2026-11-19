@@ -2,7 +2,7 @@ extends SceneTree
 ## 冒烟：兵种编辑器立绘端口（classes.json sprite_art）运行时装配
 ## 覆盖：①已交付静态立绘的 10 个兵种全部 static 模式 → 忽略动画目录、静态单帧上战场
 ##      ②动画目录在（剑卫/策士/重骑/重盾）也被 static 跳过；无目录兵种照常
-##      ③未配置 sprite_art 的兵种（如 pugilist）→ auto，行为不变
+##      ③未配置 sprite_art 的兵种（如巨兽，2026-11-20 原武术家已移除）→ auto，行为不变
 ## 运行：Godot --headless --path . --script res://tools/smoke_sprite_art.gd
 ## 退出码 0 = 全部通过
 
@@ -43,12 +43,12 @@ func _initialize() -> void:
 			fails.append("%s static 模式静态贴图未显示" % cid)
 		u.queue_free()
 	# 未配置兵种保持 auto
-	var u0 := UnitFactory.spawn({"class": "pugilist", "x": 0, "y": 4, "team": "player"},
+	var u0 := UnitFactory.spawn({"class": "behemoth", "x": 0, "y": 4, "team": "player"},
 		board, units, class_defs, {}, {}, false)
 	if u0 == null:
-		fails.append("pugilist 出生失败")
+		fails.append("behemoth 出生失败")
 	elif u0.sprite_art != "auto":
-		fails.append("pugilist sprite_art=%s（期望 auto）" % u0.sprite_art)
+		fails.append("behemoth sprite_art=%s（期望 auto）" % u0.sprite_art)
 	if fails.is_empty():
 		print("sprite_art 装配冒烟：%d 兵种全部通过" % STATIC_CLASSES.size())
 		quit(0)

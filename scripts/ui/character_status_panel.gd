@@ -14,17 +14,17 @@ extends Node
 # 属性图标 id（IconDB.CATEGORY_STATS 目录）→ 中文名（2026-11-15：射程槽下线，
 # 新增 生命恢复/法力恢复；两恢复槽暂无正式图标，走首字兜底）
 const STAT_CN := {
-	"atk": "攻击", "def": "防御", "technique": "技巧", "move": "移动",
+	"atk": "攻击", "def": "防御", "range": "射程", "move": "移动",
 	"hp_regen": "生命恢复", "mp_regen": "法力恢复",
 }
-const STAT_IDS: Array[String] = ["atk", "def", "technique", "move", "hp_regen", "mp_regen"]
+const STAT_IDS: Array[String] = ["atk", "def", "range", "move", "hp_regen", "mp_regen"]
 
 # 槽位锚定表（相对中区容器；读自整合图像素 ÷ 有效画面 5412×1556）
 # 6 属性槽：左列 0.0448~0.4570，右列 0.5250~0.9563；三行 0.1285~0.2262 / 0.2596~0.3702 / 0.3933~0.4936
 const SLOT_COLS := [Vector2(0.0448, 0.4570), Vector2(0.5250, 0.9563)]
 const SLOT_ROWS := [Vector2(0.1285, 0.2262), Vector2(0.2596, 0.3702), Vector2(0.3933, 0.4936)]
-# 槽位排布（从左到右、从上到下）：攻/防｜技/移｜生命恢复/法力恢复（不再显示射程）
-const SLOT_STATS := [["atk", "technique", "hp_regen"], ["def", "move", "mp_regen"]]
+# 槽位排布（从左到右、从上到下）：攻/射程｜防/移｜生命恢复/法力恢复（技巧槽随暴击体系移除，换射程槽，2026-11-20）
+const SLOT_STATS := [["atk", "range", "hp_regen"], ["def", "move", "mp_regen"]]
 const ANCHOR_TALENT_CIRCLE := Vector4(0.0558, 0.5428, 0.2324, 0.7126)   # 天赋圆环
 const ANCHOR_TALENT_DESC := Vector4(0.2190, 0.5373, 0.9970, 0.7249)     # 天赋描述宽槽
 ## 底宽槽（0.7661~0.9280）：2026-11-08 起 = Buff 信息栏（ANCHOR_BARS 锚点沿用本常量）
@@ -208,7 +208,7 @@ func open_unit(u: Unit) -> void:
 	var mp_regen := 0
 	if u.max_mp > 0 and main != null and main.ai != null:
 		mp_regen = main.ai.mp_regen_amount(u)
-	var stats := {"atk": u.eff_atk(), "def": u.eff_def(), "technique": u.eff_technique(),
+	var stats := {"atk": u.eff_atk(), "def": u.eff_def(), "range": u.range,
 		"move": u.move, "hp_regen": u.hp_regen, "mp_regen": mp_regen}
 	for stat_id in STAT_IDS:
 		_stat_values[stat_id].text = str(stats[stat_id])
@@ -493,7 +493,7 @@ func _make_icon_chip(category: String, id: String, display_name: String,
 ## buff 效果文本：add → 攻+3；mul → 攻×1.2；顿号相连（stat 短称走 TextDB）
 func _buff_effect_text(bdef: Dictionary) -> String:
 	var stat_cn := {"atk": tr.plain("drawer.stat.atk.short"), "def": tr.plain("drawer.stat.def.short"),
-		"technique": tr.plain("drawer.stat.technique.short")}
+		"range": tr.plain("drawer.stat.range.short")}
 	var parts: Array[String] = []
 	for m: Variant in bdef.get("gameplay", {}).get("modifiers", []):
 		if typeof(m) != TYPE_DICTIONARY:

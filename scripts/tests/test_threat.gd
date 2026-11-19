@@ -83,16 +83,16 @@ func _restore_units(orig: Array[Unit]) -> void:
 
 # ---------------------------------------------------------------- 用例
 
-## 有效射程：fireball（range=2, mp=3, cd=2）——可用时 eff=2；冷却中 / MP 不足回退普攻 1
+## 有效射程：charged_shot（range=2, mp=2）——可用时 eff=2；冷却中 / MP 不足回退普攻 1
 func _test_eff_range() -> void:
 	print("[eff_range] 普攻 ∪ 可用主动单体技")
 	var u := _mk_unit(TEAM_ENEMY_C, Vector2i(6, 3), 1)
 	u.range = 1
 	_check(m.threat_map.eff_range_of(u) == 1, "无技能：eff = 普攻 1")
-	u.skills = ["fireball"]
+	u.skills = ["charged_shot"]
 	u.mp = 10
-	_check(m.threat_map.eff_range_of(u) == 2, "fireball 可用：eff = max(1, 2) = 2")
-	u.cooldowns = {"fireball": 2}
+	_check(m.threat_map.eff_range_of(u) == 2, "charged_shot 可用：eff = max(1, 2) = 2")
+	u.cooldowns = {"charged_shot": 2}
 	_check(m.threat_map.eff_range_of(u) == 1, "冷却中：eff 回退普攻 1")
 	u.cooldowns = {}
 	u.mp = 0

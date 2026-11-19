@@ -45,7 +45,7 @@ func _check(cond: bool, label: String) -> void:
 # ---------------------------------------------------------------- 路径映射
 
 func _test_path_mapping(db: IconDB) -> void:
-	_check(db.icon_path("skills", "fireball") == "res://assets/icons/skills/fireball.png",
+	_check(db.icon_path("skills", "fire_plan") == "res://assets/icons/skills/fire_plan.png",
 		"路径映射：技能图标路径")
 	_check(db.icon_path("buffs", "rage") == "res://assets/icons/buffs/rage.png",
 		"路径映射：buff 图标路径")
@@ -95,7 +95,7 @@ func _test_placeholder_color(db: IconDB) -> void:
 
 func _test_first_char(db: IconDB) -> void:
 	_check(db.first_char("狂暴") == "狂", "首字：CJK 取首字")
-	_check(db.first_char("fireball") == "f", "首字：ASCII 取首字")
+	_check(db.first_char("fire_plan") == "f", "首字：ASCII 取首字")
 	_check(db.first_char("") == "?", "首字：空串兜底 ?")
 
 # ---------------------------------------------------------------- 字段值分类（11-08，IconField 与测试共用口径）
@@ -111,7 +111,7 @@ func _test_classify() -> void:
 		"分类：_pool/<名> = POOL_PATH")
 	_check(IconDB.classify_value("🔥") == IconDB.ValueKind.GLYPH, "分类：emoji = GLYPH")
 	_check(IconDB.classify_value("主动") == IconDB.ValueKind.GLYPH, "分类：CJK 文本 = GLYPH")
-	_check(IconDB.classify_value("fireball") == IconDB.ValueKind.BARE_ID, "分类：ASCII slug = BARE_ID")
+	_check(IconDB.classify_value("fire_plan") == IconDB.ValueKind.BARE_ID, "分类：ASCII slug = BARE_ID")
 	_check(IconDB.classify_value("dead-shot_2") == IconDB.ValueKind.BARE_ID, "分类：带横线数字 slug = BARE_ID")
 
 

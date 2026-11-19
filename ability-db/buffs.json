@@ -109,31 +109,6 @@
   "updatedAt": "2026-11-19T23:30:00"
  },
  {
-  "category": "增益",
-  "createdAt": "2026-11-07T01:34:39",
-  "description": "2 回合内技巧 +3（暴击率提升）",
-  "gameplay": {
-   "modifiers": [
-    {
-     "op": "add",
-     "stat": "technique",
-     "value": 3.0
-    }
-   ]
-  },
-  "icon": "🎯",
-  "id": "focus",
-  "name": "专注",
-  "params": {
-   "duration": 2.0,
-   "stack": "replace"
-  },
-  "rarity": "普通",
-  "status": "enabled",
-  "tags": [],
-  "updatedAt": "2026-11-07T01:34:39"
- },
- {
   "category": "减益",
   "createdAt": "2026-11-08T10:50:00",
   "description": "行动结束时受到施加者【/攻击20%/】点伤害（持续1回合，下次行动结束时结算并到期，可叠加）",
@@ -272,28 +247,6 @@
   "icon": "🥀",
   "id": "enfeeble",
   "name": "无力",
-  "params": {
-   "debuff": true,
-   "duration": 1.0,
-   "stack": "replace"
-  },
-  "rarity": "普通",
-  "status": "enabled",
-  "tags": [
-   "减益"
-  ],
-  "updatedAt": "2026-11-08T10:50:00"
- },
- {
-  "category": "减益",
-  "createdAt": "2026-11-08T10:50:00",
-  "description": "无法暴击（持续1回合）",
-  "gameplay": {
-   "no_crit": true
-  },
-  "icon": "🌫️",
-  "id": "blind",
-  "name": "致盲",
   "params": {
    "debuff": true,
    "duration": 1.0,

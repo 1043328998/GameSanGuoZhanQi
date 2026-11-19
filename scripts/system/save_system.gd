@@ -70,7 +70,7 @@ func save_game(slot := 1) -> void:
 			"move": u.move,
 			"range": u.range,
 			"range_pattern": u.range_pattern,
-			"technique": u.technique,
+			"technique": 0,  # 暴击体系已移除，占位写 0 免 bump 存档版本（2026-11-20 读档忽略该键）
 			"skills": u.skills.duplicate(),
 			"talents": u.talents.duplicate(),
 			"cooldowns": u.cooldowns.duplicate(),
@@ -244,11 +244,16 @@ func load_battle_from_save(path := SAVE_PATH) -> Dictionary:
 	return battle
 
 
-## 保存按钮回调（系统菜单直连，槽位版）：busy/game_over 时按钮已禁用，这里再兜底——
+## 保存按钮回调（系统菜单直连，槽位版）：busy/game_over/阵亡演出中 时按钮已禁用，这里再兜底——
 ## 兜底必须给提示：静默跳过会让玩家误以为已存，下次读档才发现存的不是这局
 func on_save_pressed(slot := 1) -> void:
-	if main.busy or main.game_manager.game_over:
-		main._hint_extra = " · 行动结算中，稍后再存档" if main.busy else " · 终局后不可存档"
+	if main.busy or main.dying_count() > 0 or main.game_manager.game_over:
+		if main.busy:
+			main._hint_extra = " · 行动结算中，稍后再存档"
+		elif main.dying_count() > 0:
+			main._hint_extra = " · 阵亡演出中，稍后再存档"  # 尸体延迟出列中：快照会把演出中尸体存进战场
+		else:
+			main._hint_extra = " · 终局后不可存档"
 		main.hud.compose_hint(main._hint_extra)
 		return
 	save_game(slot)

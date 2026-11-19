@@ -26,8 +26,8 @@ func _initialize() -> void:
 		target.cooldowns[target.skills[0]] = 2
 	# 前插两个有正式图标的技能，验证圆形裁剪图标
 	if target != null:
-		target.skills.insert(0, "fireball")
-		target.skills.insert(1, "heal")
+		target.skills.insert(0, "fire_plan")
+		target.skills.insert(1, "emergency_supply")
 
 	if target != null:
 		main._select_unit(target)
