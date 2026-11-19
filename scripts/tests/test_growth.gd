@@ -124,40 +124,41 @@ func _test_spawn_grants() -> void:
 	var board := _mk_board()
 	var units: Array[Unit] = []
 
-	# chr_bow_soldier Lv5：角色固有 arrow_rain + 成长线档位 thunder_strike；天赋 steady_aim rank1
+	# chr_bow_soldier Lv5：角色固有 charged_shot + 成长线档位 thunder_strike；天赋 蓄势固有 + 档位瞄准 rank1
 	var u5 := UnitFactory.spawn({"team": "enemy", "character": "chr_bow_soldier", "level": 5, "x": 0, "y": 0},
 		board, units, class_defs, skill_defs, {}, false)
 	_check(u5 != null, "chr_bow_soldier Lv5 出生合法")
 	if u5 != null:
-		_check(u5.skills == ["arrow_rain", "thunder_strike"], "Lv5 固有 arrow_rain + 档位 thunder_strike（保序去重）")
-		_check(u5.talents == {"steady_aim": 1}, "Lv5 自动授予天赋 steady_aim rank1")
+		_check(u5.skills == ["charged_shot", "thunder_strike"], "Lv5 固有 charged_shot + 档位 thunder_strike（保序去重）")
+		_check(u5.talents == {"steady_shot": 1, "steady_aim": 1}, "Lv5 自动授予天赋 蓄势固有 + 档位瞄准 rank1")
 		_check(u5.cooldowns.has("thunder_strike"), "档位技能冷却初始化（可用）")
 		_check(u5.range_pattern == "hollow_diamond", "射程形状装配：弓兵 = hollow_diamond（职业定义）")
 		_check(u5.character_id == "chr_bow_soldier", "单位挂角色档案引用（存档还原用）")
 
-	# chr_bow_soldier Lv10：steady_aim 升到 rank2，新获 bloodlust
+	# chr_bow_soldier Lv10：steady_aim 升到 rank2，新获 bloodlust（蓄势固有不受影响）
 	var u10 := UnitFactory.spawn({"team": "enemy", "character": "chr_bow_soldier", "level": 10, "x": 1, "y": 0},
 		board, units, class_defs, skill_defs, {}, false)
-	_check(u10 != null and u10.talents == {"steady_aim": 2, "bloodlust": 1},
-		"Lv10 天赋升级：steady_aim rank2 + 新 bloodlust（跨档取最高 rank）")
+	_check(u10 != null and u10.talents == {"steady_shot": 1, "steady_aim": 2, "bloodlust": 1},
+		"Lv10 天赋升级：固有蓄势 + 档位瞄准 rank2 + 新 bloodlust（跨档取最高 rank）")
 
-	# chr_bow_soldier Lv4：未达档位 → 只有固有技能/天赋（steady_aim 是角色固有，不随档位）
+	# chr_bow_soldier Lv4：未达档位 → 只有固有技能/天赋（charged_shot + 蓄势）
 	var u4 := UnitFactory.spawn({"team": "enemy", "character": "chr_bow_soldier", "level": 4, "x": 2, "y": 0},
 		board, units, class_defs, skill_defs, {}, false)
-	_check(u4 != null and u4.skills == ["arrow_rain"] and u4.talents == {"steady_aim": 1},
-		"Lv4 未达档位：仅角色固有（arrow_rain + steady_aim），不授档位天赋")
+	_check(u4 != null and u4.skills == ["charged_shot"] and u4.talents == {"steady_shot": 1},
+		"Lv4 未达档位：仅角色固有（charged_shot + 蓄势），不授档位天赋")
 
-	# chr_heavy_guard：角色固有技能/天赋（原兵种 default_skills/talents 迁移口径）
+	# chr_heavy_guard：角色固有技能/天赋（2026-11-20 二期按设计表改口：紧急补给 + guard 天赋，
+	# 旧 sweep_strike 已随旧体系下线）
 	var hg := UnitFactory.spawn({"team": "enemy", "character": "chr_heavy_guard", "x": 3, "y": 0},
 		board, units, class_defs, skill_defs, {}, false)
-	_check(hg != null and hg.skills == ["sweep_strike"] and hg.talents == {"guard": 1},
-		"角色固有层：chr_heavy_guard = sweep_strike + guard（原兵种默认迁移）")
+	_check(hg != null and hg.skills == ["emergency_supply"] and hg.talents == {"guard": 1},
+		"角色固有层：chr_heavy_guard = emergency_supply + guard（设计表口径）")
 
 	# 关卡覆盖：等级 + 成长线生效线切换（growth_active）+ 队伍缺省映射
 	var ov := UnitFactory.spawn({"character": "chr_bow_soldier", "level": 10, "growth_active": "line_bow_soldier",
 		"x": 4, "y": 0}, board, units, class_defs, skill_defs, {}, false)
-	_check(ov != null and ov.talents == {"steady_aim": 2, "bloodlust": 1},
-		"关卡 growth_active 覆盖生效线（精英变体入口）")
+	_check(ov != null and ov.talents == {"steady_shot": 1, "steady_aim": 2, "bloodlust": 1},
+		"关卡 growth_active 覆盖生效线（精英变体入口；固有蓄势 + 档位瞄准/血怒并集）")
 	_check(ov != null and ov.team == "enemy", "关卡未给 team 时按档案 team_default 映射")
 
 	# 内联 class 直出（兼容路径）：无角色引用 = 无技能天赋
@@ -230,10 +231,10 @@ func _test_resolver_multi_defs() -> void:
 	_check(ds.size() == 1 and str(ds[0].get("type", "")) == "no_move_atk"
 		and int(ds[1 - 1].get("bonus", 0)) == 2, "defs_of = unit.talents 投影（rank 参数已注入）")
 
-	# light_charge（≥4 +2，角色固有迁移后单份）+ savage_charge rank3（移动≥1 +4）并存各自触发
+	# light_charge（≥4 +1，2026-11-20 设计表口径）+ savage_charge rank3（≥1 +4）并存各自触发
 	var cav := _mk_unit("light_cavalry", 9, {"light_charge": 1, "savage_charge": 3}, made)
 	cav.moved_cells = 4
-	_check(r.attack_bonus(cav, _mk_unit("light_infantry", 1, {}, made)) == 6, "冲锋并存：light_charge(≥4,+2) + savage rank3(≥1,+4) = 6")
+	_check(r.attack_bonus(cav, _mk_unit("light_infantry", 1, {}, made)) == 5, "冲锋并存：light_charge(≥4,+1) + savage rank3(≥1,+4) = 5")
 	cav.moved_cells = 2
 	_check(r.attack_bonus(cav, _mk_unit("light_infantry", 1, {}, made)) == 4, "移动 2 格仅 savage 生效（rank3 阈值降至 1）")
 

@@ -39,6 +39,7 @@ const FRAMEWORK_CLASS_IDS := [
 	"sword_warden", "heavy_guard", "lancer", "tactician", "bow_soldier",
 	"light_cavalry", "heavy_cavalry", "imperial_guard", "white_strategist",
 	"shenji_camp", "yulin_heavy_cavalry",
+	"xiandeng_huben", "beidi_huwei", "xiqiang_light_cavalry",  # 2026-11-20 二期：先登虎贲/北地虎卫/西羌轻骑
 ]
 
 var _table: Dictionary = {}

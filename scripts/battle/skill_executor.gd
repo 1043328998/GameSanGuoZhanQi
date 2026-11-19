@@ -62,6 +62,7 @@ func _init() -> void:
 		"breakthrough": Callable(self, "_fx_breakthrough"),
 		"swap": Callable(self, "_fx_swap"),
 		"dash_strike": Callable(self, "_fx_dash_strike"),
+		"def_plus_strike": Callable(self, "_fx_def_plus_strike"),
 	}
 
 
@@ -97,6 +98,9 @@ func validate_skill(def: Dictionary) -> Array:
 			"knockback":
 				if str(eff.get("to", "aoe_victims")) != "aoe_victims" and str(eff.get("to", "")) != "target":
 					errs.append("%s: knockback 未知 to '%s'" % [sid, eff.get("to", "")])
+			"def_plus_strike":
+				if not eff.has("plus"):
+					errs.append("%s: def_plus_strike 缺参数 plus（施法者防御加值）" % sid)
 	return errs
 
 
@@ -226,6 +230,61 @@ func has_effect(def: Dictionary, fid: String) -> bool:
 
 ## ---- 效果函数（技能功能枚举实现体；每个函数的参数即表 2 的"参数配置"） ----
 
+## def_plus_strike：先登（2026-11-20 框架技能）——对目标造成【施法者防御 + plus】点伤害（定点伤害，
+## 不再减目标防御，同旧席卷口径），并沿施法者→目标主导轴击退 knock_distance 格（逐格后退，停在最后
+## 合法格）；击退被阻挡（一格都退不了）时对目标施加 blocked_buff（脱力）1 回合。
+## 承伤与反击同 _fx_damage 口径：单体技能可被护卫承伤（伤害为定点值，承伤不改变数值）、承伤后护卫反击、
+## 击退作用于原目标站位（承伤不转移击退）、列阵免疫击退
+func _fx_def_plus_strike(ctx: SkillContext, params: Dictionary) -> void:
+	var t: Unit = ctx.main_target
+	if not (t is Unit) or not is_instance_valid(t) or t.hp <= 0:
+		return
+	var dmg := ctx.caster.eff_def() + int(params.get("plus", 2))
+	var victim := t
+	var guarded := false
+	if dmg > 0 and abilities != null:
+		var g: Unit = abilities.guard_for(t)
+		if g != t:
+			victim = g
+			guarded = true
+	var hit := resolver.strike(ctx.caster, victim, dmg, false, guarded)
+	await get_tree().create_timer(0.5).timeout
+	if hit and is_instance_valid(victim) and is_instance_valid(ctx.caster):
+		var cdmg := resolver.calc_counter(victim, ctx.caster)
+		if cdmg >= 0:
+			resolver.strike(victim, ctx.caster, cdmg, true)
+			await get_tree().create_timer(0.4).timeout
+	if hit and is_instance_valid(t) and t.hp > 0 and not t.has_buff_flag("knockback_immune"):
+		var dist := maxi(1, int(params.get("knock_distance", 1)))
+		var from := ctx.caster.anchor_cell()
+		var tc := t.anchor_cell()
+		var d := tc - from
+		var dir := Vector2i(signi(d.x), 0) if absi(d.x) >= absi(d.y) else Vector2i(0, signi(d.y))
+		if dir != Vector2i.ZERO:
+			var dest := tc
+			for i: int in dist:
+				var nxt: Vector2i = dest + dir
+				if not Rules.birth_valid(nxt, t.size, board, units):
+					break
+				dest = nxt
+			if dest != tc:
+				t.position = board.grid_to_world(dest)
+				t.face_toward(from)
+				vfx.spawn_buff_text(t.position, "击退", true)
+			else:
+				# 击退被阻挡：伤害照算、击退中止（默认规则页）——施加脱力
+				var bid := str(params.get("blocked_buff", ""))
+				if bid != "" and buff_defs.has(bid):
+					var bdef: Dictionary = buff_defs[bid]
+					t.add_buff(bdef, ctx.caster.unit_name, ctx.caster)
+					vfx.spawn_buff_text(t.position, str(bdef.get("name", bid)), true)
+					vfx.flash_status(t, true)
+					hp_changed.emit(t)
+	if abilities != null:
+		abilities.notify_deaths([t, victim, ctx.caster], ctx.caster)
+	dead_cleanup.emit([t, victim, ctx.caster])
+
+
 ## damage：单体伤害（现 kind=damage 平移，行为逐条等价）——
 ## 命中/暴击独立掷骰 → 伤害 → 停 0.5s → 反击链（counter 参数默认 true；目标够不着 = 无反击）→ 停 0.4s
 ## 可选参数：buff_if_below + below_ratio —— 命中后目标气血比例 ≤ below_ratio 则施加指定 buff（疑兵之计）
@@ -249,6 +308,8 @@ func _fx_damage(ctx: SkillContext, params: Dictionary) -> void:
 		if cdmg >= 0:
 			resolver.strike(victim, ctx.caster, cdmg, true)
 			await get_tree().create_timer(0.4).timeout
+	if abilities != null and hit:
+		await abilities.on_skill_landed(ctx.caster, t)  # 剑卫/大内近卫"使用技能后"追击（followup_lowest）
 	_apply_conditional_buff(ctx, t, params)
 	if abilities != null:
 		abilities.notify_deaths([t, victim, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
@@ -283,8 +344,11 @@ func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 	var victims: Array = []
 	if bool(params.get("friendly_fire", false)):
 		var area := targeting.aoe_area_cells(ctx.caster, ctx.skill_def, center)
+		var except_self := bool(params.get("except_self", false))  # 斩马：不分敌我但不含自身
 		for u: Unit in units:
 			if not is_instance_valid(u) or u.hp <= 0:
+				continue
+			if except_self and u == ctx.caster:
 				continue
 			for f: Vector2i in u.footprint_cells():
 				if area.has(f):
@@ -309,6 +373,8 @@ func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 	# 第二遍同一帧统一结算 + 飘字（同步弹出）
 	for r: Array in results:
 		resolver.strike(ctx.caster, r[0], r[1], false)
+	if abilities != null and not results.is_empty():
+		await abilities.on_skill_landed(ctx.caster, ctx.main_target if ctx.main_target is Unit else null)  # 斩马等"使用技能后"追击
 	await get_tree().create_timer(0.3).timeout
 	# 阵亡统一移除（aoe 不触发反击）；friendly_fire 时友军伤亡同在本列表清理（dead_cleanup 只清 hp<=0）
 	if abilities != null:
@@ -386,6 +452,8 @@ func _fx_knockback(ctx: SkillContext, params: Dictionary) -> void:
 	var from := ctx.caster.anchor_cell()
 	for t: Unit in targets:
 		if not is_instance_valid(t) or t.hp <= 0:
+			continue
+		if t.has_buff_flag("knockback_immune"):  # 列阵（2026-11-20 框架）：无法被击退
 			continue
 		var tc := t.anchor_cell()
 		var d := tc - from
@@ -479,7 +547,7 @@ func _fx_apply_buff(ctx: SkillContext, params: Dictionary) -> void:
 
 
 ## swap（移形换位，2026-11-19 框架技能）：与主目标（敌方/友方任一，target=unit_any）交换站位，
-## 并恢复自身 power 点 HP（=设计"恢复2点"×4）。双方须为 1×1（大体型站位交换语义未定，越界 push_error 跳过）；
+## 并恢复自身 power 点 HP（设计"恢复2点"，power=2）；双方须为 1×1（大体型站位交换语义未定，越界 push_error 跳过）；
 ## 换位无伤害、不触发反击、不触发承伤
 func _fx_swap(ctx: SkillContext, params: Dictionary) -> void:
 	var t: Unit = ctx.main_target

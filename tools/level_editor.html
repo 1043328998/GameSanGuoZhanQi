@@ -201,7 +201,9 @@
     { id: "breakthrough_dash", name: "突破", type: "active", mp_cost: 4, desc: "沿面向突刺5格：穿越的所有单位受到【/攻击-1/】点伤害（不分敌我），停在最后空格" },
     { id: "pierce", name: "对穿", type: "active", mp_cost: 4, desc: "对面向直线2格内敌方造成【/攻击/】点伤害，之后每个单位伤害-1（最低为0）" },
     { id: "horse_cleave", name: "斩马", type: "active", mp_cost: 4, desc: "对目标造成【/攻击/】点伤害，施加【断足】状态1回合（移动力-1）" },
-    { id: "mp_regen_1", name: "法力恢复+1", type: "passive", mp_cost: 0, desc: "每回合 MP 回复 +1（被动）" }
+    { id: "mp_regen_1", name: "法力恢复+1", type: "passive", mp_cost: 0, desc: "每回合 MP 回复 +1（被动）" },
+    { id: "xian_deng", name: "先登", type: "active", mp_cost: 4, desc: "对目标造成【防御+2】点伤害并击退1格，若目标被阻挡则施加【脱力】1回合" },
+    { id: "lie_zhen", name: "列阵", type: "active", mp_cost: 3, desc: "自身获得【列阵】1回合（防御+1，无法被击退）" }
   ];
   // <<< CATALOG:skills
   // 职业目录：由 tools/sync_catalogs.py 从 data/classes.json 单向生成（锚点区内勿手改）
@@ -229,7 +231,10 @@
     { id: "imperial_guard", name: "大内近卫" },
     { id: "white_strategist", name: "白羽谋臣" },
     { id: "shenji_camp", name: "神机大营" },
-    { id: "yulin_heavy_cavalry", name: "羽林重骑" }
+    { id: "yulin_heavy_cavalry", name: "羽林重骑" },
+    { id: "xiandeng_huben", name: "先登虎贲" },
+    { id: "beidi_huwei", name: "北地虎卫" },
+    { id: "xiqiang_light_cavalry", name: "西羌轻骑" }
   ];
   // <<< CATALOG:classes
 

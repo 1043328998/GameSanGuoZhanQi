@@ -14,10 +14,11 @@ const TYPE_FILES := {"talent": "talents.json", "skill": "skills.json", "buff": "
 # ---- 枚举清单（增删 = 注册表实现 + 规范文档 + 本清单三处同步；配置错名加载即报错）----
 const ABILITY_TYPES := ["no_move_atk", "charge", "charge_per_step", "anti_cavalry", "re_action", "bonus_move",
 	"full_hp_skill_dmg", "debuff_bonus", "end_action_heal",
-	"evil_genius", "exotic_arrow", "post_skill_heal", "kill_re_action", "swap_position", "ignore_def"]
-const TRIGGER_FUNCS := ["guard", "followup_damage", "splash_damage", "knockback"]
+	"evil_genius", "exotic_arrow", "post_skill_heal", "kill_re_action", "swap_position", "ignore_def",
+	"counter_up", "charge_heal"]
+const TRIGGER_FUNCS := ["guard", "followup_damage", "followup_lowest", "splash_damage", "knockback"]
 const SKILL_FUNCS := ["damage", "aoe_damage", "heal", "aoe_heal", "apply_buff", "shield", "knockback", "breakthrough",
-	"swap", "dash_strike"]
+	"swap", "dash_strike", "def_plus_strike"]
 const PASSIVE_KINDS := ["stat_boost", "mp_regen"]
 const TARGETS := ["unit_enemy", "unit_ally", "unit_any", "cell_ground", "unit_enemy_cell", "self", "cell_empty"]
 const AREAS := ["cross", "ring", "diamond", "line", "line_wide"]

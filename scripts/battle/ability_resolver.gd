@@ -58,6 +58,7 @@ class AbilityContext:
 func _init() -> void:
 	_registry = {
 		"followup_damage": Callable(self, "_fx_followup_damage"),
+		"followup_lowest": Callable(self, "_fx_followup_lowest"),
 		"splash_damage": Callable(self, "_fx_splash_damage"),
 		"knockback": Callable(self, "_fx_knockback"),
 	}
@@ -293,13 +294,16 @@ func notify_deaths(dead_list: Array, killer: Unit) -> void:
 				break
 
 
-## 反击加成（calc_counter 内调用）：反骑单位反击+固定值，对骑兵反击+强化值，多条求和
+## 反击加成（calc_counter 内调用）：反骑单位反击+固定值，对骑兵反击+强化值；枪林（counter_up）
+## 无条件反击+固定值——多条求和（2026-11-20 框架：北地虎卫/枪卫被动）
 func counter_bonus(defender: Unit, striker: Unit) -> int:
 	var bonus := 0
 	for d: Dictionary in defs_of(defender):
-		if str(d.get("type", "")) != "anti_cavalry":
-			continue
-		bonus += int(d.get("cavalry_bonus" if _is_cavalry(striker, d) else "bonus", 0))
+		match str(d.get("type", "")):
+			"anti_cavalry":
+				bonus += int(d.get("cavalry_bonus" if _is_cavalry(striker, d) else "bonus", 0))
+			"counter_up":
+				bonus += int(d.get("bonus", 0))
 	return bonus
 
 
@@ -395,6 +399,32 @@ func on_attack_landed(attacker: Unit, target: Unit, victim: Unit, landed: bool) 
 		ctx.victim = victim
 		ctx.landed = landed
 		await fn.call(ctx, eff)
+	# 千里奔袭（2026-11-20 框架，charge_heal）：主动攻击命中后，本回合移动 ≥ threshold 恢复 heal 点 HP
+	for d: Dictionary in defs_of(attacker):
+		if str(d.get("type", "")) == "charge_heal":
+			if attacker.moved_cells >= int(d.get("threshold", 0)):
+				var before_hp: int = attacker.hp
+				attacker.heal(int(d.get("heal", 0)))
+				vfx.spawn_heal_text(attacker.position, attacker.hp - before_hp)
+				hp_changed.emit(attacker)
+
+
+## 技能结算后能力入口（skill_executor 伤害类效果收尾调用，2026-11-20 框架）：
+## 只触发 followup_lowest（剑卫/大内近卫"主动攻击【或使用技能】后"追击）——
+## 溅射/击退类已由技能自身 effects 表达，不经此处，防双触发
+func on_skill_landed(caster: Unit, main_target: Unit) -> void:
+	if not is_instance_valid(caster):
+		return
+	for eff: Variant in _effects_of(caster):
+		if typeof(eff) != TYPE_DICTIONARY or str(eff.get("func", "")) != "followup_lowest":
+			continue
+		var fn: Callable = _registry.get("followup_lowest", Callable())
+		var ctx := AbilityContext.new()
+		ctx.attacker = caster
+		ctx.target = main_target if main_target is Unit else null
+		ctx.victim = ctx.target
+		ctx.landed = true
+		await fn.call(ctx, eff)
 
 
 ## ---- 效果函数（触发类能力实现体；每个函数的参数即 effects 表里的字段） ----
@@ -410,6 +440,30 @@ func _fx_followup_damage(ctx: AbilityContext, params: Dictionary) -> void:
 	vfx.spawn_damage_text(t.position, fixed, false, false, false)
 	t.take_damage(fixed)
 	flash_and_emit(t)
+	await get_tree().create_timer(0.3).timeout
+
+
+## followup_lowest：追击（斩马式，2026-11-20 框架）——行动方【自身周围 Chebyshev ≤ radius 内
+## HP 最低的敌方】追加 fixed 点固定伤害（无视防御，不可暴击；目标与主目标可以不是同一单位）
+func _fx_followup_lowest(ctx: AbilityContext, params: Dictionary) -> void:
+	var fixed := int(params.get("fixed", 0))
+	var radius := int(params.get("radius", 1))
+	if fixed <= 0:
+		return
+	var ac := ctx.attacker.anchor_cell()
+	var best: Unit = null
+	for u: Unit in units:
+		if not is_instance_valid(u) or u.team == ctx.attacker.team or u.hp <= 0:
+			continue
+		var c := u.anchor_cell()
+		if maxi(absi(c.x - ac.x), absi(c.y - ac.y)) <= radius:
+			if best == null or u.hp < best.hp:
+				best = u
+	if best == null:
+		return
+	vfx.spawn_damage_text(best.position, fixed, false, false, false)
+	best.take_damage(fixed)
+	flash_and_emit(best)
 	await get_tree().create_timer(0.3).timeout
 
 
@@ -448,6 +502,9 @@ func _fx_knockback(ctx: AbilityContext, params: Dictionary) -> void:
 	var dist := int(params.get("distance", 1))
 	var threshold := int(params.get("threshold", 0))
 	if threshold > 0 and ctx.attacker.moved_cells < threshold:
+		return
+	# 列阵（2026-11-20 框架 buff "knockback_immune"）：无法被击退
+	if t.has_buff_flag("knockback_immune"):
 		return
 	var from := ctx.attacker.anchor_cell()
 	var tc := t.anchor_cell()

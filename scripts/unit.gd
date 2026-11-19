@@ -1110,6 +1110,15 @@ func has_buff(bid: String) -> bool:
 	return false
 
 
+## 是否携带带指定 gameplay 标记的 buff（2026-11-20 框架：列阵"knockback_immune"击退免疫判定用）；
+## "移除"类标记不查本函数——统一走 combat_resolver.strike 的 remove_on 口径（无力/罡气同款）
+func has_buff_flag(key: String) -> bool:
+	for b: BattleBuff in buffs:
+		if b.def.get("gameplay", {}).has(key):
+			return true
+	return false
+
+
 ## 身上减益类 buff 数量（params.debuff=true；咒法"目标每携带1个负面状态"判定用）
 func count_debuffs() -> int:
 	var n := 0

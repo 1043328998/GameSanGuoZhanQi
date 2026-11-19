@@ -405,5 +405,58 @@
   "status": "enabled",
   "tags": [],
   "updatedAt": "2026-11-20T00:10:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-20T01:20:00",
+  "updatedAt": "2026-11-20T01:20:00",
+  "description": "攻击-2（造成伤害后移除）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "atk",
+     "value": -2.0
+    }
+   ],
+   "remove_on": "deal_damage"
+  },
+  "icon": "🥀",
+  "id": "exhaustion",
+  "name": "脱力",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "refresh"
+  },
+  "rarity": "",
+  "status": "enabled",
+  "tags": []
+ },
+ {
+  "category": "增益",
+  "createdAt": "2026-11-20T01:20:00",
+  "updatedAt": "2026-11-20T01:20:00",
+  "description": "防御+1，无法被击退",
+  "gameplay": {
+   "knockback_immune": true,
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "def",
+     "value": 1.0
+    }
+   ]
+  },
+  "icon": "🛡️",
+  "id": "formation",
+  "name": "列阵",
+  "params": {
+   "duration": 1.0,
+   "stack": "refresh"
+  },
+  "rarity": "",
+  "status": "enabled",
+  "tags": []
  }
 ]

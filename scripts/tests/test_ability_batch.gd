@@ -83,14 +83,19 @@ func _test_catalog_valid() -> void:
 		"physician": ["heal_touch", "reinforce", "inspire_cast"],
 		"light_cavalry": [], "raider_cavalry": ["execute"],
 		"heavy_cavalry": [],
-		"imperial_guard": ["emergency_supply", "displacement"],
+		"imperial_guard": ["horse_cleave", "displacement"],
 		"white_strategist": ["fire_plan", "supply_pack", "huge_wave", "sinister_scheme"],
 		"shenji_camp": ["charged_shot", "arrow_rain"],
 		"yulin_heavy_cavalry": ["breakthrough_dash"],
+		"xiandeng_huben": ["xian_deng", "emergency_supply"],
+		"beidi_huwei": ["pierce", "lie_zhen"],
+		"xiqiang_light_cavalry": [],
 	}
 	var need_talents := {"lancer": ["cavalry_hunter"], "long_bowman": ["piercing_aim"],
 		"curser": ["curse_weaving"], "physician": ["support_aura"],
-		"light_cavalry": ["light_charge"], "white_strategist": ["arcane_insight"]}
+		"light_cavalry": ["raid_charge"], "white_strategist": ["arcane_insight"],
+		"xiandeng_huben": [], "beidi_huwei": ["cavalry_hunter", "spear_forest"],
+		"xiqiang_light_cavalry": ["raid_charge", "raid_rush", "jie_sha"]}
 	for cid: String in need_skills:
 		var rid := "chr_%s" % cid
 		if not chars.has(rid):

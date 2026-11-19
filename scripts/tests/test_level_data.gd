@@ -641,17 +641,21 @@ func _test_class_catalog_sync() -> void:
 	_check(not ids.has("titan") and not ids.has("behemoth") and not ids.has("golem"),
 		"泰坦/巨兽/魔像为保留档案（不在新体系集）")
 	var classes: Variant = LevelData.load_json("res://data/classes.json")
-	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 23, "classes.json 23 个（16 评级档 + 4 v6 玩家专属 + 3 大体型保留档案）")
+	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 26, "classes.json 26 个（16 评级档 + 4 v6 玩家专属 + 3 v6 通用 + 3 大体型保留档案）")
 	var bad_shape := 0
-	var legacy_count := 0
 	for c: Variant in classes:
 		if typeof(c) != TYPE_DICTIONARY or not c.has("id") or not c.has("name") \
 				or typeof(c.get("base")) != TYPE_DICTIONARY:
 			bad_shape += 1
-		elif not ids.has(str(c["id"])):
-			legacy_count += 1
 	_check(bad_shape == 0, "职业条目齐备 id/name/base")
-	_check(legacy_count == 3, "保留档案恰 3 个：巨兽/魔像/泰坦（class_grades.json 之外标注·旧）")
+	var outside: Array = []
+	for c: Variant in classes:
+		if typeof(c) == TYPE_DICTIONARY and c.has("id") and not ids.has(str(c["id"])):
+			outside.append(str(c["id"]))
+	outside.sort()
+	_check(outside == ["behemoth", "beidi_huwei", "golem", "imperial_guard", "shenji_camp", "titan",
+			"white_strategist", "xiandeng_huben", "xiqiang_light_cavalry", "yulin_heavy_cavalry"],
+		"class_grades.json 之外恰 10 个：4 v6 玩家专属 + 3 v6 通用 + 3 大体型保留档案")
 	# Lv1 预览：新体系 tec 键与保留档案 technique 键同口径；蓝/技随新数值口径入列
 	var by_id := {}
 	for c: Variant in classes:

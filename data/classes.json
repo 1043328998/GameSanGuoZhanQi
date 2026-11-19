@@ -39,7 +39,7 @@
   "effects": [
    {
 	"func": "guard",
-	"radius": 2.0
+	"radius": 1.0
    }
   ]
  },
@@ -53,12 +53,19 @@
    "def": 1,
    "move": 3,
    "range": 1,
-   "technique": 10
+   "technique": 10,
+   "mp_regen": 2
   },
   "growth": {},
   "range_pattern": "diamond",
   "sprite_art": "static",
-  "effects": []
+  "effects": [
+   {
+	"fixed": 1.0,
+	"func": "followup_lowest",
+	"radius": 1.0
+   }
+  ]
  },
  {
   "id": "pugilist",
@@ -374,7 +381,13 @@
   "growth": {},
   "range_pattern": "diamond",
   "sprite_art": "static",
-  "effects": []
+  "effects": [
+   {
+	"fixed": 1.0,
+	"func": "followup_lowest",
+	"radius": 1.0
+   }
+  ]
  },
  {
   "id": "white_strategist",
@@ -429,10 +442,68 @@
   "sprite_art": "static",
   "effects": [
    {
-	"func": "knockback",
 	"distance": 1.0,
+	"func": "knockback",
 	"threshold": 4.0
    }
   ]
+ },
+ {
+  "id": "xiandeng_huben",
+  "name": "先登虎贲",
+  "base": {
+   "hp": 10,
+   "mp": 4,
+   "atk": 4,
+   "def": 2,
+   "move": 3,
+   "range": 1,
+   "technique": 10,
+   "mp_regen": 1
+  },
+  "growth": {},
+  "range_pattern": "diamond",
+  "sprite_art": "static",
+  "effects": [
+   {
+	"func": "guard",
+	"radius": 2.0
+   }
+  ]
+ },
+ {
+  "id": "beidi_huwei",
+  "name": "北地虎卫",
+  "base": {
+   "hp": 12,
+   "mp": 4,
+   "atk": 4,
+   "def": 1,
+   "move": 2,
+   "range": 2,
+   "technique": 10,
+   "mp_regen": 1
+  },
+  "growth": {},
+  "range_pattern": "cross",
+  "sprite_art": "static",
+  "effects": []
+ },
+ {
+  "id": "xiqiang_light_cavalry",
+  "name": "西羌轻骑",
+  "base": {
+   "hp": 8,
+   "mp": 0,
+   "atk": 5,
+   "def": 0,
+   "move": 5,
+   "range": 1,
+   "technique": 10
+  },
+  "growth": {},
+  "range_pattern": "diamond",
+  "sprite_art": "static",
+  "effects": []
  }
 ]
