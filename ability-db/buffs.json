@@ -1,357 +1,409 @@
 [
-  {
-    "category": "增益",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "3 回合内攻击 +3",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "atk",
-          "value": 3.0
-        }
-      ]
-    },
-    "icon": "😡",
-    "id": "rage",
-    "name": "狂暴",
-    "params": {
-      "duration": 3.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-07T01:34:39"
+ {
+  "category": "增益",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "3 回合内攻击 +3",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "atk",
+     "value": 3.0
+    }
+   ]
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "2 回合内防御 -2",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "def",
-          "value": -2.0
-        }
-      ]
-    },
-    "icon": "🥀",
-    "id": "weaken",
-    "name": "削弱",
-    "params": {
-      "debuff": true,
-      "duration": 2.0,
-      "stack": "refresh"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-07T01:34:39"
+  "icon": "😡",
+  "id": "rage",
+  "name": "狂暴",
+  "params": {
+   "duration": 3.0,
+   "stack": "replace"
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "1 回合内防御 -2（仅覆盖本次交战，敌方回合开始即到期）",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "def",
-          "value": -2.0
-        }
-      ]
-    },
-    "icon": "🔨",
-    "id": "armor_break",
-    "name": "破甲",
-    "params": {
-      "debuff": true,
-      "duration": 1.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-07T01:34:39"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "2 回合内防御 -2",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "def",
+     "value": -2.0
+    }
+   ]
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "2 回合内攻击 -3（战后遗留，重复施加刷新持续时间）",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "atk",
-          "value": -3.0
-        }
-      ]
-    },
-    "icon": "🍂",
-    "id": "wither",
-    "name": "虚弱",
-    "params": {
-      "debuff": true,
-      "duration": 2.0,
-      "stack": "refresh"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-07T01:34:39"
+  "icon": "🥀",
+  "id": "weaken",
+  "name": "削弱",
+  "params": {
+   "debuff": true,
+   "duration": 2.0,
+   "stack": "refresh"
   },
-  {
-    "category": "增益",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "2 回合内技巧 +3（暴击率提升）",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "technique",
-          "value": 3.0
-        }
-      ]
-    },
-    "icon": "🎯",
-    "id": "focus",
-    "name": "专注",
-    "params": {
-      "duration": 2.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-07T01:34:39"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "1 回合内防御 -2（仅覆盖本次交战，敌方回合开始即到期）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "def",
+     "value": -2.0
+    }
+   ]
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "行动结束时受到施加者【/攻击20%/】点伤害（持续1回合，下次行动结束时结算并到期，可叠加）",
-    "gameplay": {
-      "dot": {
-        "scale": 0.2
-      }
-    },
-    "icon": "🔥",
-    "id": "fire_blaze",
-    "name": "火炎",
-    "params": {
-      "debuff": true,
-      "duration": 1.0,
-      "max_stack": 3.0,
-      "stack": "stack"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-08T12:08:00"
+  "icon": "🔨",
+  "id": "armor_break",
+  "name": "破甲",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "replace"
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "移动力 -1（持续2回合，重复施加刷新）",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "move",
-          "value": -1.0
-        }
-      ]
-    },
-    "icon": "🕸️",
-    "id": "slow",
-    "name": "迟滞",
-    "params": {
-      "debuff": true,
-      "duration": 2.0,
-      "stack": "refresh"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-08T10:50:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "1 回合内攻击 -1（重复施加刷新持续时间）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "atk",
+     "value": -1.0
+    }
+   ]
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "攻击 -3（攻击后移除）",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "atk",
-          "value": -3.0
-        }
-      ],
-      "remove_on": "attack"
-    },
-    "icon": "🪓",
-    "id": "blunt_edge",
-    "name": "钝刃",
-    "params": {
-      "debuff": true,
-      "duration": 1.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-08T10:50:00"
+  "icon": "🍂",
+  "id": "wither",
+  "name": "虚弱",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "refresh"
   },
-  {
-    "category": "增益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "攻击 +3（攻击后移除）",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "atk",
-          "value": 3.0
-        }
-      ],
-      "remove_on": "attack"
-    },
-    "icon": "⚔️",
-    "id": "keen_edge",
-    "name": "锐意",
-    "params": {
-      "duration": 3.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-19T23:30:00"
+ },
+ {
+  "category": "增益",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "2 回合内技巧 +3（暴击率提升）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "technique",
+     "value": 3.0
+    }
+   ]
   },
-  {
-    "category": "增益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "受到的下一次伤害 -50%（受到伤害后移除）",
-    "gameplay": {
-      "dmg_taken_mul": 0.5,
-      "remove_on": "take_damage"
-    },
-    "icon": "🛡️",
-    "id": "aegis",
-    "name": "罡气",
-    "params": {
-      "duration": 3.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+  "icon": "🎯",
+  "id": "focus",
+  "name": "专注",
+  "params": {
+   "duration": 2.0,
+   "stack": "replace"
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "造成的伤害 -50%（造成伤害后移除）",
-    "gameplay": {
-      "dmg_dealt_mul": 0.5,
-      "remove_on": "deal_damage"
-    },
-    "icon": "🥀",
-    "id": "enfeeble",
-    "name": "无力",
-    "params": {
-      "debuff": true,
-      "duration": 1.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-08T10:50:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "行动结束时受到施加者【/攻击20%/】点伤害（持续1回合，下次行动结束时结算并到期，可叠加）",
+  "gameplay": {
+   "dot": {
+    "scale": 0.2
+   }
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "无法暴击（持续1回合）",
-    "gameplay": {
-      "no_crit": true
-    },
-    "icon": "🌫️",
-    "id": "blind",
-    "name": "致盲",
-    "params": {
-      "debuff": true,
-      "duration": 1.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-08T10:50:00"
+  "icon": "🔥",
+  "id": "fire_blaze",
+  "name": "火炎",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "max_stack": 3.0,
+   "stack": "stack"
   },
-  {
-    "category": "减益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "无法移动（受到伤害后移除）",
-    "gameplay": {
-      "no_move": true,
-      "remove_on": "take_damage"
-    },
-    "icon": "🎭",
-    "id": "ruse",
-    "name": "疑兵之计",
-    "params": {
-      "debuff": true,
-      "duration": 1.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "减益"
-    ],
-    "updatedAt": "2026-11-08T10:50:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-08T12:08:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "移动力 -1（持续2回合，重复施加刷新）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "move",
+     "value": -1.0
+    }
+   ]
   },
-  {
-    "category": "增益",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "移动力 +1（持续2回合）",
-    "gameplay": {
-      "modifiers": [
-        {
-          "op": "add",
-          "stat": "move",
-          "value": 1.0
-        }
-      ]
-    },
-    "icon": "🚩",
-    "id": "inspire",
-    "name": "振奋",
-    "params": {
-      "duration": 2.0,
-      "stack": "replace"
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
-  }
+  "icon": "🕸️",
+  "id": "slow",
+  "name": "迟滞",
+  "params": {
+   "debuff": true,
+   "duration": 2.0,
+   "stack": "refresh"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "攻击 -3（攻击后移除）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "atk",
+     "value": -3.0
+    }
+   ],
+   "remove_on": "attack"
+  },
+  "icon": "🪓",
+  "id": "blunt_edge",
+  "name": "钝刃",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "replace"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "增益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "攻击 +3（攻击后移除）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "atk",
+     "value": 3.0
+    }
+   ],
+   "remove_on": "attack"
+  },
+  "icon": "⚔️",
+  "id": "keen_edge",
+  "name": "锐意",
+  "params": {
+   "duration": 3.0,
+   "stack": "replace"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "增益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "受到的下一次伤害 -50%（受到伤害后移除）",
+  "gameplay": {
+   "dmg_taken_mul": 0.5,
+   "remove_on": "take_damage"
+  },
+  "icon": "🛡️",
+  "id": "aegis",
+  "name": "罡气",
+  "params": {
+   "duration": 3.0,
+   "stack": "replace"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "造成的伤害 -50%（造成伤害后移除）",
+  "gameplay": {
+   "dmg_dealt_mul": 0.5,
+   "remove_on": "deal_damage"
+  },
+  "icon": "🥀",
+  "id": "enfeeble",
+  "name": "无力",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "replace"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "无法暴击（持续1回合）",
+  "gameplay": {
+   "no_crit": true
+  },
+  "icon": "🌫️",
+  "id": "blind",
+  "name": "致盲",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "replace"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "无法移动（受到伤害后移除）",
+  "gameplay": {
+   "no_move": true,
+   "remove_on": "take_damage"
+  },
+  "icon": "🎭",
+  "id": "ruse",
+  "name": "疑兵之计",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "replace"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "减益"
+  ],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "增益",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "移动力 +1（持续2回合）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "move",
+     "value": 1.0
+    }
+   ]
+  },
+  "icon": "🚩",
+  "id": "inspire",
+  "name": "振奋",
+  "params": {
+   "duration": 2.0,
+   "stack": "replace"
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-19T00:00:00",
+  "description": "防御-1（Def 允许为负，受到伤害增加）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "def",
+     "value": -1.0
+    }
+   ]
+  },
+  "icon": "🔻",
+  "id": "sunder_armor",
+  "name": "碎甲",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "replace"
+  },
+  "rarity": "",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-19T23:30:00"
+ },
+ {
+  "category": "减益",
+  "createdAt": "2026-11-20T00:10:00",
+  "description": "移动力-1（持续1回合，重复施加刷新）",
+  "gameplay": {
+   "modifiers": [
+    {
+     "op": "add",
+     "stat": "move",
+     "value": -1.0
+    }
+   ]
+  },
+  "icon": "🦵",
+  "id": "maim",
+  "name": "断足",
+  "params": {
+   "debuff": true,
+   "duration": 1.0,
+   "stack": "refresh"
+  },
+  "rarity": "",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-20T00:10:00"
+ }
 ]

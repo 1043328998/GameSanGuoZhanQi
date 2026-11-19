@@ -56,16 +56,22 @@ func is_area_skill(def: Dictionary) -> bool:
 	return false
 
 
-## 是否方向性自身技：首个带 area 参数的效果形状为 line/line_wide（面积随施法者面向变化）。
-## 巨浪/混元脚/突刺类——玩家侧需"先选自身四向之一再施法"的交互（2026-11-08），AI 侧按四向取最优
+## 是否方向性自身技：首个带 area 参数的效果形状为 line/line_wide（面积随施法者面向变化），
+## 或首条效果 func = dash_strike（突破类贯穿突刺，2026-11-19）——玩家侧需"先选自身四向之一再施法"的交互
 func is_directional_skill(def: Dictionary) -> bool:
 	for eff: Variant in def.get("gameplay", {}).get("effects", []):
-		if typeof(eff) == TYPE_DICTIONARY and eff.has("area"):
+		if typeof(eff) != TYPE_DICTIONARY:
+			continue
+		if str(eff.get("func", "")) == "dash_strike":
+			return true
+		if eff.has("area"):
 			return ["line", "line_wide"].has(str(eff.get("area")))
 	return false
 
 
 ## 面积格统一出口：按 gameplay.effects 首个带 area 参数的效果查注册表（缺省 cross）。
+## dash_strike（突破，2026-11-19）无 area 参数——面积 = 面向直线 reach 格（等价 line(reach)），
+## 与 _fx_dash_strike 穿越路径同口径，预览/结算/预估禁止另算。
 ## 预览/结算/预估/AI 统一走此函数与 aoe_area_cells，禁止另算面积口径。
 ## 形状尺寸读效果的 area_size（缺省 1）；line/line_wide 方向取 ctx.caster.facing（无 caster 回退向右），
 ## dir 参数非零时优先（方向技悬停预览：不转施法者面向即可评估任意方向）
@@ -73,7 +79,14 @@ func area_cells_of(def: Dictionary, center: Vector2i, caster: Unit = null, dir: 
 	var area_id := "cross"
 	var area_size := 1
 	for eff: Variant in def.get("gameplay", {}).get("effects", []):
-		if typeof(eff) == TYPE_DICTIONARY and eff.has("area"):
+		if typeof(eff) != TYPE_DICTIONARY:
+			continue
+		if str(eff.get("func", "")) == "dash_strike":
+			# 突破：穿越路径 = 面向直线 reach 格（预览形状与 _fx_dash_strike 路径同口径）
+			area_id = "line"
+			area_size = maxi(1, int(eff.get("reach", 5)))
+			break
+		if eff.has("area"):
 			area_id = str(eff.get("area"))
 			area_size = maxi(1, int(eff.get("area_size", 1)))
 			break

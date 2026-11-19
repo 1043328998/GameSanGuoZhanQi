@@ -34,7 +34,9 @@ const CRIT_MUL := 1.6
 func calc_damage(attacker: Unit, target: Unit) -> int:
 	var terrain_def := board.terrain_defense(target) if target.size == 1 else 0
 	var bonus := abilities.attack_bonus(attacker, target) if abilities != null else 0
-	var dmg := maxi(0, attacker.eff_atk() + bonus - target.eff_def() - terrain_def)
+	# 无视防御（策士/谋臣天赋）：目标防御按 0 计，地貌防御照算（设计.xlsx 默认规则页）
+	var target_def := 0 if (abilities != null and abilities.ignores_def(attacker)) else target.eff_def()
+	var dmg := maxi(0, attacker.eff_atk() + bonus - target_def - terrain_def)
 	if attacker.re_action_pending:
 		dmg = int(floor(dmg * 0.5))
 	return dmg
@@ -53,7 +55,8 @@ func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 	# 法术伤害无视防御属性与地貌防御加成；物理伤害（缺省）正常结算
 	var is_magical := str(def.get("damage_type", "physical")) == "magical"
 	var terrain_def := 0 if is_magical else (board.terrain_defense(target) if target.size == 1 else 0)
-	var target_def := 0 if is_magical else target.eff_def()
+	# 法术无视防御与地貌；无视防御天赋（策士/谋臣）仅无视目标防御，地貌照算
+	var target_def := 0 if (is_magical or (abilities != null and abilities.ignores_def(caster))) else target.eff_def()
 	# flat_from_caster（以施法者属性值为伤害，如席卷【防御】）不含攻击基数：atk_scale 缺省 0；否则缺省 1（旧 atk+power 语义）
 	var scale := float(def.get("atk_scale", 0.0 if str(def.get("flat_from_caster", "")) != "" else 1.0))
 	if def.has("low_ratio") and target.max_hp > 0 \
@@ -65,6 +68,8 @@ func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 			power = caster.eff_def()
 		"atk":
 			power = caster.eff_atk()
+		"mp_spent":
+			power = caster.mp_spent_this_cast  # 紧急补给：耗全部 MP 回等量 HP（_cast_skill 先写入再扣蓝）
 	var dmg := maxi(0, int(round(caster.eff_atk() * scale)) + power - target_def - terrain_def)
 	if abilities != null:
 		dmg += abilities.skill_damage_bonus(caster, target)
@@ -76,7 +81,8 @@ func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 ## 反击判定 + 反击伤害（预估面板与结算共用，保证两处逻辑一致）：
 ## defender = 受击方（潜在反击者），striker = 攻击方；
 ## 受击方存活且 striker 处于其射程形状覆盖集内才反击（diamond = 旧 footprint 矩形间隙口径等价；
-## hollow/cross 按 defender.range_pattern——如镂空弓兵贴脸打不到也反不到），返回反击伤害（≥1），否则返回 -1
+## hollow/cross 按 defender.range_pattern——如镂空弓兵贴脸打不到也反不到），返回反击伤害（≥0），否则返回 -1
+## 2026-11-20 框架规则：0 伤害依旧反击（Atk≤Def 时象征性反击 0 点），不再有"打不动就不反"豁免
 ## 反击不走 attack_bonus（不动增幅/冲锋属主动攻击），只叠 abilities.counter_bonus（枪兵反骑）
 func calc_counter(defender: Unit, striker: Unit) -> int:
 	if defender.hp <= 0:
@@ -91,11 +97,12 @@ func calc_counter(defender: Unit, striker: Unit) -> int:
 	if not can_reach:
 		return -1
 	var terrain_def := board.terrain_defense(striker) if striker.size == 1 else 0
-	var dmg := maxi(0, defender.eff_atk() - striker.eff_def() - terrain_def)
+	# 无视防御天赋对反击同样生效（反击也是攻击）
+	var striker_def := 0 if (abilities != null and abilities.ignores_def(defender)) else striker.eff_def()
+	var dmg := maxi(0, defender.eff_atk() - striker_def - terrain_def)
 	if abilities != null:
 		dmg += abilities.counter_bonus(defender, striker)
-	# 0 伤害反击无意义（atk≤def 打不动）：按"不能反击"返回 -1，调用方统一 >=0 判定不触发演出
-	return dmg if dmg > 0 else -1
+	return dmg
 
 
 ## 命中率(%)：无命中博弈，恒为 HIT_BASE = 100%（必中，无随机）。
@@ -145,7 +152,7 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 	if taken_mul < 1.0:
 		dmg = maxi(0, int(floor(dmg * taken_mul)))
 	target.take_damage(dmg)  # 护盾先行吸收（unit.take_damage 内）
-	target.play_action("hit")  # 批次③：受击动画（无动画层零副作用）
+	target.play_action("hit", attacker.position - target.position)  # 批次③：受击演出（程序化模式按远离攻击者方向倾倒）
 	if guarded:
 		vfx.spawn_guard_damage_text(target.position, dmg, is_crit)
 		vfx.flash_guard_block(target)
@@ -170,9 +177,16 @@ func do_attack(attacker: Unit, target: Unit) -> void:
 	attacker.play_action("attack")  # 批次③：普攻动作（无动画层零副作用）
 	# ---- 正手攻击步 ----
 	var dmg := calc_damage(attacker, target)
-	# 护卫（轻步兵/重盾兵）：同队护卫在旁时代为承受；伤害数值不变（已对原目标算好），预估=结算
-	var victim := abilities.guard_for(target) if abilities != null else target
-	var guarded := victim != target
+	# 护卫（2026-11-19 框架裁定）：同队护卫在菱形 radius 内且本回合未承伤过时代为承受；
+	# 仅在实际伤害 > 0 时触发（0 伤不消耗承伤次数）；承伤按护卫【自身防御】重算（预估=结算同走本段）
+	var victim := target
+	var guarded := false
+	if abilities != null and dmg > 0:
+		var g: Unit = abilities.guard_for(target)
+		if g != target:
+			victim = g
+			guarded = true
+			dmg = calc_damage(attacker, victim)
 	# 护卫演出①②（宣告→突进）：命中判定前完成，承伤飘字落在突进后的身位上
 	var guard_home: Array = []
 	if guarded:
@@ -236,15 +250,20 @@ func _guard_announce_and_dash(attacker: Unit, target: Unit, guard: Unit) -> Arra
 
 
 ## 护卫演出④：承受伤害（strike 内完成，飘字/盾蓝闪落在突进身位）后归位——
-## 回原站位、恢复原朝向、回 idle。代伤致死则跳过归位：死亡动画就地播放，dead_cleanup 统一清理。
+## 回原站位、恢复原朝向、回 idle。代伤致死【也归位】：拖着尸体回本站定再由 dead_cleanup
+## 统一播阵亡——否则护卫在受害者身旁 0.45 格处倒地，两图大幅重叠像"图片重复"（2026-11-19 实证反馈）。
+## 归位是 position 视觉层硬同步，不占格判定（anchor_cell 全程未变），反击/击退读到的站位口径不变。
 func _guard_return(guard: Unit, home_pos: Vector2, home_facing: int) -> void:
-	if not is_instance_valid(guard) or guard.hp <= 0:
+	if not is_instance_valid(guard):
 		return
+	var dying := guard.hp <= 0
 	guard.play_action("move")
 	vfx.guard_dash(guard, home_pos, 0.20)
 	await get_tree().create_timer(0.20).timeout
-	if not is_instance_valid(guard) or guard.hp <= 0:
+	if not is_instance_valid(guard):
 		return
 	guard.position = home_pos  # 硬同步：归位必须确定完成，后续反击/击退才读得到真实站位
+	if dying:
+		return  # 阵亡者不再恢复朝向/idle：death 播放拒绝一切前置动作切换，交由 dead_cleanup
 	guard.restore_facing(home_facing)
 	guard.play_action("idle")

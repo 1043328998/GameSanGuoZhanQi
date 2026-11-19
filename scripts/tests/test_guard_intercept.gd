@@ -53,16 +53,18 @@ func _run() -> void:
 	grd.hp = 46
 	grd.max_hp = 46
 	_check(Rules.unit_distance(atk, tgt) == 1, "前置：攻击方与目标距离 1（近战）")
-	_check(m.abilities.guard_for(tgt) == grd, "前置：guard_for 选中重盾兵代伤")
+	# 纯查询必须 consume=false：默认 true 会消耗承伤次数，导致后续预估/结算都查不到护卫（每回合 1 次）
+	_check(m.abilities.guard_for(tgt, false) == grd, "前置：guard_for 选中重盾兵代伤")
 	# P2 预估面板护卫预告：悬停目标时中栏补充行标注实际承伤者
 	m.forecast.update_battle_forecast(atk, tgt)
 	_check(m.forecast.info.visible and m.forecast.info.text.contains("重盾兵"),
 		"预估面板：护卫预告显示（\"%s\"）" % [m.forecast.info.text])
 	var home_pos := grd.position
-	var expect_dmg: int = m.resolver.calc_damage(atk, tgt)  # 预估口径：对原目标算好的伤害原值转移
+	# 2026-11-19 框架裁定：承伤按护卫【自身防御】重算（非原值转移），与结算/预估面板同口径
+	var expect_dmg: int = m.resolver.calc_damage(atk, grd)
 	await m.resolver.do_attack(atk, tgt)
 	_check(tgt.hp == 10, "被保护者毫发无损（%d→%d）" % [10, tgt.hp])
-	_check(grd.hp == 46 - expect_dmg, "代伤数值=预估原值（46→%d，期望 %d）" % [grd.hp, 46 - expect_dmg])
+	_check(grd.hp == 46 - expect_dmg, "代伤数值=预估（护卫自身防御重算，46→%d，期望 %d）" % [grd.hp, 46 - expect_dmg])
 	_check(grd.position == home_pos, "演出结束逻辑坐标归位（%s）" % [grd.position])
 	# 归位后 do_attack 的反击步会把受击方转向攻击者（所有承伤者的一致行为，先于 calc_counter 判定），
 	# 故断言"面向攻击者"而非"恢复原朝向"；(5,5)→(4,4) = 主方向 x 负 = LEFT

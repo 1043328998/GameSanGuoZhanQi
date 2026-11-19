@@ -35,8 +35,12 @@ static func slot_path(slot: int) -> String:
 
 
 ## 序列化当前战斗状态并写入指定槽位；成功后在顶部提示追加"槽位N 已保存 HH:MM:SS"
-## 仅在玩家回合可操作时可达（保存按钮在 busy / game_over 时禁用，面板层再兜底）
+## 仅在玩家回合可操作时可达（保存按钮在 busy / game_over 时禁用，面板层再兜底）；
+## 布阵相位（2026-11-15）期间拒绝保存：单位未全部入场，存出"半场没摆完"的怪档
 func save_game(slot := 1) -> void:
+	if main != null and main.deploy_panel != null:
+		push_warning("布阵阶段未确认，禁止保存")
+		return
 	# 地形序列化走 board.serialize_terrains（Stage 2.6）：union terrains + heights，h>1 输出 "type#h"
 	var terrains_serial: Dictionary = main.board.serialize_terrains()
 	var unit_arr: Array = []
@@ -60,6 +64,7 @@ func save_game(slot := 1) -> void:
 			"shield": u.shield,
 			"mp": u.mp,
 			"max_mp": u.max_mp,
+			"mp_regen": u.mp_regen,
 			"atk": u.atk,
 			"def": u.def,
 			"move": u.move,
@@ -337,6 +342,74 @@ func read_progress() -> Dictionary:
 	return {"cleared_levels": out}
 
 
+# ---------------- 布阵记忆（2026-11-18 上阵/布阵批次） ----------------
+## progress.formation_memory：{关卡路径: {squad: [角色id...], assign: {"x,y": 角色id}}}。
+## 复刷体验（对齐天地劫"上次布阵"）：确认开战时写入，重进同关自动带出；随 progress 全槽共享。
+## 只存 id 与格子键，不存数值——角色档案/槽位仍是关卡侧真相源，档案改版旧记忆自然失效（id 不在池即丢弃）。
+
+## 读取某关布阵记忆；无档/无记忆/字段脏返回 {}（调用方按无记忆处理）
+func read_formation_memory(level_path: String) -> Dictionary:
+	if level_path == "" or not FileAccess.file_exists(SAVE_PATH):
+		return {}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		return {}
+	var mem: Variant = (data as Dictionary).get("progress", {}).get("formation_memory", {})
+	if typeof(mem) != TYPE_DICTIONARY:
+		return {}
+	var entry: Variant = (mem as Dictionary).get(level_path, {})
+	if typeof(entry) != TYPE_DICTIONARY:
+		return {}
+	var squad: Array = []
+	for rid: Variant in (entry as Dictionary).get("squad", []):
+		if str(rid) != "" and not squad.has(str(rid)):
+			squad.append(str(rid))
+	var assign: Dictionary = {}
+	var raw_assign: Variant = (entry as Dictionary).get("assign", {})
+	if typeof(raw_assign) == TYPE_DICTIONARY:
+		for k: Variant in raw_assign:
+			assign[str(k)] = str(raw_assign[k])
+	if squad.is_empty():
+		return {}
+	return {"squad": squad, "assign": assign}
+
+
+## 写入某关布阵记忆（保留其余关卡与其余 progress 键）
+func write_formation_memory(level_path: String, squad: Array, assign: Dictionary) -> void:
+	if level_path == "":
+		return
+	var save: Dictionary = {}
+	if FileAccess.file_exists(SAVE_PATH):
+		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+		var data = JSON.parse_string(f.get_as_text())
+		if data != null and typeof(data) == TYPE_DICTIONARY:
+			save = data
+	var prog: Dictionary = save.get("progress", {})
+	if typeof(prog) != TYPE_DICTIONARY:
+		prog = {}
+	var mem: Variant = prog.get("formation_memory", {})
+	if typeof(mem) != TYPE_DICTIONARY:
+		mem = {}
+	var clean_squad: Array = []
+	for rid: Variant in squad:
+		if str(rid) != "" and not clean_squad.has(str(rid)):
+			clean_squad.append(str(rid))
+	var clean_assign: Dictionary = {}
+	for k: Variant in assign:
+		clean_assign[str(k)] = str(assign[k])
+	(mem as Dictionary)[level_path] = {"squad": clean_squad, "assign": clean_assign}
+	prog["formation_memory"] = mem
+	save["version"] = SAVE_VERSION
+	save["progress"] = prog
+	var f2 := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f2 == null:
+		push_error("布阵记忆写入失败: " + SAVE_PATH)
+		return
+	f2.store_string(JSON.stringify(save, "  "))
+	f2.close()
+
+
 ## 读取 GM 调试设置全文；无文件/解析失败返回空字典（调用方按缺省处理）
 func read_gm_settings() -> Dictionary:
 	if not FileAccess.file_exists(GM_SETTINGS_PATH):
@@ -408,7 +481,12 @@ func record_progress() -> void:
 		if data != null and typeof(data) == TYPE_DICTIONARY:
 			save = data  # 保留已有 battle 段（终局前若保存过战斗，进度与战斗共存）
 	save["version"] = SAVE_VERSION
-	save["progress"] = {"cleared_levels": levels}
+	# 保留 progress 其余键（布阵记忆等）：旧写法整段覆盖会清掉 formation_memory
+	var prog: Dictionary = save.get("progress", {})
+	if typeof(prog) != TYPE_DICTIONARY:
+		prog = {}
+	prog["cleared_levels"] = levels
+	save["progress"] = prog
 	var f2 := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f2 == null:
 		push_error("进度写入失败: " + SAVE_PATH)

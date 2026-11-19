@@ -6,8 +6,9 @@ extends SceneTree
 
 func _initialize() -> void:
 	var u := Unit.new()
-	u.sprite_id = "bow_soldier"  # 有动画目录的角色（与工厂职业分支同序：sprite_id 先于 setup）
-	u.setup({"team": "player", "class": "bow_soldier"}, 64)
+	u.sprite_id = "heavy_cavalry"  # 有动画目录的角色（2026-11-19 散图化改造后 bow_soldier 条带已删；
+	# 改重骑——其 tier=medium 顺带把新视觉档位路径也纳入冒烟覆盖）
+	u.setup({"team": "player", "class": "heavy_cavalry"}, 64)
 	root.add_child(u)  # 入树触发 _ready → _build_visuals → _update_sprite
 	for i: int in range(20):
 		await process_frame

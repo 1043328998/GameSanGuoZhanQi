@@ -32,6 +32,12 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.hp = int(udata.get("hp", u.max_hp))
 		u.shield = mini(int(udata.get("shield", 0)), u.max_hp)  # 护盾（旧档无此字段缺省 0；超气血上限 100% 的旧值钳到顶）
 		u.mp = int(udata.get("mp", u.max_mp))
+		# 固定回蓝还原：旧档无此字段时按职业定义兜底（策士系 2，其余 1）
+		var saved_regen := int(udata.get("mp_regen", -1))
+		if saved_regen >= 0:
+			u.mp_regen = saved_regen
+		elif class_defs.has(str(udata.get("class", ""))):
+			u.mp_regen = int(class_defs[str(udata.get("class", ""))].get("base", {}).get("mp_regen", 1))
 		u.atk = int(udata.get("atk", u.atk))
 		u.def = int(udata.get("def", u.def))
 		u.move = int(udata.get("move", u.move))
@@ -48,6 +54,10 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.class_id = str(udata.get("class", ""))  # 能力表 key 一并还原（旧档无 class 则为空，能力不生效）
 		u.character_id = str(udata.get("character", ""))  # 角色档案引用还原（v3 起存档写入；旧档为空）
 		u.sprite_id = str(udata["sprite_id"])  # 贴图基名一并存档还原（读档后朝向贴图不丢；v1 旧档缺省在迁移钩子补 ""，见 save_system.gd）
+		# 立绘模式随兵种定义还原（不进存档 schema；classes.json 的 sprite_art 字段，缺省 auto）
+		var saved_cls := str(udata.get("class", ""))
+		if class_defs.has(saved_cls):
+			u.sprite_art = str(class_defs[saved_cls].get("sprite_art", "auto"))
 		u.size = clampi(int(udata["size"]), 1, 3)  # 体型（v1 旧档缺省在迁移钩子补 1）
 		u.moved = bool(udata.get("moved", false))
 		u.mp_regen_bonus = int(udata.get("mp_regen_bonus", 0))
@@ -114,7 +124,10 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			u.character_id = str(udata.get("character", ""))  # 角色档案引用（空 = 关卡内联配置）
 			u.sprite_id = str(udata.get("sprite", ""))  # 贴图基名覆盖（复用旧美术）；空 = 按兵种 id
 			if u.sprite_id.is_empty():
+				u.sprite_id = str(cdef.get("sprite_base", ""))  # 兵种级自定义基名（兵种编辑器"自定义基名"端口）
+			if u.sprite_id.is_empty():
 				u.sprite_id = cid
+			u.sprite_art = str(cdef.get("sprite_art", "auto"))  # 立绘模式：auto/anim/static（兵种编辑器端口，见 unit.gd）
 			u.setup(eff, board.cell_size)
 			# 射程形状取职业定义（class_grades.json → classes.json range_pattern；显式 JSON 可覆盖）
 			u.range_pattern = Rules.norm_range_pattern(str(cdef.get("range_pattern", u.range_pattern)))
@@ -139,6 +152,17 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.setup(eff, board.cell_size)
 		u._apply_passives(skill_defs)
 	u.position = board.grid_to_world(cell)
+	# 出生朝向（2026-11-15 布阵批次）：关卡/布阵槽位 dir（up/down/left/right）映射四向枚举，
+	# 经 restore_facing 刷贴图；缺省/未知 = DOWN（面向玩家，与 Unit 出厂一致）
+	match str(udata.get("dir", "")):
+		"up":
+			u.restore_facing(Unit.Facing.UP)
+		"left":
+			u.restore_facing(Unit.Facing.LEFT)
+		"right":
+			u.restore_facing(Unit.Facing.RIGHT)
+		"down":
+			u.restore_facing(Unit.Facing.DOWN)
 	return u
 
 

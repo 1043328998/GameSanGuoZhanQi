@@ -43,7 +43,7 @@ var talent_defs: Dictionary = {}
 # AI 性格目录（data/ai_profiles.json，阶段 6）：性格 id -> 权重字典；按关卡 "ai_profile" 字段选
 var ai_profiles: Dictionary = {}
 var ai_profile_id := "standard"  # 当前关卡生效的 AI 性格 id（存档 battle 段记录，读档还原）
-var targeting_mode := "attack"     # attack / skill_dmg / skill_heal / skill_aoe(cell) / skill_aoe_self / skill_aoe_self_dir / skill_aoe_unit
+var targeting_mode := "attack"     # attack / skill_dmg / skill_heal / skill_any(敌我皆可单体) / skill_aoe(cell) / skill_aoe_self / skill_aoe_self_dir / skill_aoe_unit
 var targeting_range := 1           # 当前 TARGETING 指令的射程（无效目标反馈的范围判定用）
 var active_skill: Dictionary = {}  # 当前选定待释放的技能定义
 var aoe_landing: Dictionary = {}   # aoe 合法落点 Vector2i -> true
@@ -152,6 +152,9 @@ var _hint_extra := ""      # 顶部提示追加段：已保存时间 / 本关已
 
 # GM 调试面板（选关重开 + 战场临时加角色）：本体在 ui/gm_panel.gd，P 开关（原 F9 与编辑器快捷键冲突）
 var gm_panel: GMPanel
+
+# 布阵相位（2026-11-15 视角/布阵批次）：非空 = 布阵进行中（busy 冻结 + 棋盘点击路由到面板）
+var deploy_panel: DeployPanel = null
 
 # 存档槽面板（存读档列表化 2026-11-01）：⚙ 菜单「保存/读取」打开，本体在 ui/slots_panel.gd
 var slots_panel: SlotsPanel
@@ -274,6 +277,10 @@ func _ready() -> void:
 	else:
 		level_name = str(data.get("name", level_path))
 	_build_world(data)
+	if not from_save:
+		# 初始视角（2026-11-15 视角/布阵批次）：仅正常开局应用关卡 camera 配置；
+		# 读档重进保持进关默认机位（存档不含镜头状态）。缩放不进配置，走 _fit_zoom_to_viewport
+		apply_level_camera(data)
 	game_manager = GameManager.new()
 	add_child(game_manager)
 	game_manager.game_over_signal.connect(_on_game_over)
@@ -285,18 +292,111 @@ func _ready() -> void:
 	else:
 		game_manager.setup_objectives(data.get("objectives", {}))
 	hud.objectives.setup(level_name)
-	if not from_save:
-		hud.objectives.show_opening_banner()  # 开局目标横幅（读档重进不播）
 	Main.pending_load = false  # 读档标志使命完成，复位防止后续重进场景误读档
 	if from_save:
 		saver.restore_battle_state(data)
-		hud.refresh_turn_label()
+		_finish_opening(true)
 	else:
-		hud.refresh_turn_label()
+		# 强制上阵（绑定槽）先入场；随后有自由槽 → 布阵相位接管，无 → 直接开局收尾
+		_spawn_bound_deploy_units(data)
+		_start_deploy_or_opening(data)
+
+
+## 开局收尾（2026-11-15 布阵批次抽出）：目标横幅（仅正常开局）+ 回合标签 + 通关标记提示。
+## 正常开局在布阵确认后调用（有自由槽时横幅须等玩家布完再播）；读档立即调用
+func _finish_opening(from_save_flag: bool) -> void:
+	if not from_save_flag:
+		hud.objectives.show_opening_banner()  # 开局目标横幅（读档重进不播）
+	hud.refresh_turn_label()
+	if not from_save_flag:
 		# 通关标记：progress 已含本关则追加"本关已通关"提示（只读，不写入）
 		if saver.read_progress().get("cleared_levels", []).has(level_path):
 			_hint_extra += text_db.plain("ui.main.hint.cleared")
 			hud.compose_hint(_hint_extra)
+
+
+## 强制上阵（2026-11-15 布阵批次）：deploy 段绑定槽位的角色直接生成在场上——
+## 不占上限、玩家不可换；越界槽位（场景缩过等）跳过并告警，不阻断开局
+func _spawn_bound_deploy_units(data: Dictionary) -> void:
+	var dd: Variant = data.get("deploy")
+	if typeof(dd) != TYPE_DICTIONARY or board == null:
+		return
+	for s: Variant in (dd as Dictionary).get("slots", []):
+		if typeof(s) != TYPE_DICTIONARY or str(s.get("character", "")) == "":
+			continue
+		var cell := Vector2i(int(s.get("x", -1)), int(s.get("y", -1)))
+		if not board.is_in_bounds(cell):
+			push_warning("强制上阵槽位越界已跳过: " + str(s))
+			continue
+		_spawn_unit({"character": str(s["character"]), "team": TEAM_PLAYER,
+			"x": cell.x, "y": cell.y, "size": 1,
+			"dir": str(s.get("dir", "down"))}, false)
+
+
+## 布阵相位入口（2026-11-15 批次）：deploy 段有自由槽位 → 布阵面板接管
+##（busy 冻结 + 棋盘点击路由到面板 + 保存禁用）；无自由槽/无 deploy 段 → 直接开局收尾
+func _start_deploy_or_opening(data: Dictionary) -> void:
+	var dd: Variant = data.get("deploy")
+	var free: Array = []
+	if typeof(dd) == TYPE_DICTIONARY and board != null:
+		for s: Variant in (dd as Dictionary).get("slots", []):
+			if typeof(s) == TYPE_DICTIONARY and str(s.get("character", "")) == "" \
+					and board.is_in_bounds(Vector2i(int(s.get("x", -1)), int(s.get("y", -1)))):
+				free.append(s)
+	if free.is_empty():
+		_finish_opening(false)
+		return
+	var cap := int((dd as Dictionary).get("cap", 0))
+	if cap <= 0 or cap > free.size():
+		cap = free.size()
+	var roster: Array = []
+	var rr: Variant = (dd as Dictionary).get("roster", [])
+	if typeof(rr) == TYPE_ARRAY:
+		for rid: Variant in rr:
+			var rs := str(rid)
+			if rs != "":
+				roster.append(rs)
+	if roster.is_empty():
+		roster = CatalogDB.new().load_characters().keys()
+	# 强制上阵名单（锁定位展示）+ 上次布阵记忆（复刷带出，2026-11-18 两段式批次）
+	var bound: Array = []
+	for s: Variant in (dd as Dictionary).get("slots", []):
+		if typeof(s) == TYPE_DICTIONARY and str(s.get("character", "")) != "" \
+				and not bound.has(str(s["character"])):
+			bound.append(str(s["character"]))
+	var memory := saver.read_formation_memory(level_path)
+	deploy_panel = DeployPanel.new()
+	deploy_panel.main = self
+	add_child(deploy_panel)
+	deploy_panel.confirmed.connect(_on_deploy_confirmed)
+	busy = true  # 冻结棋盘输入 / 结束回合（_on_end_turn_pressed busy 守卫）/ 保存
+	hud.set_save_enabled(false)
+	deploy_panel.start(free, cap, roster, bound, memory)
+
+
+## 布阵确认（2026-11-15 批次；2026-11-18 两段式批次加 squad 参数）：写布阵记忆 →
+## 按分配表生成自由上阵单位（朝向 = 槽位 dir，玩家不可改），收起相位 → 恢复交互 → 开局收尾
+func _on_deploy_confirmed(assignments: Array, squad: Array = []) -> void:
+	# 先收相位：清预览单位与槽位高亮——预览不占 m.units，但同格生成真单位会视觉重叠
+	if deploy_panel != null:
+		deploy_panel.teardown()
+		deploy_panel = null
+	var mem_assign: Dictionary = {}
+	for a: Variant in assignments:
+		if typeof(a) != TYPE_DICTIONARY:
+			continue
+		var s: Dictionary = a.get("slot", {})
+		var rid := str(a.get("character", ""))
+		if rid == "":
+			continue
+		mem_assign["%d,%d" % [int(s.get("x", -1)), int(s.get("y", -1))]] = rid
+		_spawn_unit({"character": rid, "team": TEAM_PLAYER,
+			"x": int(s.get("x", -1)), "y": int(s.get("y", -1)), "size": 1,
+			"dir": str(s.get("dir", "down"))}, false)
+	saver.write_formation_memory(level_path, squad, mem_assign)
+	busy = false
+	hud.set_save_enabled(true)
+	_finish_opening(false)
 
 
 # ---------------- 场景构建 ----------------
@@ -439,6 +539,18 @@ func gm_spawn_unit(udata: Dictionary) -> Unit:
 	return _spawn_unit(udata, false)
 
 
+## 布阵预览单位（2026-11-18 两段式批次）：按槽位生成视觉预览（idle 序列帧 + 朝向 = 槽位 dir），
+## 不进 m.units / battle 链——不参与点选/AI/终局判定；确认开战时 _on_deploy_confirmed 先
+## teardown 面板（连带清预览）再生成真实单位，避免同格重叠
+func spawn_deploy_preview(udata: Dictionary) -> Unit:
+	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, false)
+	if u == null:
+		return null
+	u.icon_db = icon_db
+	add_child(u)
+	return u
+
+
 ## 读取按钮回调已直连 saver（2026-10-29 薄包装拆除）：
 ## 保存 → saver.on_save_pressed / 读取 → saver.on_load_pressed / 顶部提示 → hud.compose_hint /
 ## 回合指示 → hud.refresh_turn_label / 错误展示 → hud.show_error，本体全在 ui/hud.gd 与 system/save_system.gd
@@ -466,7 +578,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					# 右键按当前状态分派：取消选中 / 撤销移动 / 返回菜单
 					_on_right_click()
 			MOUSE_BUTTON_LEFT:
-				if event.pressed:
+				# 布阵相位：先问面板"这格是已摆位单位吗"——是则面板接管开拖（不启平移），
+				# 否则（空地/空槽）完全走原路径：记录 _left_press_pos，空地拖拽照旧平移地图。
+				# 面板接管后的松开由其 _process 轮询判定；中键/空格平移、滚轮缩放不受相位影响
+				var deploy_took: bool = deploy_panel != null and event.pressed \
+					and deploy_panel.on_canvas_press(event.position)
+				if deploy_took:
+					pass
+				elif event.pressed:
 					if space_held:
 						# 空格 + 左键拖拽平移
 						space_panning = true
@@ -780,6 +899,24 @@ func _fit_zoom_to_viewport() -> Vector2:
 		.clamp(Vector2(ZOOM_MIN, ZOOM_MIN), Vector2(ZOOM_MAX, ZOOM_MAX))
 
 
+## 初始视角应用：关卡 camera {cx, cy}（格子坐标）→ 世界像素中心；无配置/非法 = 不动
+##（_setup_camera 的默认居中兜底）。坐标越界时交给 _clamp_camera_to_map 收进地图边缘
+func apply_level_camera(data: Dictionary) -> void:
+	var cam: Variant = data.get("camera")
+	if typeof(cam) != TYPE_DICTIONARY or camera == null:
+		return
+	var cx := int(cam.get("cx", -1))
+	var cy := int(cam.get("cy", -1))
+	if cx < 0 or cy < 0:
+		return
+	var cs := int(data.get("cell_size", 64))
+	camera.position = Vector2(cx * cs + cs / 2.0, cy * cs + cs / 2.0)
+	_clamp_camera_to_map()
+	var vp := get_viewport_rect().size
+	return Vector2(vp.x / (12.0 * 64.0), vp.y / (7.0 * 64.0)) \
+		.clamp(Vector2(ZOOM_MIN, ZOOM_MIN), Vector2(ZOOM_MAX, ZOOM_MAX))
+
+
 ## 窗口尺寸变化（全屏/最大化/拖窗沿）：按新视口重标定缩放，画面跟随窗口。
 ## 常规态保持"当前缩放 ÷ 机位缩放"的相对比例（用户手动推近/拉远不丢）；
 ## 俯瞰态重贴全图（M 键全图缩略机位随窗口变化）；Camera2D 锚点即屏幕中心，
@@ -1056,6 +1193,8 @@ func _on_right_click() -> void:
 
 
 func _handle_left_click(at_pos: Vector2) -> void:
+	# 布阵相位期间左键由 _unhandled_input 直接路由到 DeployPanel（on_canvas_press），
+	# 不进本函数；busy 守卫兜底（相位本身 busy=true）
 	if game_manager == null or game_manager.game_over or busy:
 		return
 	if game_manager.current != GameManager.Turn.PLAYER:
@@ -1173,7 +1312,8 @@ func _handle_left_click(at_pos: Vector2) -> void:
 			var hit_enemy := target != null and attackable.has(cell) and target.team == TEAM_ENEMY
 			var hit_ally := target != null and attackable.has(cell) and target.team == TEAM_PLAYER
 			if (targeting_mode == "attack" and hit_enemy) or (targeting_mode == "skill_dmg" and hit_enemy) \
-					or (targeting_mode == "skill_heal" and hit_ally):
+					or (targeting_mode == "skill_heal" and hit_ally) \
+					or (targeting_mode == "skill_any" and (hit_enemy or hit_ally)):
 				# 单体目标两段式确认（2026-11-09 改版）：click1 锁定（预告 + 镜头转向），
 				# click2 点同一目标 = 确认（推镜 + 释放）；点其他合法目标 = 换锁（预告/镜头平移切换）
 				if _locked_target != null and _locked_target == target:
@@ -1392,9 +1532,29 @@ func _aoe_bar_preview(center: Vector2i, dir: Vector2i = Vector2i.ZERO) -> void:
 	if selected == null or not is_instance_valid(selected):
 		return
 	var heal_mode := executor.has_effect(active_skill, "aoe_heal")
-	var victim_team := selected.team if heal_mode \
-		else (TEAM_ENEMY if selected.team == TEAM_PLAYER else TEAM_PLAYER)
-	var victims := targeting.aoe_victims(selected, active_skill, center, victim_team, dir)
+	# dash_strike（突破）/ friendly_fire 不分敌我：命中集 = 面积集内全部单位（含友军，不含自身）——
+	# 与 _fx_dash_strike / _fx_aoe_damage(friendly_fire) 结算同口径；其余面积技按敌/友队过滤
+	var all_teams := executor.has_effect(active_skill, "dash_strike")
+	if not all_teams:
+		for eff: Variant in active_skill.get("gameplay", {}).get("effects", []):
+			if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "aoe_damage" \
+					and bool(eff.get("friendly_fire", false)):
+				all_teams = true
+				break
+	var victims: Array = []
+	if all_teams:
+		var area := targeting.aoe_area_cells(selected, active_skill, center, dir)
+		for u: Unit in units:
+			if not is_instance_valid(u) or u == selected:
+				continue
+			for f: Vector2i in u.footprint_cells():
+				if area.has(f):
+					victims.append(u)
+					break
+	else:
+		var victim_team := selected.team if heal_mode \
+			else (TEAM_ENEMY if selected.team == TEAM_PLAYER else TEAM_PLAYER)
+		victims = targeting.aoe_victims(selected, active_skill, center, victim_team, dir)
 	if heal_mode:
 		var amount := 0
 		for eff: Variant in active_skill.get("gameplay", {}).get("effects", []):
@@ -1506,6 +1666,19 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected))
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
+		"unit_any":
+			# 敌我皆可的单体目标（移形换位）：射程内敌方+友方（含自己之外的单位）全部可点
+			targeting_mode = "skill_any"
+			var any_targets := targeting.skill_targets_in_range(selected, TEAM_ENEMY, rng, targeting.range_pattern_of_skill(def, selected))
+			var ally_targets: Dictionary = targeting.heal_targets_in_range(selected, rng, targeting.range_pattern_of_skill(def, selected))
+			for c: Variant in ally_targets:
+				if not any_targets.has(c):
+					any_targets[c] = ally_targets[c]
+			any_targets.erase(board.world_to_grid(selected.position))  # 不与自身换位（无意义）
+			attackable = any_targets
+			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected))
+			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
+			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		"unit_ally":
 			if targeting.is_area_skill(def):
 				# 友军中心 AOE（援军式治疗/增幅）：点选射程内友军，以该友军为中心铺面积
@@ -1524,7 +1697,7 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			# 非方向自身面积技（旋风斩等）：进 TARGETING 即铺"footprint 各格面积并集"预览 + 命中预估，左键任意处确认；
 			# 非面积自身技（锐意/源罡气等纯 buff 技）不铺面积、不预估，左键任意处直接施放
 			var own := board.world_to_grid(selected.position)
-			if targeting.is_area_skill(def) and targeting.is_directional_skill(def):
+			if targeting.is_directional_skill(def):  # line/line_wide 面积技 + dash_strike 突破类（2026-11-19）
 				targeting_mode = "skill_aoe_self_dir"
 				_self_dir_options = targeting.self_dir_option_cells(selected)
 				board.highlight_cells(_self_dir_options, GridBoard.HL_ATTACK)
@@ -1599,8 +1772,12 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 			if not cover.has(check_center):
 				return
 	# 扣除法力：按钮层已按 MP 禁用，这里是双保险；不足直接放弃施法
-	var cost: int = int(def.get("params", {}).get("mp_cost", 0))
+	# consume_all_mp（紧急补给）：耗全部当前 MP 回等量 HP——先记录消耗额（结算/预估经 caster.mp_spent_this_cast 读取）再扣
+	var consume_all := bool(def.get("params", {}).get("consume_all_mp", false))
+	var cost: int = caster.mp if consume_all else int(def.get("params", {}).get("mp_cost", 0))
+	caster.mp_spent_this_cast = cost
 	if not caster.spend_mp(cost):
+		caster.mp_spent_this_cast = 0
 		return
 	busy = true
 	hud.hide_info_panel()  # 技能演出同普攻（2026-11-06）：演出期间收起底部角色信息抽屉，不挡对战表现区
@@ -1617,6 +1794,8 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		# 释放推镜（2026-11-09 改版）：范围技镜头移向范围中心（fire-and-forget，与演出并行；
 		# self 中心 = 施法者自身，安全区内自然不动）
 		_focus_camera_on_pos(board.grid_to_world(targeting.aoe_center_cell(caster, def, target)))
+	elif targeting.is_directional_skill(def) and target is Vector2i:
+		caster.face_dir(targeting.dir_vec_for_option_cell(caster, target))  # dash_strike 突破类按选项格定向
 	elif target is Unit:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
 	caster.play_action("cast")  # 批次③：技能宣告（吟唱）动作（无动画层零副作用）
@@ -1777,6 +1956,7 @@ func action_end_upkeep(u: Unit) -> void:
 				abilities.notify_deaths([u], null)  # DoT 致死无归属：只计邪恶天才友方死亡，不触发奇袭
 			_remove_dead([u])
 			return  # 阵亡：不再衰减/触发恢复/治疗光环
+	u.guard_used = false  # 护卫承伤每回合 1 次：行动结束复位，下一轮敌方阶段可再承伤（框架默认规则页）
 	u.tick_buffs()  # 行动结束 = buff 时钟走 1 拍
 	if u.hp_regen > 0 and u.hp < u.max_hp:
 		u.heal(u.hp_regen)

@@ -17,6 +17,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
+# 2026-11 起 skills/buffs/talents 表迁至 ability-db/；两类目录按名回退
+DATA_DIRS = [DATA, ROOT / "ability-db"]
 ASSETS = ROOT / "assets"
 MANIFEST = ASSETS / "manifest.json"
 
@@ -29,6 +31,16 @@ def load_json(path: Path) -> dict:
         return {}
 
 
+def load_table(name: str) -> dict:
+    """按 DATA_DIRS 顺序找 <name>.json，找到即止；都不存在返回 {}。"""
+    for d in DATA_DIRS:
+        p = d / name
+        if p.exists():
+            return load_json(p)
+    print(f"  ! 未找到 {name}（已查 {[str(d) for d in DATA_DIRS]}）")
+    return {}
+
+
 def item_state(category_dir: Path, asset_id: str, derived_ok: bool = False) -> str:
     """单资产三态判定：文件存在 = formal；可派生 = derived；否则 missing。"""
     if (category_dir / f"{asset_id}.png").exists():
@@ -37,16 +49,33 @@ def item_state(category_dir: Path, asset_id: str, derived_ok: bool = False) -> s
 
 
 def scan() -> dict:
-    skills = load_json(DATA / "skills.json")
-    buffs = load_json(DATA / "buffs.json")
-    classes = load_json(DATA / "classes.json")
-    talents = load_json(DATA / "talents.json")
+    skills = load_table("skills.json")
+    buffs = load_table("buffs.json")
+    classes = load_table("classes.json")
+    talents = load_table("talents.json")
 
-    def ids_of(table: dict) -> list:
+    def ids_of(table) -> list:
         # data 表两种形态兼容：{"id": {...}} 目录 或 [...] 数组
         if isinstance(table, dict):
             return sorted(k for k in table.keys() if not k.startswith("_"))
         return sorted(str(e.get("id", "")) for e in table if isinstance(e, dict))
+
+    def by_id(table) -> dict:
+        # 数组形态转 {id: 条目}，便于按 id 取字段；目录形态原样返回
+        if isinstance(table, dict):
+            return table
+        return {e.get("id", ""): e for e in table if isinstance(e, dict)}
+
+    def icon_state(icon: str) -> str:
+        # icon 三种写法：res:// 全路径 / _pool/<名> 相对名 / emoji 等占位符
+        v = (icon or "").strip()
+        if v.startswith("res://"):
+            return "formal" if (ROOT / v[len("res://"):]).exists() else "missing"
+        if "/" in v or not v:
+            return item_state(ASSETS / "icons" / "talents", v)
+        return item_state(ASSETS / "icons" / "talents", v)
+
+    talents_by_id = by_id(talents)
 
     skill_ids = ids_of(skills)
     buff_ids = ids_of(buffs)
@@ -61,8 +90,8 @@ def scan() -> dict:
             "items": [
                 {
                     "id": i,
-                    "icon": str(talents.get(i, {}).get("icon", i)),
-                    "state": item_state(ASSETS / "icons" / "talents", str(talents.get(i, {}).get("icon", i))),
+                    "icon": str(talents_by_id.get(i, {}).get("icon", i)),
+                    "state": icon_state(str(talents_by_id.get(i, {}).get("icon", i))),
                 }
                 for i in talent_ids
             ],

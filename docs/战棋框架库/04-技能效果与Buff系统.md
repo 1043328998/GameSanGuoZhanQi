@@ -23,6 +23,15 @@
 
 已注册 func（扩展 = `_init` 注册 Callable + 实现 `fx(ctx, params)` + validate_skill 补参数校验）：
 
+> **新效果接入检查清单（2026-11-19 dash_strike 事故补）**——只注册结算 = 半成品，以下管线**逐项同改**，缺一不可：
+> 1. **面积出口**：`targeting.area_cells_of` 能算出本效果的面积集（新形状 = 注册面积函数 + 注册表一行；路径类效果如 dash_strike 映射到等价 line/reach）
+> 2. **伤害预览**：`executor.preview_aoe_damage` / `preview_damage` 的 func 白名单含本效果（量化参数同构才准并）
+> 3. **命中队伍口径**：`main._aoe_bar_preview` 的命中集过滤含本效果的敌/我/全量语义（如 friendly_fire / dash_strike 不分敌我 = 面积集内全部单位）
+> 4. **方向技识别**：方向性自身技同步 `targeting.is_directional_skill`
+>
+> 事故实录：dash_strike 只做了注册表 + 方向识别，预览三件套全漏 → 玩家侧无范围预告、无伤害预告；
+> 且 `Rules.unit_at` 形参 `Array[Unit]` 遇无类型实数组运行时直接中断调用方（Rules 单位数组形参已全部放宽为 `Array`，只读遍历不设类型门槛）。
+
 | func | 参数 | 语义 |
 |---|---|---|
 | damage | power, counter(缺省 true) | 单体伤害 + 照常反击链 |

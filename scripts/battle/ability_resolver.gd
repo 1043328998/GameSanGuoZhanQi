@@ -327,13 +327,18 @@ func bonus_move_remaining(u: Unit) -> int:
 
 # ---- 触发类能力（classes.json effects 表驱动；注册表实现体在文件底部）----
 
-## 护卫判定：victim 受击时，找同队最近的带 guard 效果者代替承受（不含自身；anchor 曼哈顿距离 ≤ radius）
-## 返回代伤者（无则返回 victim 本身）——伤害数值不变（已对原目标算好），保证预估=结算
-func guard_for(victim: Unit) -> Unit:
+## 护卫判定（2026-11-19 框架裁定）：victim 受【普攻或单体技能】伤害时，找同队最近的带 guard 效果者
+## 代替承受（不含自身；anchor 曼哈顿距离 ≤ radius；每回合 1 次——guard_used 已在行动结束复位）。
+## 返回代伤者（无则返回 victim 本身）。
+## 注意：伤害由调用方按代伤者【自身防御】重算（设计.xlsx 默认规则页"承伤结算"裁定），
+## 范围技能（巨浪/箭雨/突破）不调用本函数 = 不可承伤（"能否挡技能"裁定）。
+func guard_for(victim: Unit, consume := true) -> Unit:
 	var best: Unit = null
 	var best_dist := 1 << 30
 	for u: Unit in units:
 		if not is_instance_valid(u) or u == victim or u.team != victim.team or u.hp <= 0:
+			continue
+		if u.guard_used:  # 每回合 1 次
 			continue
 		var radius := _guard_radius(u)
 		if radius <= 0:
@@ -342,7 +347,26 @@ func guard_for(victim: Unit) -> Unit:
 		if dist <= float(radius) and dist < best_dist:
 			best_dist = dist
 			best = u
+	if best != null and consume:
+		mark_guard_used(best)
 	return best if best != null else victim
+
+
+## 消耗一次护卫承伤机会（guard_for 命中时由本函数登记，保证"每回合 1 次"不漏不错）
+func mark_guard_used(guard: Unit) -> void:
+	if is_instance_valid(guard):
+		guard.guard_used = true
+
+
+## 无视防御（设计.xlsx 框架天赋 arcane_insight/无视防御）：攻击与技能结算时目标防御按 0 计
+## （地貌防御照算）；calc_damage / calc_skill_damage / calc_counter 三处统一经此判定，预估=结算
+func ignores_def(u: Unit) -> bool:
+	if u == null or not is_instance_valid(u):
+		return false
+	for d: Dictionary in defs_of(u):
+		if str(d.get("type", "")) == "ignore_def":
+			return true
+	return false
 
 
 ## 单位的效果护卫半径（无 guard 效果 = 0；多条取最大）
@@ -411,9 +435,11 @@ func _fx_splash_damage(ctx: AbilityContext, params: Dictionary) -> void:
 
 
 ## knockback：击退——承伤者沿攻击方向（主导轴）退 distance 格；
-## threshold > 0 时要求攻方本回合移动 ≥ threshold 格（冲锋击退）；落点不合法（界外/不可通过/被占用）则原地不动
+## threshold > 0 时要求攻方本回合移动 ≥ threshold 格（冲锋击退）；
+## 2026-11-20 框架规则"击退被阻挡"：逐格后退，停在最后一个合法格（伤害已在击退前结算，照算），一格都退不了才原地不动
+## 2026-11-19 框架裁定"承伤与击退"：击退作用于【原目标】站位（承伤只转移伤害，不转移击退）
 func _fx_knockback(ctx: AbilityContext, params: Dictionary) -> void:
-	var t: Unit = ctx.victim
+	var t: Unit = ctx.target
 	if not is_instance_valid(t) or t.hp <= 0:
 		return
 	# cross_only（异域之箭）：仅当承伤者与攻方在同一行/列（十字直线）时击退，否则不生效
@@ -429,8 +455,14 @@ func _fx_knockback(ctx: AbilityContext, params: Dictionary) -> void:
 	var dir := Vector2i(signi(d.x), 0) if abs(d.x) >= abs(d.y) else Vector2i(0, signi(d.y))
 	if dir == Vector2i.ZERO:
 		return
-	var dest := tc + dir * dist
-	if Rules.birth_valid(dest, t.size, board, units):
+	# 逐格试探：每格合法才前进，遇到非法格即停（最后一格合法为止）
+	var dest := tc
+	for i: int in dist:
+		var nxt: Vector2i = dest + dir
+		if not Rules.birth_valid(nxt, t.size, board, units):
+			break
+		dest = nxt
+	if dest != tc:
 		t.position = board.grid_to_world(dest)
 		t.face_toward(from)
 		vfx.spawn_buff_text(t.position, "击退", true)

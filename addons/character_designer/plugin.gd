@@ -222,6 +222,8 @@ func _build_dock() -> void:
 	_class_opt = OptionButton.new()
 	_class_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for cdef: Variant in _classes:
+		if (cdef as Dictionary).get("editor_hidden", false):
+			continue  # 已屏蔽旧兵种：不进下拉（已有角色的旧兵种引用仍照常解析/预览）
 		_class_opt.add_item("%s（%s）" % [str((cdef as Dictionary).get("name", "?")), str((cdef as Dictionary).get("id", ""))])
 		_class_opt.set_item_metadata(_class_opt.item_count - 1, str((cdef as Dictionary).get("id", "")))
 	_class_opt.item_selected.connect(func(_i: int):
@@ -899,9 +901,15 @@ func _on_new() -> void:
 	while _find_index_by_id(nid) >= 0:
 		n += 1
 		nid = "char_%03d" % n
+	# 新建角色默认兵种 = 第一个未屏蔽兵种（旧兵种已屏蔽，不 Defaults 到它们）
+	var default_class := ""
+	for cdef: Variant in _classes:
+		if not (cdef as Dictionary).get("editor_hidden", false):
+			default_class = str((cdef as Dictionary).get("id", ""))
+			break
 	chars.append({
 		"id": nid, "name": "新角色", "portrait": "", "team_default": "player",
-		"class": str((_classes[0] as Dictionary).get("id", "")) if not _classes.is_empty() else "",
+		"class": default_class,
 		"level": 1, "growth": {"lines": [], "active": ""},
 		"skills": [], "talents": {}, "sprite": "", "notes": "",
 	})

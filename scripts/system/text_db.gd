@@ -82,26 +82,25 @@ func strip_bbcode(text: String) -> String:
 
 # ---------------- 内部 ----------------
 
-## 模板渲染：{name} / {name:spec} → args 值；未知占位原样保留
+## 模板渲染：{name} / {name:spec} → args 值；未知占位原样保留并跳过（不跳过会原地死循环）
 func _render(tpl: String, args: Dictionary) -> String:
 	if args.is_empty() or not tpl.contains("{"):
 		return tpl
 	var re := _template_re()
 	var out := tpl
-	var m := re.search(out)
+	var from := 0
+	var m := re.search(out, from)
 	while m != null:
 		var name := m.get_string(1)
 		var spec := m.get_string(2)
-		var literal := m.get_string(0)
-		var repl := literal  # 未知占位：原样保留
 		if args.has(name):
 			var v: Variant = args[name]
-			if spec != "":
-				repl = ("%" + spec) % v
-			else:
-				repl = str(v)
-		out = out.substr(0, m.get_start()) + repl + out.substr(m.get_end())
-		m = re.search(out)
+			var repl := (("%" + spec) % v) if spec != "" else str(v)
+			out = out.substr(0, m.get_start()) + repl + out.substr(m.get_end())
+			from = m.get_start()   # 替换后从原位重扫（值内占位也按同表替换）
+		else:
+			from = m.get_end()   # 未知占位：原样保留，跳过本处继续
+		m = re.search(out, from)
 	return out
 
 

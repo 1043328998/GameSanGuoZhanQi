@@ -26,7 +26,7 @@ func _run() -> void:
 			_check(false, "目录校验: " + str(err))
 	_check(failures == 0, "目录 %d 条全部通过 validate_buff" % buff_defs.size())
 	_check(int(buff_defs["armor_break"].get("params", {}).get("duration", 0)) == 1 and bool(buff_defs["armor_break"].get("params", {}).get("debuff", false)), "破甲：duration 1 的战前减益")
-	_check(int(buff_defs["wither"].get("params", {}).get("duration", 0)) == 2 and str(buff_defs["wither"].get("params", {}).get("stack", "")) == "refresh", "虚弱：duration 2 的战后 refresh 减益")
+	_check(int(buff_defs["wither"].get("params", {}).get("duration", 0)) == 1 and str(buff_defs["wither"].get("params", {}).get("stack", "")) == "refresh", "虚弱：duration 1 的 refresh 减益（设计.xlsx v6 口径）")
 
 	_test_eff_calc()
 	_test_stack_rules()

@@ -244,10 +244,12 @@ func _render_talent() -> void:
 		_talent_name.text = ""
 		_talent_desc.text = ""
 		return
-	var t: Dictionary = _talents[_talent_idx]
-	var tname := str(t["name"])
+	var raw: Variant = _talents[_talent_idx]
+	# 容错：open() 是演示/外部组装入口，可能传入裸字符串（如 classes.json 的 func id），收敛为字典条目
+	var t: Dictionary = raw if raw is Dictionary else {"name": str(raw)}
+	var tname := str(t.get("name", ""))
 	_talent_name.text = tname
-	_talent_desc.text = RichText.to_bbcode(str(t["desc"]))
+	_talent_desc.text = RichText.to_bbcode(str(t.get("desc", "")))
 	var tex: Texture2D = icon_db.get_icon(str(t.get("cat", IconDB.CATEGORY_TALENTS)), str(t.get("icon", ""))) \
 		if icon_db != null else null
 	if tex != null:

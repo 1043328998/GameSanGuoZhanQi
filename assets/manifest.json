@@ -6,19 +6,129 @@
       "note": "按天赋 id（talents.json）；\"icon\" 字段可指向 _pool/<名> 备用图；_pool/ 其余图不在本清单",
       "items": [
         {
+          "id": "arcane_insight",
+          "icon": "👁️",
+          "state": "missing"
+        },
+        {
           "id": "bloodlust",
-          "icon": "bloodlust",
+          "icon": "_pool/fire_claw",
           "state": "formal"
+        },
+        {
+          "id": "cavalry_hunter",
+          "icon": "🐎",
+          "state": "missing"
+        },
+        {
+          "id": "counselor_plan",
+          "icon": "📿",
+          "state": "missing"
+        },
+        {
+          "id": "curse_weaving",
+          "icon": "🪬",
+          "state": "missing"
         },
         {
           "id": "deadshot",
-          "icon": "deadshot",
+          "icon": "res://assets/icons/talents/deadshot.png",
           "state": "formal"
         },
         {
-          "id": "savage_charge",
-          "icon": "savage_charge",
+          "id": "evil_genius",
+          "icon": "🧠",
+          "state": "missing"
+        },
+        {
+          "id": "exotic_arrow",
+          "icon": "🏹",
+          "state": "missing"
+        },
+        {
+          "id": "followup",
+          "icon": "res://assets/icons/talents/_pool/fire_claw.png",
           "state": "formal"
+        },
+        {
+          "id": "guard",
+          "icon": "res://assets/icons/talents/_pool/shield.png",
+          "state": "formal"
+        },
+        {
+          "id": "heavy_charge",
+          "icon": "🐗",
+          "state": "missing"
+        },
+        {
+          "id": "hit_and_run",
+          "icon": "🏹",
+          "state": "missing"
+        },
+        {
+          "id": "light_charge",
+          "icon": "⚡",
+          "state": "missing"
+        },
+        {
+          "id": "medic_heritage",
+          "icon": "💊",
+          "state": "missing"
+        },
+        {
+          "id": "momentum",
+          "icon": "🌪️",
+          "state": "missing"
+        },
+        {
+          "id": "otherworldly",
+          "icon": "🌀",
+          "state": "missing"
+        },
+        {
+          "id": "piercing_aim",
+          "icon": "🏹",
+          "state": "missing"
+        },
+        {
+          "id": "savage_charge",
+          "icon": "res://assets/icons/talents/savage_charge.png",
+          "state": "formal"
+        },
+        {
+          "id": "second_act",
+          "icon": "🌀",
+          "state": "missing"
+        },
+        {
+          "id": "splash",
+          "icon": "res://assets/icons/talents/_pool/burst.png",
+          "state": "formal"
+        },
+        {
+          "id": "steady_aim",
+          "icon": "🎯",
+          "state": "missing"
+        },
+        {
+          "id": "support_aura",
+          "icon": "💚",
+          "state": "missing"
+        },
+        {
+          "id": "surprise_raid",
+          "icon": "⚔️",
+          "state": "missing"
+        },
+        {
+          "id": "tactician_art",
+          "icon": "res://assets/icons/talents/_pool/war_fan.png",
+          "state": "formal"
+        },
+        {
+          "id": "undaunted",
+          "icon": "🛡️",
+          "state": "missing"
         }
       ]
     },
@@ -26,6 +136,34 @@
       "dir": "assets/icons/skills",
       "note": "技能/被动共用，按技能 id；占位生成图与正式图同路径，替换即升级",
       "items": [
+        {
+          "id": "arrow_rain",
+          "state": "missing"
+        },
+        {
+          "id": "blind_cast",
+          "state": "missing"
+        },
+        {
+          "id": "break_formation",
+          "state": "missing"
+        },
+        {
+          "id": "breakthrough_charge",
+          "state": "missing"
+        },
+        {
+          "id": "breakthrough_dash",
+          "state": "missing"
+        },
+        {
+          "id": "chaos_kick",
+          "state": "missing"
+        },
+        {
+          "id": "charged_shot",
+          "state": "missing"
+        },
         {
           "id": "curse",
           "state": "missing"
@@ -35,8 +173,52 @@
           "state": "formal"
         },
         {
+          "id": "displacement",
+          "state": "missing"
+        },
+        {
+          "id": "earth_stone",
+          "state": "missing"
+        },
+        {
+          "id": "emergency_supply",
+          "state": "missing"
+        },
+        {
+          "id": "enfeeble_cast",
+          "state": "missing"
+        },
+        {
+          "id": "execute",
+          "state": "missing"
+        },
+        {
+          "id": "fire_fist",
+          "state": "missing"
+        },
+        {
+          "id": "fire_plan",
+          "state": "missing"
+        },
+        {
+          "id": "fire_stone",
+          "state": "missing"
+        },
+        {
           "id": "fireball",
           "state": "formal"
+        },
+        {
+          "id": "flame_burst",
+          "state": "missing"
+        },
+        {
+          "id": "gale_force",
+          "state": "missing"
+        },
+        {
+          "id": "hail_arrows",
+          "state": "missing"
         },
         {
           "id": "heal",
@@ -47,16 +229,112 @@
           "state": "missing"
         },
         {
+          "id": "heal_touch",
+          "state": "missing"
+        },
+        {
+          "id": "horse_cleave",
+          "state": "missing"
+        },
+        {
+          "id": "huge_wave",
+          "state": "missing"
+        },
+        {
+          "id": "hurricane",
+          "state": "missing"
+        },
+        {
+          "id": "inspire_cast",
+          "state": "missing"
+        },
+        {
+          "id": "keen_focus",
+          "state": "missing"
+        },
+        {
           "id": "meditation",
           "state": "formal"
+        },
+        {
+          "id": "mp_regen_1",
+          "state": "missing"
+        },
+        {
+          "id": "myriad_arrows",
+          "state": "missing"
+        },
+        {
+          "id": "origin_breath",
+          "state": "missing"
+        },
+        {
+          "id": "pierce",
+          "state": "missing"
+        },
+        {
+          "id": "piercing_sun",
+          "state": "missing"
+        },
+        {
+          "id": "piercing_thrust",
+          "state": "missing"
         },
         {
           "id": "power_strike",
           "state": "formal"
         },
         {
+          "id": "raging_fire",
+          "state": "missing"
+        },
+        {
+          "id": "reinforce",
+          "state": "missing"
+        },
+        {
+          "id": "rock_forest",
+          "state": "missing"
+        },
+        {
+          "id": "ruse_cast",
+          "state": "missing"
+        },
+        {
           "id": "shadow_burst",
           "state": "formal"
+        },
+        {
+          "id": "sinister_scheme",
+          "state": "missing"
+        },
+        {
+          "id": "sneak_attack",
+          "state": "missing"
+        },
+        {
+          "id": "stone_reject",
+          "state": "missing"
+        },
+        {
+          "id": "supply_pack",
+          "state": "missing"
+        },
+        {
+          "id": "sweep_strike",
+          "state": "missing"
+        },
+        {
+          "id": "thunder_crash",
+          "state": "missing"
+        },
+        {
+          "id": "thunder_fury",
+          "state": "missing"
+        },
+        {
+          "id": "thunder_spell",
+          "state": "missing"
         },
         {
           "id": "thunder_strike",
@@ -65,6 +343,18 @@
         {
           "id": "toughness",
           "state": "formal"
+        },
+        {
+          "id": "typhoon",
+          "state": "missing"
+        },
+        {
+          "id": "vortex",
+          "state": "missing"
+        },
+        {
+          "id": "water_burst",
+          "state": "missing"
         },
         {
           "id": "whirlwind",
@@ -77,16 +367,60 @@
       "note": "按 buff id；增益绿框/减益红框语义由 buffs.json debuff 字段定",
       "items": [
         {
+          "id": "aegis",
+          "state": "missing"
+        },
+        {
           "id": "armor_break",
           "state": "formal"
+        },
+        {
+          "id": "blind",
+          "state": "missing"
+        },
+        {
+          "id": "blunt_edge",
+          "state": "missing"
+        },
+        {
+          "id": "enfeeble",
+          "state": "missing"
+        },
+        {
+          "id": "fire_blaze",
+          "state": "missing"
         },
         {
           "id": "focus",
           "state": "formal"
         },
         {
+          "id": "inspire",
+          "state": "missing"
+        },
+        {
+          "id": "keen_edge",
+          "state": "missing"
+        },
+        {
+          "id": "maim",
+          "state": "missing"
+        },
+        {
           "id": "rage",
           "state": "formal"
+        },
+        {
+          "id": "ruse",
+          "state": "missing"
+        },
+        {
+          "id": "slow",
+          "state": "missing"
+        },
+        {
+          "id": "sunder_armor",
+          "state": "missing"
         },
         {
           "id": "weaken",
@@ -129,19 +463,7 @@
       "note": "单位头像 96×96；正式图缺失时运行时从 characters/<id>_down.png 派生（压暗+暗边）",
       "items": [
         {
-          "id": "archer",
-          "state": "derived"
-        },
-        {
-          "id": "bandit",
-          "state": "derived"
-        },
-        {
           "id": "behemoth",
-          "state": "derived"
-        },
-        {
-          "id": "berserker",
           "state": "derived"
         },
         {
@@ -169,10 +491,6 @@
           "state": "derived"
         },
         {
-          "id": "heavy",
-          "state": "derived"
-        },
-        {
           "id": "heavy_cavalry",
           "state": "derived"
         },
@@ -181,7 +499,7 @@
           "state": "derived"
         },
         {
-          "id": "hero",
+          "id": "imperial_guard",
           "state": "derived"
         },
         {
@@ -201,15 +519,7 @@
           "state": "derived"
         },
         {
-          "id": "mage",
-          "state": "derived"
-        },
-        {
           "id": "physician",
-          "state": "derived"
-        },
-        {
-          "id": "priest",
           "state": "derived"
         },
         {
@@ -221,11 +531,7 @@
           "state": "derived"
         },
         {
-          "id": "shaman",
-          "state": "derived"
-        },
-        {
-          "id": "sword",
+          "id": "shenji_camp",
           "state": "derived"
         },
         {
@@ -241,11 +547,11 @@
           "state": "derived"
         },
         {
-          "id": "warlock",
+          "id": "white_strategist",
           "state": "derived"
         },
         {
-          "id": "witchdoctor",
+          "id": "yulin_heavy_cavalry",
           "state": "derived"
         }
       ]
@@ -255,19 +561,7 @@
       "note": "四向像素图 <id>_<dir>.png；占位生成图与正式图同路径",
       "items": [
         {
-          "id": "archer",
-          "state": "formal"
-        },
-        {
-          "id": "bandit",
-          "state": "formal"
-        },
-        {
           "id": "behemoth",
-          "state": "formal"
-        },
-        {
-          "id": "berserker",
           "state": "formal"
         },
         {
@@ -276,7 +570,7 @@
         },
         {
           "id": "bow_soldier",
-          "state": "missing"
+          "state": "formal"
         },
         {
           "id": "catapult",
@@ -295,28 +589,24 @@
           "state": "formal"
         },
         {
-          "id": "heavy",
+          "id": "heavy_cavalry",
           "state": "formal"
         },
         {
-          "id": "heavy_cavalry",
-          "state": "missing"
-        },
-        {
           "id": "heavy_guard",
-          "state": "missing"
+          "state": "formal"
         },
         {
-          "id": "hero",
+          "id": "imperial_guard",
           "state": "formal"
         },
         {
           "id": "lancer",
-          "state": "missing"
+          "state": "formal"
         },
         {
           "id": "light_cavalry",
-          "state": "missing"
+          "state": "formal"
         },
         {
           "id": "light_infantry",
@@ -327,16 +617,8 @@
           "state": "missing"
         },
         {
-          "id": "mage",
-          "state": "formal"
-        },
-        {
           "id": "physician",
           "state": "missing"
-        },
-        {
-          "id": "priest",
-          "state": "formal"
         },
         {
           "id": "pugilist",
@@ -347,31 +629,27 @@
           "state": "missing"
         },
         {
-          "id": "shaman",
-          "state": "formal"
-        },
-        {
-          "id": "sword",
+          "id": "shenji_camp",
           "state": "formal"
         },
         {
           "id": "sword_warden",
-          "state": "missing"
+          "state": "formal"
         },
         {
           "id": "tactician",
-          "state": "missing"
+          "state": "formal"
         },
         {
           "id": "titan",
           "state": "formal"
         },
         {
-          "id": "warlock",
+          "id": "white_strategist",
           "state": "formal"
         },
         {
-          "id": "witchdoctor",
+          "id": "yulin_heavy_cavalry",
           "state": "formal"
         }
       ]

@@ -19,6 +19,9 @@ extends Node
 ##   shield      获得护盾（stat=def 取防御 / per_hit 按命中数翻倍）
 ##   knockback   技能侧击退（to = aoe_victims / target，沿施法者→目标主导轴）
 ##   breakthrough 突破突进（沿面向冲刺 + 伤害 + 击退，不可击退则 alt_scale 加成）
+##   swap        移形换位（与主目标换站位 + 自疗 power；2026-11-19 框架技能）
+##   dash_strike 贯穿突刺（沿面向穿越伤害路径所有单位（不分敌我），停最远可停留空格；2026-11-19 框架技能）
+## aoe_damage 可选 friendly_fire=true = 命中集扩为面积集内全部单位（含友军/自身，框架"不分敌我"）
 
 signal dead_cleanup(list: Array)  # 效果致死请求统一清理（main 接到 _remove_dead）
 signal hp_changed(u: Unit)        # 治疗等非伤害 HP 变化后刷新面板（main 转 hud）
@@ -57,6 +60,8 @@ func _init() -> void:
 		"shield": Callable(self, "_fx_shield"),
 		"knockback": Callable(self, "_fx_knockback"),
 		"breakthrough": Callable(self, "_fx_breakthrough"),
+		"swap": Callable(self, "_fx_swap"),
+		"dash_strike": Callable(self, "_fx_dash_strike"),
 	}
 
 
@@ -149,12 +154,13 @@ func preview_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 ## 范围伤害纯评估（2026-11-09 交互改版）：与 _fx_aoe_damage 结算完全同口径——
 ## 同一 aoe_damage 效果参数 + 同一 falloff 逐目标衰减（衰减顺序 = 命中集遍历顺序），
 ## 返回与 victims 对齐的伤害数组（无 aoe_damage 效果返回空数组）。
+## dash_strike（突破）量化参数与 aoe_damage 同构，同走本函数取数（2026-11-19 预览接线）。
 ## 悬停血条预览（main._aoe_bar_preview）经此函数取数，预览即结算
 func preview_aoe_damage(caster: Unit, victims: Array, def: Dictionary) -> Array:
 	var results: Array = []
 	var params: Dictionary = {}
 	for eff: Variant in def.get("gameplay", {}).get("effects", []):
-		if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "aoe_damage":
+		if typeof(eff) == TYPE_DICTIONARY and ["aoe_damage", "dash_strike"].has(str(eff.get("func", ""))):
 			params = eff
 			break
 	if params.is_empty():
@@ -192,6 +198,9 @@ func damage_type_of(def: Dictionary) -> String:
 func heal_power_of(def: Dictionary, caster: Unit = null) -> int:
 	for eff: Variant in def.get("gameplay", {}).get("effects", []):
 		if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "heal":
+			if str(eff.get("flat_from_caster", "")) == "mp_spent":
+				# 预估口径：施法前当前 MP = 即将消耗的全部（紧急补给）
+				return caster.mp if (caster != null and is_instance_valid(caster)) else 0
 			var amount := int(eff.get("power", 0))
 			if caster != null and is_instance_valid(caster):
 				amount += int(round(caster.eff_atk() * float(eff.get("atk_scale", 0.0))))
@@ -199,8 +208,11 @@ func heal_power_of(def: Dictionary, caster: Unit = null) -> int:
 	return 0
 
 
-## 治疗量统一公式：round(攻击 × atk_scale) + power——heal/aoe_heal 结算与 heal_power_of 预估同一口径
+## 治疗量统一公式：round(攻击 × atk_scale) + power——heal/aoe_heal 结算与 heal_power_of 预估同一口径；
+## flat_from_caster "mp_spent"（紧急补给）= 本次施法消耗的全部 MP（_cast_skill 先写入 caster.mp_spent_this_cast 再扣蓝）
 static func heal_amount_of(caster: Unit, params: Dictionary) -> int:
+	if str(params.get("flat_from_caster", "")) == "mp_spent":
+		return caster.mp_spent_this_cast
 	return int(round(caster.eff_atk() * float(params.get("atk_scale", 0.0)))) + int(params.get("power", 0))
 
 
@@ -220,17 +232,27 @@ func has_effect(def: Dictionary, fid: String) -> bool:
 func _fx_damage(ctx: SkillContext, params: Dictionary) -> void:
 	var t: Unit = ctx.main_target
 	var dmg := resolver.calc_skill_damage(ctx.caster, t, params)
-	var hit := resolver.strike(ctx.caster, t, dmg, false)
+	# 护卫（2026-11-19 框架裁定）：单体技能可被护卫承伤（范围技能不可），按护卫自身防御重算，
+	# 仅在实际伤害 > 0 时触发；承伤后由护卫（若够得着）反击
+	var victim := t
+	var guarded := false
+	if dmg > 0 and abilities != null:
+		var g: Unit = abilities.guard_for(t)
+		if g != t:
+			victim = g
+			guarded = true
+			dmg = resolver.calc_skill_damage(ctx.caster, victim, params)
+	var hit := resolver.strike(ctx.caster, victim, dmg, false, guarded)
 	await get_tree().create_timer(0.5).timeout
-	if bool(params.get("counter", true)) and hit and is_instance_valid(t) and is_instance_valid(ctx.caster):
-		var cdmg := resolver.calc_counter(t, ctx.caster)
+	if bool(params.get("counter", true)) and hit and is_instance_valid(victim) and is_instance_valid(ctx.caster):
+		var cdmg := resolver.calc_counter(victim, ctx.caster)
 		if cdmg >= 0:
-			resolver.strike(t, ctx.caster, cdmg, true)
+			resolver.strike(victim, ctx.caster, cdmg, true)
 			await get_tree().create_timer(0.4).timeout
 	_apply_conditional_buff(ctx, t, params)
 	if abilities != null:
-		abilities.notify_deaths([t, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
-	dead_cleanup.emit([t, ctx.caster])
+		abilities.notify_deaths([t, victim, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
+	dead_cleanup.emit([t, victim, ctx.caster])
 
 
 ## damage 系可选尾效：buff_if_below —— 目标存活且气血比例 ≤ below_ratio（默认 0.5）时施加指定 buff
@@ -256,8 +278,23 @@ func _apply_conditional_buff(ctx: SkillContext, t: Unit, params: Dictionary) -> 
 ## 可选参数：falloff（0~1）—— 首个目标之后每个目标伤害 ×(1−falloff) 向下取整（突刺：后续敌人 -50%）
 func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 	var center := targeting.aoe_center_cell(ctx.caster, ctx.skill_def, ctx.main_target)
-	var victims := targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team)
+	# friendly_fire（2026-11-19 框架"不分敌我"）：命中集扩为面积集内全部单位（含友军与自身），
+	# 缺省 false = 只命中敌方（旧行为不变）
+	var victims: Array = []
+	if bool(params.get("friendly_fire", false)):
+		var area := targeting.aoe_area_cells(ctx.caster, ctx.skill_def, center)
+		for u: Unit in units:
+			if not is_instance_valid(u) or u.hp <= 0:
+				continue
+			for f: Vector2i in u.footprint_cells():
+				if area.has(f):
+					victims.append(u)
+					break
+	else:
+		victims = targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team)
 	var falloff := float(params.get("falloff", 0.0))
+	# falloff_flat（2026-11-20 对穿）：对越靠后的命中单位每单位固定减伤 N（最低 0），与 falloff 互斥使用
+	var falloff_flat := int(params.get("falloff_flat", 0))
 	# 第一遍只算伤害（含逐个掷命中/暴击），不产生演出
 	var results: Array = []
 	var first := true
@@ -265,17 +302,18 @@ func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 		var dmg := resolver.calc_skill_damage(ctx.caster, u, params)
 		if not first and falloff > 0.0:
 			dmg = int(floor(dmg * (1.0 - falloff)))
+		if not first and falloff_flat > 0:
+			dmg = maxi(0, dmg - falloff_flat)
 		first = false
 		results.append([u, dmg])
 	# 第二遍同一帧统一结算 + 飘字（同步弹出）
 	for r: Array in results:
 		resolver.strike(ctx.caster, r[0], r[1], false)
 	await get_tree().create_timer(0.3).timeout
-	# 阵亡统一移除（aoe 不触发反击；结算后二次取命中集，与旧 _cast_skill 口径一致）
-	var dead: Array = targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team)
+	# 阵亡统一移除（aoe 不触发反击）；friendly_fire 时友军伤亡同在本列表清理（dead_cleanup 只清 hp<=0）
 	if abilities != null:
-		abilities.notify_deaths(dead, ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
-	dead_cleanup.emit(dead)
+		abilities.notify_deaths(victims, ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
+	dead_cleanup.emit(victims)
 
 
 ## heal：治疗（现 kind=heal 平移，行为逐条等价）——
@@ -357,7 +395,8 @@ func _fx_knockback(ctx: SkillContext, params: Dictionary) -> void:
 		var dest := tc + dir * dist
 		if Rules.birth_valid(dest, t.size, board, units):
 			t.position = board.grid_to_world(dest)
-			t.face_toward(from)
+			# 被击退不转向（框架裁定）：面向保持击退前原状——既面向施法者也不强制，
+			# 斜向/竖向击退时 face_toward 的 dominant-axis 会让受害者"看向逃命方向"，观感错误
 			vfx.spawn_buff_text(t.position, "击退", true)
 			await get_tree().create_timer(0.15).timeout
 
@@ -402,7 +441,7 @@ func _fx_breakthrough(ctx: SkillContext, params: Dictionary) -> void:
 	await get_tree().create_timer(0.4).timeout
 	if can_push and is_instance_valid(target) and target.hp > 0:
 		target.position = board.grid_to_world(push_cell)
-		target.face_toward(from)
+		# 同 _fx_knockback：被击退不转向，面向保持原状
 		vfx.spawn_buff_text(target.position, "击退", true)
 	if abilities != null:
 		abilities.notify_deaths([target, ctx.caster], ctx.caster)  # 天赋死亡通报（技能击杀归属 = 施法者）
@@ -437,3 +476,80 @@ func _fx_apply_buff(ctx: SkillContext, params: Dictionary) -> void:
 			vfx.spawn_buff_text(u.position, str(bdef.get("name", bid)), bool(bdef.get("params", {}).get("debuff", false)))
 			vfx.flash_status(u, bool(bdef.get("params", {}).get("debuff", false)))
 			hp_changed.emit(u)
+
+
+## swap（移形换位，2026-11-19 框架技能）：与主目标（敌方/友方任一，target=unit_any）交换站位，
+## 并恢复自身 power 点 HP（=设计"恢复2点"×4）。双方须为 1×1（大体型站位交换语义未定，越界 push_error 跳过）；
+## 换位无伤害、不触发反击、不触发承伤
+func _fx_swap(ctx: SkillContext, params: Dictionary) -> void:
+	var t: Unit = ctx.main_target
+	if not (t is Unit) or not is_instance_valid(t) or t.hp <= 0:
+		return
+	if ctx.caster.size != 1 or t.size != 1:
+		push_error("swap：仅支持 1×1 单位换位（%s ↔ %s）" % [ctx.caster.unit_name, t.unit_name])
+		return
+	var a := ctx.caster.position
+	ctx.caster.position = t.position
+	t.position = a
+	ctx.caster.face_toward(board.world_to_grid(ctx.caster.position))  # face_toward 同格零转向，安全
+	t.face_toward(board.world_to_grid(t.position))
+	var heal := int(params.get("power", 0))
+	if heal > 0:
+		var before_hp: int = ctx.caster.hp
+		ctx.caster.heal(heal)
+		vfx.spawn_heal_text(ctx.caster.position, ctx.caster.hp - before_hp)
+	vfx.spawn_buff_text(ctx.caster.position, "换位", false)
+	vfx.spawn_buff_text(t.position, "换位", true)
+	hp_changed.emit(ctx.caster)
+	await get_tree().create_timer(0.3).timeout
+
+
+## dash_strike（突破，2026-11-19 框架技能）：沿面向突刺 reach 格——路径上每一格的**所有单位**
+## （不分敌我，含友军，不含自身）受到 攻击×atk_scale + power 伤害（结算防御，不反击）；
+## 施法者穿越到路径上**最远的可停留空格**：占用格只被穿越不停留——落点从 reach 格起由远及近回退，
+## 第一个"无占用且 birth_valid（界内/可停留/无占用）"的格即落点；全程无空格则原地不动；
+## 无击退（与兵种/技能侧 knockback 效果独立，可叠加配置）。
+## 预览口径同走 targeting.area_cells_of（dash_strike → line(reach)）+ preview_aoe_damage，禁止另算
+func _fx_dash_strike(ctx: SkillContext, params: Dictionary) -> void:
+	var reach := maxi(1, int(params.get("reach", 5)))
+	var from := ctx.caster.anchor_cell()
+	var dir := Targeting.facing_dir_of(ctx.caster)
+	var path: Array = []       # 穿越格（空格与有单位格都可能在内）
+	var cur := from
+	for i in range(reach):
+		var c: Vector2i = cur + dir
+		if not board.is_in_bounds(c):
+			break
+		path.append(c)
+		cur = c
+	# 落点 = 路径最远可停留空格（2026-11-19 修复"首格有敌即阻挡"：占用格只穿越、由远及近取最远合法格；
+	# 旧实现仅认"最后一个空格"，birth_valid 失败即整段不移动，表现为被首个敌人原地阻挡）
+	var land_cell := from
+	for i in range(path.size() - 1, -1, -1):
+		var c: Vector2i = path[i]
+		if Rules.birth_valid(c, ctx.caster.size, board, units):
+			land_cell = c
+			break
+	if land_cell != from:
+		ctx.caster.position = board.grid_to_world(land_cell)
+		ctx.caster.face_toward(land_cell + dir)  # 面向突刺方向
+	var results: Array = []
+	var seen := {}
+	for p: Vector2i in path:
+		var u := Rules.unit_at(p, units)
+		if u == null or u == ctx.caster or seen.has(u):
+			continue
+		seen[u] = true  # 大体型跨多格只结算一次
+		var dmg := resolver.calc_skill_damage(ctx.caster, u, params)
+		results.append([u, dmg])
+	for r: Array in results:
+		if is_instance_valid(r[0]):
+			resolver.strike(ctx.caster, r[0], r[1], false)
+	await get_tree().create_timer(0.3).timeout
+	var victims: Array = []
+	for r: Array in results:
+		if is_instance_valid(r[0]):
+			victims.append(r[0])
+	if abilities != null:
+		abilities.notify_deaths(victims, ctx.caster)
+	dead_cleanup.emit(victims)

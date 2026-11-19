@@ -20,7 +20,7 @@ func _initialize() -> void:
 func _run() -> void:
 	# 钉死启动关卡：本套件断言全部基于 Map1001 的 36×22 棋盘（CS=64、开阔区 (25,11)-(25,14) 一列无障碍）。
 	# GM 默认启动关卡（gm_debug.json）与战役进度会劫持 main.tscn 的自动选关，不钉住则环境一换全盘皆错
-	Main.pending_level_path = "res://levels/Map1001.json"
+	Main.pending_level_path = "res://data/levels/Map1001.json"
 	var packed: PackedScene = load("res://scenes/main.tscn")
 	if packed == null:
 		print("FATAL: scenes/main.tscn 加载失败")

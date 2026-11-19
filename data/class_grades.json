@@ -38,6 +38,7 @@
         "dist": 1.0,
         "pattern": "diamond"
       },
+      "sprite_art": "static",
       "tec": "C"
     },
     {
@@ -58,6 +59,7 @@
         "dist": 1.0,
         "pattern": "diamond"
       },
+      "sprite_art": "static",
       "tec": "B"
     },
     {
@@ -86,6 +88,7 @@
         "dist": 2,
         "pattern": "cross"
       },
+      "sprite_art": "static",
       "tec": "B"
     },
     {
@@ -100,6 +103,7 @@
         "dist": 2.0,
         "pattern": "hollow_diamond"
       },
+      "sprite_art": "static",
       "tec": "S"
     },
     {
@@ -177,6 +181,7 @@
         "dist": 2.0,
         "pattern": "diamond"
       },
+      "sprite_art": "static",
       "tec": "C+"
     },
     {
@@ -219,6 +224,7 @@
         "dist": 1.0,
         "pattern": "diamond"
       },
+      "sprite_art": "static",
       "tec": "B"
     },
     {
@@ -254,6 +260,7 @@
         "dist": 1.0,
         "pattern": "diamond"
       },
+      "sprite_art": "static",
       "tec": "C"
     }
   ],

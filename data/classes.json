@@ -18,22 +18,24 @@
 	"func": "guard",
 	"radius": 1.0
    }
-  ]
+  ],
+  "editor_hidden": true
  },
  {
   "id": "heavy_guard",
   "name": "重盾兵",
   "base": {
-   "hp": 38,
-   "mp": 16,
-   "atk": 18,
-   "def": 8,
+   "hp": 8,
+   "mp": 4,
+   "atk": 3,
+   "def": 2,
    "move": 3,
    "range": 1,
    "technique": 9
   },
   "growth": {},
   "range_pattern": "diamond",
+  "sprite_art": "static",
   "effects": [
    {
 	"func": "guard",
@@ -45,22 +47,18 @@
   "id": "sword_warden",
   "name": "剑卫",
   "base": {
-   "hp": 34,
-   "mp": 20,
-   "atk": 19,
-   "def": 6,
+   "hp": 8,
+   "mp": 4,
+   "atk": 4,
+   "def": 1,
    "move": 3,
    "range": 1,
    "technique": 10
   },
   "growth": {},
   "range_pattern": "diamond",
-  "effects": [
-   {
-	"fixed": 2.0,
-	"func": "followup_damage"
-   }
-  ]
+  "sprite_art": "static",
+  "effects": []
  },
  {
   "id": "pugilist",
@@ -75,37 +73,40 @@
    "technique": 11
   },
   "growth": {},
-  "range_pattern": "ring"
+  "range_pattern": "ring",
+  "editor_hidden": true
  },
  {
   "id": "lancer",
   "name": "枪兵",
   "base": {
-   "hp": 36,
-   "mp": 18,
-   "atk": 19,
-   "def": 7,
+   "hp": 8,
+   "mp": 4,
+   "atk": 4,
+   "def": 1,
    "move": 3,
    "range": 2,
    "technique": 10
   },
   "growth": {},
-  "range_pattern": "cross"
+  "range_pattern": "cross",
+  "sprite_art": "static"
  },
  {
   "id": "bow_soldier",
   "name": "弓兵",
   "base": {
-   "hp": 22,
-   "mp": 20,
-   "atk": 20,
-   "def": 4,
+   "hp": 6,
+   "mp": 2,
+   "atk": 4,
+   "def": 0,
    "move": 3,
    "range": 2,
    "technique": 12
   },
   "growth": {},
-  "range_pattern": "hollow_diamond"
+  "range_pattern": "hollow_diamond",
+  "sprite_art": "static"
  },
  {
   "id": "long_bowman",
@@ -120,11 +121,13 @@
    "technique": 11
   },
   "growth": {},
-  "range_pattern": "hollow_diamond"
+  "range_pattern": "hollow_diamond",
+  "editor_hidden": true
  },
  {
   "id": "bow_rider",
   "name": "弓骑兵",
+  "tier": "medium",
   "base": {
    "hp": 32,
    "mp": 20,
@@ -135,7 +138,8 @@
    "technique": 11
   },
   "growth": {},
-  "range_pattern": "hollow_diamond"
+  "range_pattern": "hollow_diamond",
+  "editor_hidden": true
  },
  {
   "id": "catapult",
@@ -157,7 +161,8 @@
 	"func": "splash_damage",
 	"radius": 1.0
    }
-  ]
+  ],
+  "editor_hidden": true
  },
  {
   "id": "counselor",
@@ -172,22 +177,25 @@
    "technique": 9
   },
   "growth": {},
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "editor_hidden": true
  },
  {
   "id": "tactician",
   "name": "策士",
   "base": {
-   "hp": 28,
-   "mp": 30,
-   "atk": 20,
-   "def": 5,
-   "move": 3,
+   "hp": 6,
+   "mp": 6,
+   "mp_regen": 2,
+   "atk": 2,
+   "def": 0,
+   "move": 2,
    "range": 2,
    "technique": 10
   },
   "growth": {},
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "sprite_art": "static"
  },
  {
   "id": "curser",
@@ -202,7 +210,8 @@
    "technique": 8
   },
   "growth": {},
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "editor_hidden": true
  },
  {
   "id": "physician",
@@ -217,26 +226,30 @@
    "technique": 9
   },
   "growth": {},
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "editor_hidden": true
  },
  {
   "id": "light_cavalry",
   "name": "轻骑兵",
+  "tier": "medium",
   "base": {
-   "hp": 30,
-   "mp": 16,
-   "atk": 19,
-   "def": 5,
+   "hp": 8,
+   "mp": 0,
+   "atk": 4,
+   "def": 0,
    "move": 5,
    "range": 1,
    "technique": 10
   },
   "growth": {},
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "sprite_art": "static"
  },
  {
   "id": "raider_cavalry",
   "name": "掠袭骑兵",
+  "tier": "medium",
   "base": {
    "hp": 30,
    "mp": 16,
@@ -247,22 +260,25 @@
    "technique": 11
   },
   "growth": {},
-  "range_pattern": "diamond"
+  "range_pattern": "diamond",
+  "editor_hidden": true
  },
  {
   "id": "heavy_cavalry",
   "name": "重骑兵",
+  "tier": "medium",
   "base": {
-   "hp": 38,
-   "mp": 6,
-   "atk": 20,
-   "def": 7,
+   "hp": 10,
+   "mp": 0,
+   "atk": 5,
+   "def": 1,
    "move": 4,
    "range": 1,
    "technique": 9
   },
   "growth": {},
   "range_pattern": "diamond",
+  "sprite_art": "static",
   "effects": [
    {
 	"distance": 1.0,
@@ -292,7 +308,8 @@
    "move": 0,
    "range": 0,
    "technique": 0.4
-  }
+  },
+  "editor_hidden": true
  },
  {
   "id": "golem",
@@ -315,7 +332,8 @@
    "move": 0,
    "range": 0,
    "technique": 0.3
-  }
+  },
+  "editor_hidden": true
  },
  {
   "id": "titan",
@@ -338,6 +356,83 @@
    "move": 0,
    "range": 0,
    "technique": 0.3
-  }
+  },
+  "editor_hidden": true
+ },
+ {
+  "id": "imperial_guard",
+  "name": "大内近卫",
+  "base": {
+   "hp": 10,
+   "mp": 4,
+   "atk": 5,
+   "move": 3,
+   "range": 1,
+   "technique": 10,
+   "def": 1
+  },
+  "growth": {},
+  "range_pattern": "diamond",
+  "sprite_art": "static",
+  "effects": []
+ },
+ {
+  "id": "white_strategist",
+  "name": "白羽谋臣",
+  "base": {
+   "hp": 6,
+   "mp": 8,
+   "mp_regen": 2,
+   "atk": 3,
+   "move": 3,
+   "range": 2,
+   "technique": 10,
+   "def": 0
+  },
+  "growth": {},
+  "range_pattern": "diamond",
+  "sprite_art": "static",
+  "effects": []
+ },
+ {
+  "id": "shenji_camp",
+  "name": "神机大营",
+  "base": {
+   "hp": 8,
+   "mp": 4,
+   "atk": 5,
+   "move": 3,
+   "range": 2,
+   "technique": 12,
+   "def": 1
+  },
+  "growth": {},
+  "range_pattern": "hollow_diamond",
+  "sprite_art": "static",
+  "effects": []
+ },
+ {
+  "id": "yulin_heavy_cavalry",
+  "name": "羽林重骑",
+  "tier": "medium",
+  "base": {
+   "hp": 10,
+   "mp": 4,
+   "atk": 5,
+   "move": 4,
+   "range": 1,
+   "technique": 9,
+   "def": 2
+  },
+  "growth": {},
+  "range_pattern": "diamond",
+  "sprite_art": "static",
+  "effects": [
+   {
+	"func": "knockback",
+	"distance": 1.0,
+	"threshold": 4.0
+   }
+  ]
  }
 ]

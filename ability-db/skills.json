@@ -536,16 +536,22 @@
   {
     "category": "攻击",
     "createdAt": "2026-11-08T10:50:00",
-    "description": "对菱形1格内敌方造成【/攻击50%/】点伤害",
+    "description": "选择射程内格子（含敌方所在格），对菱形1格内所有单位造成【/攻击-2/】点伤害并施加【碎甲】1回合（不分敌我）",
     "gameplay": {
       "effects": [
         {
           "area": "diamond",
           "area_size": 1.0,
-          "atk_scale": 0.5,
+          "atk_scale": 1.0,
+          "damage_type": "physical",
+          "friendly_fire": true,
           "func": "aoe_damage",
-          "power": 0.0,
-          "damage_type": "physical"
+          "power": -2.0
+        },
+        {
+          "buff": "sunder_armor",
+          "func": "apply_buff",
+          "to": "aoe_victims"
         }
       ],
       "type": "active"
@@ -555,14 +561,14 @@
     "name": "箭雨",
     "params": {
       "cooldown": 0.0,
-      "mp_cost": 6.0,
+      "mp_cost": 4.0,
       "range": 2.0,
       "target": "cell_ground"
     },
     "rarity": "普通",
     "status": "enabled",
     "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+    "updatedAt": "2026-11-20T00:25:00"
   },
   {
     "category": "攻击",
@@ -711,14 +717,14 @@
   {
     "category": "法术",
     "createdAt": "2026-11-08T10:50:00",
-    "description": "对目标造成【/攻击50%/】点伤害",
+    "description": "对目标造成【/攻击+3/】点伤害（策士系无视防御；单体技能触发反击）",
     "gameplay": {
       "effects": [
         {
-          "atk_scale": 0.5,
+          "atk_scale": 1.0,
+          "damage_type": "magical",
           "func": "damage",
-          "power": 0.0,
-          "damage_type": "magical"
+          "power": 3.0
         }
       ],
       "type": "active"
@@ -727,15 +733,15 @@
     "id": "fire_plan",
     "name": "火计",
     "params": {
-      "cooldown": 1.0,
-      "mp_cost": 6.0,
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
       "range": 2.0,
       "target": "unit_enemy"
     },
     "rarity": "普通",
     "status": "enabled",
     "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+    "updatedAt": "2026-11-19T23:30:00"
   },
   {
     "category": "法术",
@@ -1150,19 +1156,20 @@
   {
     "category": "法术",
     "createdAt": "2026-11-08T10:50:00",
-    "description": "对面向直线5×3范围内敌方造成【/攻击60%/】点伤害并击退2格",
+    "description": "对面向3×3范围所有单位造成【/攻击-1/】点伤害并击退1格（不分敌我）",
     "gameplay": {
       "effects": [
         {
           "area": "line_wide",
-          "area_size": 5.0,
-          "atk_scale": 0.6,
+          "area_size": 3.0,
+          "atk_scale": 1.0,
+          "damage_type": "magical",
+          "friendly_fire": true,
           "func": "aoe_damage",
-          "power": 0.0,
-          "damage_type": "magical"
+          "power": -1.0
         },
         {
-          "distance": 2.0,
+          "distance": 1.0,
           "func": "knockback"
         }
       ],
@@ -1172,15 +1179,15 @@
     "id": "huge_wave",
     "name": "巨浪",
     "params": {
-      "cooldown": 1.0,
-      "mp_cost": 8.0,
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
       "range": 1.0,
       "target": "self"
     },
     "rarity": "普通",
     "status": "enabled",
     "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+    "updatedAt": "2026-11-19T23:30:00"
   },
   {
     "category": "支援",
@@ -1448,5 +1455,265 @@
     "status": "enabled",
     "tags": [],
     "updatedAt": "2026-11-08T10:50:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-19T00:00:00",
+    "description": "消耗自身全部 MP，恢复等量 HP",
+    "gameplay": {
+      "effects": [
+        {
+          "flat_from_caster": "mp_spent",
+          "func": "heal"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🧪",
+    "id": "emergency_supply",
+    "name": "紧急补给",
+    "params": {
+      "consume_all_mp": true,
+      "cooldown": 0.0,
+      "mp_cost": 0.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-19T00:00:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-19T00:00:00",
+    "description": "恢复友方【/攻击+2/】点生命",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.0,
+          "func": "heal",
+          "power": 2.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "💚",
+    "id": "supply_pack",
+    "name": "补给",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "unit_ally"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-19T23:30:00"
+  },
+  {
+    "category": "法术",
+    "createdAt": "2026-11-19T00:00:00",
+    "description": "目标获得【虚弱】1回合（攻击-1）",
+    "gameplay": {
+      "effects": [
+        {
+          "buff": "wither",
+          "func": "apply_buff",
+          "to": "target"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🕸️",
+    "id": "sinister_scheme",
+    "name": "恶计",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 3.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-19T23:30:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-19T00:00:00",
+    "description": "对射程内敌方造成【6-防御】点伤害（镂空射程；单体技能触发反击）",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 0.0,
+          "damage_type": "physical",
+          "func": "damage",
+          "power": 6.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🏹",
+    "id": "charged_shot",
+    "name": "蓄力一击",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 2.0,
+      "range": 2.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-19T23:30:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-19T00:00:00",
+    "description": "与菱形2格内任一单位（不分敌我）交换位置，自身恢复【2】点HP",
+    "gameplay": {
+      "effects": [
+        {
+          "func": "swap",
+          "power": 2.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🔀",
+    "id": "displacement",
+    "name": "移形换位",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 2.0,
+      "target": "unit_any"
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-19T23:30:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-19T00:00:00",
+    "description": "沿面向突刺5格：穿越的所有单位受到【/攻击-1/】点伤害（不分敌我），停在最后空格",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.0,
+          "damage_type": "physical",
+          "func": "dash_strike",
+          "power": -1.0,
+          "reach": 5.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "⚔️",
+    "id": "breakthrough_dash",
+    "name": "突破",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "稀有",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-19T23:30:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-20T00:10:00",
+    "description": "对面向直线2格内敌方造成【/攻击/】点伤害，之后每个单位伤害-1（最低为0）",
+    "gameplay": {
+      "effects": [
+        {
+          "area": "line",
+          "area_size": 2.0,
+          "atk_scale": 1.0,
+          "damage_type": "physical",
+          "falloff_flat": 1.0,
+          "func": "aoe_damage",
+          "power": 0.0
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🔱",
+    "id": "pierce",
+    "name": "对穿",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "self"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-20T00:10:00"
+  },
+  {
+    "category": "攻击",
+    "createdAt": "2026-11-20T00:10:00",
+    "description": "对目标造成【/攻击/】点伤害，施加【断足】状态1回合（移动力-1）",
+    "gameplay": {
+      "effects": [
+        {
+          "atk_scale": 1.0,
+          "damage_type": "physical",
+          "func": "damage",
+          "power": 0.0
+        },
+        {
+          "buff": "maim",
+          "func": "apply_buff",
+          "to": "target"
+        }
+      ],
+      "type": "active"
+    },
+    "icon": "🗡️",
+    "id": "horse_cleave",
+    "name": "斩马",
+    "params": {
+      "cooldown": 0.0,
+      "mp_cost": 4.0,
+      "range": 1.0,
+      "target": "unit_enemy"
+    },
+    "rarity": "普通",
+    "status": "enabled",
+    "tags": [],
+    "updatedAt": "2026-11-20T00:10:00"
+  },
+  {
+    "category": "辅助",
+    "createdAt": "2026-11-19T23:30:00",
+    "description": "每回合 MP 回复 +1（被动）",
+    "gameplay": {
+      "effects": [
+        {
+          "kind": "mp_regen",
+          "value": 1.0
+        }
+      ],
+      "type": "passive"
+    },
+    "icon": "🔷",
+    "id": "mp_regen_1",
+    "name": "法力恢复+1",
+    "params": {},
+    "rarity": "",
+    "status": "enabled",
+    "tags": [
+      "被动"
+    ],
+    "updatedAt": "2026-11-19T23:30:00"
   }
 ]

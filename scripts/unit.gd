@@ -46,10 +46,16 @@ var level := 1           # 等级（class 制成长公式用）
 # 体型（Stage 2.6 多体型系统）：1=1×1、2=2×2、3=3×3，锚点 = 占用矩形的左上角格。
 # 单位 position 语义不变（= 锚点格中心）；**不支持旋转**（轴对齐矩形），非法值钳制到 1~3
 var size := 1
+# 视觉档位（与占地 size 解耦）：只放大角色贴图/动画渲染，不改 size×size 占位与格上骨架。
+# 兵种职业 classes.json 配 "tier"（small/medium/large，缺省 small）；倍率钳制 1.0~2.0。
+# medium=1.8：实测 1.65 下（含羽林重骑）贴图仍未溢格，继续放大到观感饱满
+const TIER_SCALES := {"small": 1.0, "medium": 1.8, "large": 1.5}
+var tier_scale := 1.0   # 贴图目标边长倍率（每次生成从职业数据派生，不入存档，旧档零迁移）
 var skills: Array = []   # 已装备技能 id 列表（对应 ability-db/skills.json）
 var cooldowns: Dictionary = {}  # 技能 id -> 剩余冷却回合数（0 表示可用）
 var mp := 0              # 当前法力值
 var max_mp := 0          # 法力上限（0 = 无蓝条，不创建 MP 显示）
+var mp_regen := 1        # 每回合固定回蓝（2026-11-20 框架规则：兵种表 mp_regen 字段，策士系 2、其余 1；max_mp=0 不回）
 var mp_regen_bonus := 0  # 被动 mp_regen 累加值（main.gd 回蓝公式用）
 var hp_regen := 0        # 生命恢复（2026-11-15）：行动结束时若存活，恢复该数值的生命值（heal，封顶 max_hp）
 var buffs: Array = []    # 进行中的 BattleBuff 实例（阶段 B）：属性修正经 eff_* 读取，不改基础值
@@ -61,6 +67,10 @@ var cell_size := 64
 # Stage 2.5 美术接入层状态
 var facing: int = Facing.DOWN   # 当前朝向（移动/攻击时由 main.gd 更新）
 var sprite_id := ""             # 贴图基名 = 职业 class id（如 "bow_soldier"），空 = 无贴图走色块回退
+var sprite_art := "auto"        # 立绘模式（兵种编辑器 classes.json sprite_art 注入；unit_factory 写入）：
+								# auto  = 动画目录优先，缺失走静态回退链（原行为）
+								# anim  = 仅用动画目录，缺失回退色块（不用静态图）
+								# static = 强制静态回退链 <id>_down.png，忽略动画目录（美术单帧立绘接入用）
 var portrait := ""              # 角色头像基名（assets/portraits/<名>.png；角色档案 character 引用装配，
 								# 空 = 信息抽屉按 sprite_id → 单位名回退，见 info_drawer.update_info_panel）
 
@@ -80,6 +90,9 @@ var evil_genius_stacks := 0     # 邪恶天才攻击堆叠（击杀敌方/友方
 var death_save_used := false    # 含不畏死免死已消耗（每场战斗 1 次）
 var death_save_scale := 0.0     # 免死恢复比例（0 = 无此能力；出厂由 abilities.init_unit_talent_state 填）
 var _death_counted := false     # 死亡已计入邪恶天才/奇袭通报（dead_cleanup 列表含重复项时防重复计数）
+# ---- 框架规则支撑字段（2026-11-19 设计.xlsx v6 默认规则页）----
+var guard_used := false         # 护卫承伤本回合已用（每回合 1 次；行动结束 upkeep 复位）
+var mp_spent_this_cast := 0     # 本次施法实际消耗的 MP（紧急补给"耗全部 MP 回等量 HP"用，_cast_skill 写入）
 
 var _body: ColorRect
 var _border_segs: Array[ColorRect] = []  # 选中框 = footprint 四边细框（Stage 2.6：大单位沿外轮廓高亮）
@@ -105,6 +118,16 @@ var _anim_tex_size := 32              # 帧边长（条带方形帧，首条装�
 var _anim_tex_sizes: Dictionary = {}  # 动画名 -> 帧边长：混帧尺寸单位（如新 46px 与旧 32px 共存）按各自动画实际边长缩放
 var _anim_action := "idle"            # 当前动作（face_toward 换向时保持动作只换方向）
 var _anim_dead := false               # 阵亡态：death 播完停末帧，拒绝再切动作
+# ---- 程序化动作层运行时状态（帧目录缺失时生效；与帧模式互斥，同一时刻至多一层在演）----
+var _proc_action := ""              # 当前程序化动作（"" = 无演出，纯呼吸）
+var _proc_t := 0.0                  # 动作已播时长（秒）
+var _proc_dir := Vector2.DOWN       # 动作方向轴（单位向量）：attack=面向，hit=远离攻击者
+var _proc_rot_mul := 1.0            # 旋转方向系数（hit 按远离方向定倾斜正负，竖向命中=0 不倾斜）
+var _proc_off := Vector2.ZERO       # 当前帧位移（世界像素，呼吸晃动在其上叠加）
+var _proc_rot := 0.0                # 当前帧旋转（弧度）
+var _proc_scale := 1.0              # 当前帧缩放倍率
+var _proc_tint := Color.WHITE       # 当前帧明暗/淡出系数（乘在整组压暗之上）
+var _base_scale := Vector2.ONE      # 贴图基准缩放（_update_sprite 设定，动作缩放乘其上）
 var _buff_marks: HBoxContainer  # 常驻 buff 指示行（单位头顶上方；红框减益/绿框增益 + 剩余回合角标）
 var icon_db: IconDB         # P3 职业图标解析（main._spawn_unit 注入；测试裸建 Unit 时为 null，走首字兜底）
 var _class_chip: PanelContainer  # P3 敌我识别第一层：血条左侧职业图标芯片（边框 = 队伍色；图标缺省职业首字兜底）
@@ -152,8 +175,12 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 	# 法力值：JSON 可配 "mp": 10；缺省 0/0 = 无蓝条不显示
 	mp = int(data.get("mp", 0))
 	max_mp = mp
+	# 固定回蓝：兵种表 base.mp_regen（设计.xlsx v6 口径），缺省 1
+	mp_regen = int(data.get("mp_regen", 1))
 	# 体型：缺省 1（向后兼容旧关卡/旧存档），非法值钳制 1~3
 	size = clampi(int(data.get("size", 1)), 1, 3)
+	# 视觉档位：缺省 small=1.0（旧职业/旧档无 tier 字段，行为与现状完全一致）
+	tier_scale = clampf(float(TIER_SCALES.get(str(data.get("tier", "small")), 1.0)), 1.0, 2.0)
 	# 头像基名：缺省 ""（角色档案可配；旧关卡/旧档无此字段，信息抽屉走回退链）
 	portrait = str(data.get("portrait", ""))
 
@@ -193,6 +220,10 @@ func _visual_offset() -> Vector2:
 ## Stage 2.6 大单位视觉：色块/贴图/选中框全部随 size 缩放（边长 = cell_size×size − 余量，1×1 与旧值完全一致）；
 ## 选中框 = footprint 四边细框（外沿外扩 2px），大单位选中时高亮整只外轮廓
 func _build_visuals() -> void:
+	if _body != null:
+		return  # 视觉骨架已建——工厂 restore_facing 会抢先触发 _update_sprite 建 _sprite（见下），
+		# _ready 再入树时本函数可能重入；无哨兵则 _sprite 被盲点重建、旧件成孤儿节点残留：
+		# 两张同贴图叠绘（待机"重影"、阵亡时孤儿原地站立"图片重复"的元凶，2026-11-19 实证）
 	var vo := _visual_offset()  # 视觉中心偏移：2×2@64 = (32,32)，1×1 = (0,0)
 	var s := cell_size * size - 12  # 色块边长：1×1 = cell_size-12（旧值），2×2@64 = 116
 
@@ -389,17 +420,20 @@ func _build_visuals() -> void:
 
 	# 贴图渲染层：压在色块之上、选中框/HP 标签/状态条组之下（后三者照常显示）
 	# Sprite2D 默认居中于 position（锚点格中心），大单位需手动移到 footprint 视觉中心
-	_sprite = Sprite2D.new()
+	# _sprite 判空：可能被 restore_facing → _update_sprite 抢先建过（工厂出生朝向），复用不重建
+	if _sprite == null:
+		_sprite = Sprite2D.new()
+		add_child(_sprite)
+		move_child(_sprite, 1)
 	_sprite.position = vo
-	add_child(_sprite)
-	move_child(_sprite, 1)
 	# 序列帧动画层（批次③）：与 _sprite 同层互斥——有动画目录时动画层接管显示，无目录时本层恒隐藏
-	_anim = AnimatedSprite2D.new()
+	if _anim == null:
+		_anim = AnimatedSprite2D.new()
+		_anim.visible = false
+		_anim.animation_finished.connect(_on_anim_finished)
+		add_child(_anim)
+		move_child(_anim, 1)
 	_anim.position = vo
-	_anim.visible = false
-	_anim.animation_finished.connect(_on_anim_finished)
-	add_child(_anim)
-	move_child(_anim, 1)
 	_update_sprite()
 
 	# 常驻 buff 指示行（单位头顶上方，任何选中状态下都可见）：
@@ -469,12 +503,13 @@ func _facing_texture() -> Array:
 				flip = t != null  # 仅"_side 顶替 _left"时水平翻转；有原生 _left 不翻
 			if t == null:
 				t = _load_dir_tex("_down")
+				flip = t != null  # 单图兜底：正面图镜像充当左向（否则角色永不左右转向）
 		Facing.RIGHT:
 			t = _load_dir_tex("_right")
 			if t == null:
 				t = _load_dir_tex("_side")  # 侧面原图即朝右，不翻转
 			if t == null:
-				t = _load_dir_tex("_down")
+				t = _load_dir_tex("_down")  # 单图兜底：正面图原样即右向
 		Facing.UP:
 			t = _load_dir_tex("_up")
 			if t == null:
@@ -506,6 +541,15 @@ func _load_dir_tex(suffix: String) -> Texture2D:
 ## 按回退链解析结果同步 Sprite2D 与色块显隐：有贴图显 Sprite2D 隐 _body，全链缺失回退色块
 ## 批次③：动画目录存在时 AnimatedSprite2D 动画层整体接管（静态贴图/色块回退链原样保留）
 func _update_sprite() -> void:
+	# 强制动画目录模式：无动画目录时直接回退色块，不走静态贴图（兵种编辑器 sprite_art=anim）
+	if sprite_art == "anim" and _ensure_anim_frames() == null:
+		if _sprite != null:
+			_sprite.visible = false
+		if _anim != null:
+			_anim.visible = false
+		if _body != null:
+			_body.visible = true
+		return
 	# 动画模式：idle_down.png 是入场券（_ensure_anim_frames 一次性探测构建）
 	if sprite_id != "" and _ensure_anim_frames() != null:
 		if _anim != null:
@@ -528,6 +572,8 @@ func _update_sprite() -> void:
 			_body.visible = true
 		return
 	if _sprite == null:
+		# 注意：本分支可能在单位入树前被 restore_facing（工厂出生朝向）触发——
+		# 此时 _build_visuals 尚未跑，建件后 position 保持默认，入树时由 _build_visuals 统一归位
 		_sprite = Sprite2D.new()
 		add_child(_sprite)
 		move_child(_sprite, 1)
@@ -535,8 +581,13 @@ func _update_sprite() -> void:
 	_sprite.flip_h = resolved[1]
 	# 目标边长 = cell_size×size − 10（1×1 = cell_size-10 旧值；2×2@64 = 118），随体型缩放；
 	# 拉伸由项目级 nearest 过滤保证像素风（project.godot default_texture_filter=0）
-	var target := float(cell_size * size - 10)
-	_sprite.scale = Vector2(target / float(TEX_SIZE), target / float(TEX_SIZE))
+	# 2026-11-19 修复：按贴图实际最长边缩放（旧口径固定除以 32px 帧边长，遇 54~78px 的
+	# 大尺寸散图会放大 ~1.7 倍溢格；32×32 旧贴图行为不变）
+	var target := float(cell_size * size - 10) * tier_scale  # ×视觉档位（骑兵 medium=1.8）
+	var tex_side := float(maxi(tex.get_width(), tex.get_height()))
+	var scale_factor := target / tex_side
+	_sprite.scale = Vector2(scale_factor, scale_factor)
+	_base_scale = _sprite.scale  # 程序化动作缩放乘算基准
 	_sprite.visible = true
 	if _body != null:
 		_body.visible = false
@@ -660,18 +711,17 @@ func set_selected(value: bool) -> void:
 	_refresh_info_border()
 
 
-## _process 三职责：① 选中呼吸脉动（选中框透明度 0.72~1.0 正弦，约 1.8s 周期）；
-## ② 激活态呼吸晃动（贴图/序列帧层正弦微晃）；③ 伤害预览段闪烁（半透明红/绿段 alpha 脉动）——三者独立门控
+## _process 四职责：① 选中呼吸脉动（选中框透明度 0.72~1.0 正弦，约 1.8s 周期）；
+## ② 激活态呼吸晃动（贴图/序列帧层正弦微晃）；③ 程序化动作求值（关键帧曲线推进）；
+## ④ 伤害预览段闪烁（半透明红/绿段 alpha 脉动）——四者独立门控
 func _process(delta: float) -> void:
 	if _sway_active:
 		_sway_t += delta
-		# 纵向 0~−AMP 起伏（只向上抬、不向下沉，呼吸式），横向半频 ±AMP 微摆
-		var off := Vector2(SWAY_AMP_X * sin(_sway_t * SWAY_SPEED * 0.5),
-			-SWAY_AMP_Y * (0.5 + 0.5 * sin(_sway_t * SWAY_SPEED)))
-		if _anim != null:
-			_anim.position = _visual_offset() + off
-		if _sprite != null:
-			_sprite.position = _visual_offset() + off
+	if _proc_action != "":
+		_proc_t += delta
+		_proc_evaluate()  # 内部统一走 _apply_visual_layer（含呼吸晃动叠加）
+	elif _sway_active:
+		_apply_visual_layer()  # 纯呼吸晃动：正弦相位推进后重算合成偏移
 	# 伤害预览段闪烁：失血/恢复段以约 1.1s 周期在 0.15~0.85 间脉动（静态缺口感 + 克制噪音的平衡点）
 	if _hp_preview_remain >= 0 and _hp_preview_seg != null and _hp_preview_seg.visible:
 		_hp_preview_t += delta
@@ -694,17 +744,13 @@ func _update_sway() -> void:
 	_sway_active = active
 	if not active:
 		_sway_t = 0.0
-		var base := _visual_offset()
-		if _anim != null:
-			_anim.position = base
-		if _sprite != null:
-			_sprite.position = base
+	_apply_visual_layer()  # 冻结/解冻统一走合成出口（动作演出中的位移不丢）
 	_process_gate()
 
 
-## _process 开表统一口径：选中 or 晃动 or 伤害预览闪烁
+## _process 开表统一口径：选中 or 晃动 or 程序化动作 or 伤害预览闪烁
 func _process_gate() -> void:
-	set_process(_sway_active or _selected or _hp_preview_remain >= 0)
+	set_process(_sway_active or _selected or _proc_action != "" or _hp_preview_remain >= 0)
 
 
 ## 信息查看白框开关：与行动选中黄框互斥展示（优先级见 _refresh_info_border）
@@ -729,9 +775,9 @@ func refresh_tint() -> void:
 	if _body != null:
 		_body.modulate = Color(0.45, 0.45, 0.45) if moved else Color.WHITE
 	if _sprite != null:
-		_sprite.modulate = _body.modulate if _body != null else Color.WHITE
+		_sprite.modulate = _group_tint()
 	if _anim != null:
-		_anim.modulate = _body.modulate if _body != null else Color.WHITE
+		_anim.modulate = _group_tint()
 	# P2：血蓝条随整组降饱和（护盾覆盖段/刻度是血条子节点，随 _hp_bar_bg 一并降饱和，无需单列）
 	if _hp_bar_bg != null:
 		_hp_bar_bg.modulate = _body.modulate if _body != null else Color.WHITE
@@ -742,6 +788,11 @@ func refresh_tint() -> void:
 		_class_chip.modulate = _body.modulate if _body != null else Color.WHITE
 	# 呼吸晃动随行动状态联动：moved=true（行动结束置灰）→ 冻结回正；回合开始复位 → 重新晃起
 	_update_sway()
+
+
+## 整组压暗 × 程序化动作明暗系数（受击白闪 / 施法蓄光 / 阵亡淡出乘其上；行动结束置灰不白闪）
+func _group_tint() -> Color:
+	return (_body.modulate if _body != null else Color.WHITE) * _proc_tint
 
 
 ## 受到伤害并刷新 HP 条、护盾覆盖段与数值浮签
@@ -1145,34 +1196,219 @@ const ANIM_ACTIONS := ["idle", "move", "attack", "cast", "hit", "death"]
 const ANIM_FPS_DEFAULT := 8
 
 # 激活态呼吸晃动参数：纵向只向上抬 0~−2px（呼吸式起伏），横向半频 ±1px 微摆，
-# 角速度 2×TAU rad/s = 0.5s 周期——幅度克制（格子 64px 的 ~3%），叠加在 idle 帧动画之上
+# 角速度 0.6×TAU rad/s ≈ 1.7s 周期（2026-11-19 调参：实机反馈 2.5s 过慢不明显，回调至 1.7s——
+# 此前"重影"真凶是 _sprite 孤儿节点双份叠绘，已修复，与晃动速度无关）
 const SWAY_AMP_Y := 2.0
 const SWAY_AMP_X := 1.0
-const SWAY_SPEED := TAU * 2.0
+const SWAY_SPEED := TAU * 0.6
+
+# ---------------- 程序化动作层（2026-11-19）：单图 2D 驱动五态+阵亡 ----------------
+# 触发条件：无序列帧目录（_ensure_anim_frames 返回 null）→ 静态贴图/色块单位也走本层演出。
+# 机制：每个动作 = 关键帧段序列（预蓄 → 发力 → 卡帧 → 回弹），段内按缓动曲线插值；
+# 动作空间约定：ox = 沿 _proc_dir 的位移（像素，+ = 该方向），oy = 世界纵向（+ = 下沉），
+# rot = 倾斜度（度，乘 _proc_rot_mul 定向），sc = 缩放倍率，tn = 明暗倍率，fade = 段末淡出。
+# osc 段特殊：nx 叠加世界横向 ±osc 正弦摆动（施法左右晃，与朝向无关）。
+const PROC_PROFILES := {
+	"attack": [
+		{"dur": 0.09, "ease": "out_quad", "ox": -4.0, "sc": 0.97},
+		{"dur": 0.12, "ease": "in_quad", "ox": 10.0, "sc": 1.07, "tn": 1.12},
+		{"dur": 0.12, "ease": "linear", "ox": 10.0, "sc": 1.07, "tn": 1.12},
+		{"dur": 0.18, "ease": "out_back", "ox": 0.0, "sc": 1.0, "tn": 1.0},
+	],
+	"hit": [
+		{"dur": 0.08, "ease": "out_quad", "tn": 1.6},
+		{"dur": 0.12, "ease": "out_cubic", "ox": 5.0, "oy": -2.0, "rot": 14.0, "sc": 0.97, "tn": 1.0},
+		{"dur": 0.15, "ease": "linear", "ox": 5.0, "oy": -2.0, "rot": 14.0, "sc": 0.97},
+		{"dur": 0.22, "ease": "out_quad", "ox": 0.0, "oy": 0.0, "rot": 0.0, "sc": 1.0},
+	],
+	"cast": [
+		{"dur": 0.15, "ease": "out_quad", "oy": -5.0, "tn": 1.15},
+		{"dur": 0.45, "ease": "linear", "oy": -5.0, "osc": 5.0, "cycles": 2.0, "tn": 1.0, "tn_osc": 0.25},
+		{"dur": 0.12, "ease": "in_quad", "oy": 2.0, "tn": 1.25},
+		{"dur": 0.13, "ease": "out_quad", "oy": 0.0, "tn": 1.0},
+	],
+	"death": [
+		{"dur": 0.35, "ease": "in_quad", "rot": -80.0, "oy": 4.0},
+		{"dur": 0.50, "ease": "linear", "rot": -80.0, "oy": 4.0, "fade": true},
+	],
+}
 
 
-## 播放动作（公开口，main/AI/结算链调用）：非循环动作播完自动回 idle，death 停末帧且拒绝再切换；
-## 无动画层（静态贴图/色块回退）时零副作用——所有调用点无需判空
-func play_action(action: String) -> void:
+## 播放动作（公开口，main/AI/结算链调用）：帧目录存在走序列帧（非循环播完自动回 idle，
+## death 停末帧且拒绝再切换）；否则走程序化关键帧曲线（单图 2D 驱动，色块单位同样生效）。
+## from_dir 可选：受击演出用（攻击者→受击者的世界方向），缺省取自身面向——所有调用点无需判空
+func play_action(action: String, from_dir: Vector2 = Vector2.ZERO) -> void:
 	if _anim == null or _anim_dead:
 		return
-	if _ensure_anim_frames() == null:
-		return
-	if not ANIM_ACTIONS.has(action):
-		action = "idle"
-	_anim_action = action
 	if action == "death":
 		_anim_dead = true
 		_update_sway()  # 阵亡即冻结呼吸晃动（_anim_dead 使 active=false 并回正偏移）
 		_refresh_overview_marker()  # 俯瞰标记随阵亡隐藏
-	_refresh_anim_direction()
-	if not _anim.is_playing():
-		_anim.play()
+	if _ensure_anim_frames() != null:
+		if not ANIM_ACTIONS.has(action):
+			action = "idle"
+		_anim_action = action
+		_refresh_anim_direction()
+		if not _anim.is_playing():
+			_anim.play()
+		return
+	_proc_play(action, from_dir)
 
 
-## 是否处于序列帧动画模式（main 阵亡清理用：动画层播 death 延迟释放，静态回退立即释放）
+## 是否有阵亡演出（main 阵亡清理用：有序列帧或单图贴图 → 播 death 延迟释放；纯色块立即释放）
 func has_animation() -> bool:
-	return _anim != null and _anim_frames != null and _anim.visible
+	if _anim != null and _anim_frames != null and _anim.visible:
+		return true
+	return _sprite != null and _sprite.visible and _sprite.texture != null
+
+
+## 面向 → 世界方向单位向量（程序化动作方向轴；默认 DOWN 面向玩家）
+func _facing_vec() -> Vector2:
+	match facing:
+		Facing.UP:
+			return Vector2(0, -1)
+		Facing.LEFT:
+			return Vector2(-1, 0)
+		Facing.RIGHT:
+			return Vector2(1, 0)
+		_:
+			return Vector2(0, 1)
+
+
+## 程序化动作入口：idle/move = 立即中断当前演出回正；death/attack/hit/cast 起关键帧轨迹；
+## 未知动作零副作用（与帧模式"无此动画零副作用"口径一致）
+func _proc_play(action: String, from_dir: Vector2) -> void:
+	if action == "idle" or action == "move":
+		if _proc_action != "":
+			_proc_stop()
+		return
+	if not PROC_PROFILES.has(action):
+		return
+	_proc_action = action
+	_proc_t = 0.0
+	# 方向轴归一化 + 锁主轴：调用方传世界坐标差（如 64px 格距），必须先压缩成单位向量，
+	# 否则位移系数乘的是格距像素（5px 变 320px 飞出屏幕）；斜向取 dominant axis 保持四向口径
+	_proc_dir = from_dir if from_dir != Vector2.ZERO else _facing_vec()
+	if absf(_proc_dir.x) >= absf(_proc_dir.y):
+		_proc_dir = Vector2(sign(_proc_dir.x), 0.0)
+	else:
+		_proc_dir = Vector2(0.0, sign(_proc_dir.y))
+	_proc_rot_mul = 1.0
+	if action == "hit":
+		_proc_dir = -_proc_dir  # 受击 = 远离攻击者（倾倒/后退方向）
+		_proc_rot_mul = sign(_proc_dir.x)  # 横向命中才有倾倒（竖向命中纯位移）
+	_process_gate()
+	_proc_evaluate()  # 首帧立即落位，不等下一拍 _process
+
+
+## 关键帧求值：定位当前段 → 段内缓动插值 → 写 _proc_* → 合成应用；播完收尾
+## （death 末帧隐藏贴图层，其余动作归零回正——末段曲线精确落在终值，无跳变）
+func _proc_evaluate() -> void:
+	var prof: Array = PROC_PROFILES.get(_proc_action, [])
+	if prof.is_empty():
+		_proc_stop()
+		return
+	var total := 0.0
+	for seg: Dictionary in prof:
+		total += float(seg.get("dur", 0.1))
+	if _proc_t >= total:
+		if _proc_action == "death":
+			if _sprite != null:
+				_sprite.visible = false
+			if _anim != null:
+				_anim.visible = false
+		_proc_stop()
+		return
+	var ox := 0.0
+	var oy := 0.0
+	var rot := 0.0
+	var sc := 1.0
+	var tn := 1.0
+	var alpha := 1.0
+	var acc := 0.0
+	for seg: Dictionary in prof:
+		var d := maxf(0.01, float(seg.get("dur", 0.1)))
+		if _proc_t > acc + d:
+			# 已过段：目标值变成下一段起点
+			ox = float(seg.get("ox", ox))
+			oy = float(seg.get("oy", oy))
+			rot = float(seg.get("rot", rot))
+			sc = float(seg.get("sc", sc))
+			tn = float(seg.get("tn", tn))
+			alpha = 0.0 if seg.get("fade", false) else 1.0
+			acc += d
+			continue
+		var k := clampf((_proc_t - acc) / d, 0.0, 1.0)
+		var e := _proc_ease(str(seg.get("ease", "out_quad")), k)
+		var nx := lerpf(ox, float(seg.get("ox", ox)), e)
+		var ny := lerpf(oy, float(seg.get("oy", oy)), e)
+		var nrot := lerpf(rot, float(seg.get("rot", rot)), e)
+		var nsc := lerpf(sc, float(seg.get("sc", sc)), e)
+		var ntn := lerpf(tn, float(seg.get("tn", tn)), e)
+		var nalpha := lerpf(alpha, 0.0 if seg.get("fade", false) else 1.0, e)
+		_proc_off = _proc_dir * nx + Vector2(0, ny)
+		if seg.has("osc"):
+			# 施法左右晃：世界横向正弦（与朝向无关），明暗同拍脉冲
+			var ph := TAU * float(seg.get("cycles", 2.0)) * k
+			_proc_off.x += float(seg["osc"]) * sin(ph)
+			ntn += float(seg.get("tn_osc", 0.0)) * sin(ph)
+		_proc_rot = deg_to_rad(nrot * _proc_rot_mul)
+		_proc_scale = nsc
+		_proc_tint = Color(ntn, ntn, ntn, nalpha)
+		_apply_visual_layer()
+		return
+
+
+## 演出结束：状态归零 + 合成应用一次（_process_gate 随之关表，零开销）
+func _proc_stop() -> void:
+	_proc_action = ""
+	_proc_off = Vector2.ZERO
+	_proc_rot = 0.0
+	_proc_scale = 1.0
+	_proc_tint = Color.WHITE
+	_apply_visual_layer()
+	_process_gate()
+
+
+## 缓动曲线表：linear / in_quad / out_quad / in_cubic / out_cubic / out_back（回弹过冲）/ in_out_sine
+func _proc_ease(kind: String, k: float) -> float:
+	match kind:
+		"linear":
+			return k
+		"in_quad":
+			return k * k
+		"in_cubic":
+			return k * k * k
+		"out_cubic":
+			return 1.0 - pow(1.0 - k, 3.0)
+		"out_back":
+			var p := k - 1.0
+			return 1.0 + 2.70158 * p * p * p + 1.70158 * p * p
+		"in_out_sine":
+			return -(cos(PI * k) - 1.0) / 2.0
+		_:
+			return 1.0 - (1.0 - k) * (1.0 - k)  # out_quad 默认
+
+
+## 视觉层合成出口：位移 = 动作偏移 + 呼吸晃动（仅激活时），旋转/缩放/明暗只落贴图与动画层；
+## 每次状态变化（呼吸相位、动作求值、冻结/解冻、置灰）都经此处统一应用，杜绝多写口漂移
+func _apply_visual_layer() -> void:
+	var off := _proc_off
+	if _sway_active:
+		# 纵向 0~−AMP 起伏（只向上抬、不向下沉，呼吸式），横向半频 ±AMP 微摆
+		off += Vector2(SWAY_AMP_X * sin(_sway_t * SWAY_SPEED * 0.5),
+			-SWAY_AMP_Y * (0.5 + 0.5 * sin(_sway_t * SWAY_SPEED)))
+	# 像素对齐：呼吸/动作的小数偏移取整（nearest 过滤下放大小数位移 = 边缘 texel 抖动"重影"）；
+	# 视觉偏移本身即整数（(size-1)*cell/2），取整后整体仍落在整像素上
+	var base := (_visual_offset() + off).round()
+	if _anim != null:
+		_anim.position = base
+		_anim.modulate = _group_tint()
+	if _sprite != null:
+		_sprite.position = base
+		_sprite.rotation = _proc_rot
+		_sprite.scale = _base_scale * _proc_scale
+		_sprite.modulate = _group_tint()
 
 
 ## 非循环动作播完统一回 idle（death 停末帧不动）
@@ -1185,14 +1421,20 @@ func _on_anim_finished() -> void:
 
 
 ## 一次性探测并构建帧集：入场券 = 目录下 idle_down.png 存在；构建失败置 null 走静态回退
+## 缓存命中分支同样补挂 sprite_frames：帧集可能在未入树时（工厂 restore_facing → _update_sprite）
+## 已构建——彼时 _anim 尚不存在没挂上，不补挂 AnimatedSprite2D 空帧集播放报错且单位隐形
 func _ensure_anim_frames() -> SpriteFrames:
 	if _anim_frames != null:
+		if _anim != null and _anim.sprite_frames != _anim_frames:
+			_anim.sprite_frames = _anim_frames
 		return _anim_frames
 	if _anim_attempted:
 		return null
 	_anim_attempted = true
 	if sprite_id == "":
 		return null
+	if sprite_art == "static":
+		return null  # 兵种编辑器强制静态立绘：整层跳过动画目录探测（<id>_down.png 单帧上战场）
 	var dir := CHAR_DIR + sprite_id + "/"
 	if _load_anim_tex(dir + "idle_down.png") == null:
 		return null
@@ -1293,13 +1535,14 @@ func _refresh_anim_direction() -> void:
 	_anim.frame = mini(f, _anim_frames.get_frame_count(name) - 1)
 
 
-## 混帧尺寸单位兼容：按所播动画的实际帧边长缩放到 cell_size*size-10，
-## 与新/旧美术条带像素尺寸无关（旧 32px 攻击帧与新 46px 移动帧共存时各有正确大小）
+## 混帧尺寸单位兼容：按所播动画的实际帧边长缩放到 (cell_size*size-10)×tier_scale，
+## 与新/旧美术条带像素尺寸无关（旧 32px 攻击帧与新 46px 移动帧共存时各有正确大小）；
+## 目标边长与 _update_sprite 同口径（含视觉档位），两个渲染入口切换时大小不跳变
 func _apply_anim_scale(anim_name: String) -> void:
 	var fw := int(_anim_tex_sizes.get(anim_name, _anim_tex_size))
 	if fw <= 0:
 		return
-	var target := float(cell_size * size - 10)
+	var target := float(cell_size * size - 10) * tier_scale
 	_anim.scale = Vector2(target / float(fw), target / float(fw))
 
 

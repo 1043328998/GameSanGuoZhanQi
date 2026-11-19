@@ -93,9 +93,29 @@ func _sample_character() -> Dictionary:
 		var sdef := _find_by_id(skills, sid)
 		if not sdef.is_empty():
 			passives.append({"id": sid, "name": sdef.get("name", sid), "desc": sdef.get("description", "")})
+	# 职业触发规则与中区面板同一口径：走 drawer.talent.fx.<func> 文案，数值参数取 effect 字段
+	# （2026-11-19 修复：此前直接传 func id 字符串数组，面板 _render_talent 按 Dictionary 解析报错）
 	var talents := []
 	for e in cls.get("effects", []):
-		talents.append(str(e.get("func", "")))
+		var func_id := str(e.get("func", ""))
+		if func_id == "":
+			continue
+		var tkey := "drawer.talent.fx.%s" % func_id
+		var tname := _tr.plain(tkey + ".name")
+		if tname == tkey + ".name":   # 文案缺失 → 兜底原 func id
+			tname = func_id
+		# 描述模板占位口径与中区面板 _ability_effect_info 一致（n/m/threshold）
+		var params := {}
+		match func_id:
+			"splash_damage":
+				params = {"n": e.get("radius", 1), "m": e.get("fixed", 0)}
+			"knockback":
+				params = {"threshold": e.get("threshold", 0), "n": e.get("distance", 1)}
+			"followup_damage":
+				params = {"n": e.get("fixed", 0)}
+			_:
+				params = {"n": e.get("radius", 1)}
+		talents.append({"name": tname, "desc": _tr.plain(tkey + ".desc", params)})
 	return {
 		"name": cls.get("name", "轻步兵"), "class_name": cls.get("name", ""), "level": 12,
 		"sprite_id": "light_infantry",

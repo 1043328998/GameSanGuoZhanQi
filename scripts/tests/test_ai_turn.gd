@@ -43,7 +43,7 @@ func _mk(team: String, name: String, anchor: Vector2i, sz: int) -> Unit:
 func _run() -> void:
 	# 关卡钉死 Map1001：战役选关依赖本机通关进度（cleared_levels 全通关回第一关），
 	# 不钉住则环境一换选中别的关（2026-11-01 level_04 入役曾致本测试 4 项全红，台账 #29）
-	Main.pending_level_path = "res://levels/Map1001.json"
+	Main.pending_level_path = "res://data/levels/Map1001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame

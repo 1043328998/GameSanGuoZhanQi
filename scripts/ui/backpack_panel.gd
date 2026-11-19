@@ -42,6 +42,13 @@ func build(ui_layer: CanvasLayer) -> void:
 	panel.add_theme_stylebox_override("panel", UITheme.chrome_panel_style("backpack_panel"))
 	UITheme.apply_chrome(panel)
 	panel.visible = false
+	# 滚轮在背包面板上只归 UI（槽格滚动），不透给镜头缩放（ScrollContainer 滚完不吞事件，
+	# 同 deploy_panel 口径，由面板根兜底 accept_event；悬停面板外滚轮缩放不受影响）
+	panel.gui_input.connect(func(ev: InputEvent) -> void:
+		var mb := ev as InputEventMouseButton
+		if mb != null and (mb.button_index == MOUSE_BUTTON_WHEEL_UP \
+				or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			panel.accept_event())
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", UITheme.SPX(10))

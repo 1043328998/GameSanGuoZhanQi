@@ -13,7 +13,7 @@
 		"pass": true,
 		"stay": true,
 		"cross": true,
-		"defense_bonus": 4,
+		"defense_bonus": 1,
 		"badge": "forest"
 	},
 	"cliff": {

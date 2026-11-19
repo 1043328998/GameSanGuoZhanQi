@@ -69,19 +69,28 @@ func _test_catalog_valid() -> void:
 	var catalog := CatalogDB.new()
 	var chars: Dictionary = catalog.load_characters()
 	var broken: Array = []
+	# 设计.xlsx v6（2026-11-20 落实）：新口径兵种绑定——重盾=紧急补给、剑卫=斩马、枪卫=对穿、
+	# 弓手=蓄力一击（无天赋）、轻骑/重骑=无技能；旧兵种（屏蔽中）维持旧绑定不动
 	var need_skills := {
-		"light_infantry": ["break_formation"], "heavy_guard": ["sweep_strike"],
-		"sword_warden": ["keen_focus"], "pugilist": ["fire_fist", "chaos_kick", "origin_breath"],
-		"lancer": ["piercing_thrust"], "bow_soldier": ["arrow_rain"],
+		"light_infantry": ["break_formation"],
+		"heavy_guard": ["emergency_supply"],
+		"sword_warden": ["horse_cleave"], "pugilist": ["fire_fist", "chaos_kick", "origin_breath"],
+		"lancer": ["pierce"],
+		"bow_soldier": ["charged_shot"],
 		"long_bowman": ["myriad_arrows", "piercing_sun"], "bow_rider": ["hail_arrows"],
 		"catapult": ["fire_stone"],
 		"curser": ["enfeeble_cast", "blind_cast", "ruse_cast"],
 		"physician": ["heal_touch", "reinforce", "inspire_cast"],
-		"light_cavalry": ["sneak_attack"], "raider_cavalry": ["execute"],
-		"heavy_cavalry": ["breakthrough_charge"],
+		"light_cavalry": [], "raider_cavalry": ["execute"],
+		"heavy_cavalry": [],
+		"imperial_guard": ["emergency_supply", "displacement"],
+		"white_strategist": ["fire_plan", "supply_pack", "huge_wave", "sinister_scheme"],
+		"shenji_camp": ["charged_shot", "arrow_rain"],
+		"yulin_heavy_cavalry": ["breakthrough_dash"],
 	}
-	var need_talents := {"bow_soldier": ["steady_aim"], "long_bowman": ["piercing_aim"],
-		"curser": ["curse_weaving"], "physician": ["support_aura"]}
+	var need_talents := {"lancer": ["cavalry_hunter"], "long_bowman": ["piercing_aim"],
+		"curser": ["curse_weaving"], "physician": ["support_aura"],
+		"light_cavalry": ["light_charge"], "white_strategist": ["arcane_insight"]}
 	for cid: String in need_skills:
 		var rid := "chr_%s" % cid
 		if not chars.has(rid):
@@ -126,38 +135,23 @@ func _test_catalog_valid() -> void:
 		var tact: Dictionary = chars.get("chr_tactician_%s" % e, {})
 		if tact.is_empty():
 			broken.append("缺角色档案 chr_tactician_%s" % e)
+		elif e == "fire":
+			# 设计.xlsx v6（2026-11-20）：火策士改为新口径策士——火计/补给/巨浪 + 无视防御，
+			# 不再走五系三阶策术线（雷/风/土/水四系为屏蔽旧内容，维持旧断言不动）
+			for sid: String in ["fire_plan", "supply_pack", "huge_wave"]:
+				if not (tact.get("skills", []) as Array).has(sid):
+					broken.append("chr_tactician_%s 缺 %s" % [e, sid])
+			if not (tact.get("talents", {}) as Dictionary).has("arcane_insight"):
+				broken.append("chr_tactician_%s 缺无视防御" % e)
 		else:
 			for sid: String in tact_line[e]:
 				if not (tact.get("skills", []) as Array).has(sid):
 					broken.append("chr_tactician_%s 缺 %s" % [e, sid])
 			if not (tact.get("talents", {}) as Dictionary).has("tactician_art"):
 				broken.append("chr_tactician_%s 缺策术" % e)
-	# 具名英雄（2026-11-14）：档案存在 + 兵种/技能/天赋命中 enabled 条目
-	var heroes := {
-		"Hero1001": {"class": "light_infantry", "skills": ["break_formation"], "talents": ["otherworldly"]},
-		"Hero1002": {"class": "light_infantry", "skills": ["break_formation"], "talents": ["undaunted"]},
-		"Hero1003": {"class": "counselor", "skills": ["fire_plan", "heal_touch"], "talents": ["evil_genius"]},
-		"Hero1004": {"class": "counselor", "skills": ["water_burst", "heal_touch"], "talents": ["medic_heritage"]},
-		"Hero1005": {"class": "bow_soldier", "skills": ["arrow_rain"], "talents": ["exotic_arrow"]},
-		"Hero1006": {"class": "light_cavalry", "skills": ["sneak_attack"], "talents": ["surprise_raid"]},
-	}
-	for hid: String in heroes:
-		var hero: Dictionary = chars.get(hid, {})
-		if hero.is_empty():
-			broken.append("缺英雄档案 " + hid)
-			continue
-		if str(hero.get("class", "")) != heroes[hid]["class"]:
-			broken.append("%s class=%s 应为 %s" % [hid, str(hero.get("class", "")), heroes[hid]["class"]])
-		for sid: Variant in hero.get("skills", []):
-			if not skill_defs.has(str(sid)):
-				broken.append("%s.skills→%s" % [hid, str(sid)])
-		for tid: Variant in heroes[hid]["talents"]:
-			if not (hero.get("talents", {}) as Dictionary).has(tid):
-				broken.append("%s 缺天赋 %s" % [hid, tid])
-			elif not talent_defs.has(tid):
-				broken.append("%s.talents→%s" % [hid, tid])
 	# 新 buff 被新技能引用
-	for bid in ["fire_blaze", "slow", "blunt_edge", "keen_edge", "aegis", "enfeeble", "blind", "ruse", "inspire"]:
+	for bid in ["fire_blaze", "slow", "blunt_edge", "keen_edge", "aegis", "enfeeble", "blind", "ruse", "inspire",
+		"sunder_armor", "maim"]:  # v6：碎甲（箭雨）/断足（斩马）
 		if not buff_defs.has(bid):
 			broken.append("buff 缺失 " + bid)
 	_check(broken.is_empty(), "classes.json 引用与绑定完整（broken=%s）" % (",".join(broken) if not broken.is_empty() else "无"))

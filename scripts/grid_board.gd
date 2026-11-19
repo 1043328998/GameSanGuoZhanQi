@@ -677,23 +677,46 @@ class GridLines:
 
 # ---------------- 地图外空场衬底内部类 ----------------
 
-## 地图外空场衬底：棋盘矩形四向外扩大幅延伸的暗色地面，承接相机拖出地图（软/硬边距）
-## 与全屏大视口下可见的地图外区域（2026-11-15，原本露视口黑底）。纯 _draw 绘制（Node2D），
-## 数据全查 board；颜色取面板底色同色系（COLOR_PANEL_BG 去透明），地图边缘衔接不突兀
+## 地图外空场衬底：棋盘矩形四向外扩大幅延伸的压暗中国地图，承接相机拖出地图（软/硬边距）
+## 与全屏大视口下可见的地图外区域。贴图铺在关卡底图之下——棋盘内由关卡美术底图遮盖，
+## 棋盘外露出本图；上方再叠半透明黑色统一压暗，保证外圈不抢战场主体。纯 _draw 绘制。
 class MapBackdrop:
 	extends Node2D
 
 	var board: GridBoard = null
+	var texture: Texture2D = null
 
+	const TEXTURE_PATH := "res://assets/maps/ChinaMap.png"  # 中国地图外圈底图
 	const EXTEND := 4096.0                     # 地图外延伸（世界 px），覆盖一切合法机位/窗口尺寸
-	const COLOR := Color(0.05, 0.06, 0.05)    # 面板底同色系暗地面（opaque）
+	const COLOR := Color(0.05, 0.06, 0.05)    # 贴图缺失/边缘兜底暗色（面板底同色系）
+	const DIM := Color(0.0, 0.0, 0.0, 0.68)   # 压暗罩：保留地图轮廓与地貌，降低视觉优先级
+
+	func _init() -> void:
+		if ResourceLoader.exists(TEXTURE_PATH):
+			texture = load(TEXTURE_PATH)
 
 	func _draw() -> void:
 		if board == null:
 			return
 		var map_size := Vector2(board.grid_width, board.grid_height) * float(board.cell_size)
-		draw_rect(Rect2(Vector2(-EXTEND, -EXTEND), \
-			map_size + Vector2(EXTEND, EXTEND) * 2.0), COLOR)
+		var rect := Rect2(Vector2(-EXTEND, -EXTEND), \
+			map_size + Vector2(EXTEND, EXTEND) * 2.0)
+		draw_rect(rect, COLOR, true)
+		if texture != null:
+			var src := Rect2(0.0, 0.0, float(texture.get_width()), float(texture.get_height()))
+			# 等比 cover：以棋盘区域为中心裁出与外圈矩形同比例的一块，避免整张中国地图被拉伸变形
+			var target_aspect := rect.size.x / rect.size.y
+			var source_aspect := src.size.x / src.size.y
+			if source_aspect > target_aspect:
+				var crop_w := src.size.y * target_aspect
+				src.position.x += (src.size.x - crop_w) * 0.5
+				src.size.x = crop_w
+			else:
+				var crop_h := src.size.x / target_aspect
+				src.position.y += (src.size.y - crop_h) * 0.5
+				src.size.y = crop_h
+			draw_texture_rect_region(texture, rect, src)
+			draw_rect(rect, DIM, true)
 
 
 # ---------------- 信息角标内部类（2026-11-01 地块逻辑化：格子唯一外显） ----------------

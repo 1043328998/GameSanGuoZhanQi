@@ -53,7 +53,8 @@ func run_enemy_turn() -> void:
 func mp_regen_amount(u: Unit) -> int:
 	if u.max_mp <= 0:
 		return 0
-	return maxi(1, int(ceil(u.max_mp * 0.1))) + u.mp_regen_bonus
+	# 2026-11-20 框架规则（设计.xlsx v6）：固定回蓝——兵种表 mp_regen（策士系 2，其余 1）+ 被动加成
+	return u.mp_regen + u.mp_regen_bonus
 
 
 ## 回合集火目标：耐久 = hp + def×2，取全场最低的玩家单位

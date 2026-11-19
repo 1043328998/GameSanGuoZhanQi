@@ -1,698 +1,645 @@
 {
-  "characters": [
-    {
-      "class": "light_infantry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "Hero1001",
-      "level": 1.0,
-      "name": "主角",
-      "notes": "具名英雄（2026-11-14 新增）：天赋「异界来者」P1 实现",
-      "portrait": "",
-      "skills": [
-        "break_formation"
-      ],
-      "sprite": "",
-      "talents": {
-        "otherworldly": 1.0
-      },
-      "team_default": "player"
-    },
-    {
-      "class": "light_infantry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "Hero1002",
-      "level": 1.0,
-      "name": "陈坤仑",
-      "notes": "具名英雄（2026-11-14 新增）：天赋「含不畏死」P1 实现",
-      "portrait": "",
-      "skills": [
-        "break_formation"
-      ],
-      "sprite": "",
-      "talents": {
-        "undaunted": 1.0
-      },
-      "team_default": "player"
-    },
-    {
-      "class": "counselor",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "Hero1003",
-      "level": 1.0,
-      "name": "王楷俊",
-      "notes": "具名英雄（2026-11-14 新增）：火谋士系，天赋「邪恶天才」P1 实现",
-      "portrait": "",
-      "skills": [
-        "fire_plan",
-        "heal_touch"
-      ],
-      "sprite": "",
-      "talents": {
-        "evil_genius": 1.0
-      },
-      "team_default": "player"
-    },
-    {
-      "class": "counselor",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "Hero1004",
-      "level": 1.0,
-      "name": "阿洁",
-      "notes": "具名英雄（2026-11-14 新增）：水谋士系，天赋「医药世家」P1 实现",
-      "portrait": "",
-      "skills": [
-        "water_burst",
-        "heal_touch"
-      ],
-      "sprite": "",
-      "talents": {
-        "medic_heritage": 1.0
-      },
-      "team_default": "player"
-    },
-    {
-      "class": "bow_soldier",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "Hero1005",
-      "level": 1.0,
-      "name": "凯德",
-      "notes": "具名英雄（2026-11-14 新增）：天赋「异域之箭」P1 实现",
-      "portrait": "",
-      "skills": [
-        "arrow_rain"
-      ],
-      "sprite": "",
-      "talents": {
-        "exotic_arrow": 1.0
-      },
-      "team_default": "player"
-    },
-    {
-      "class": "light_cavalry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "Hero1006",
-      "level": 1.0,
-      "name": "曹德",
-      "notes": "具名英雄（2026-11-14 新增）：天赋「奇袭」P1 实现",
-      "portrait": "",
-      "skills": [
-        "sneak_attack"
-      ],
-      "sprite": "",
-      "talents": {
-        "surprise_raid": 1.0
-      },
-      "team_default": "player"
-    },
-    {
-      "class": "light_infantry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_light_infantry",
-      "level": 1.0,
-      "name": "轻步兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_18",
-      "skills": [
-        "break_formation"
-      ],
-      "sprite": "",
-      "talents": {
-        "guard": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "heavy_guard",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_heavy_guard",
-      "level": 1.0,
-      "name": "重盾兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_04",
-      "skills": [
-        "sweep_strike"
-      ],
-      "sprite": "",
-      "talents": {
-        "guard": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "sword_warden",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_sword_warden",
-      "level": 1.0,
-      "name": "剑卫",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_22",
-      "skills": [
-        "keen_focus"
-      ],
-      "sprite": "",
-      "talents": {
-        "followup": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "pugilist",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_pugilist",
-      "level": 1.0,
-      "name": "武术家",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_44",
-      "skills": [
-        "fire_fist",
-        "chaos_kick",
-        "origin_breath"
-      ],
-      "sprite": "",
-      "talents": {
-        "second_act": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "lancer",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_lancer",
-      "level": 1.0,
-      "name": "枪兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_01",
-      "skills": [
-        "piercing_thrust"
-      ],
-      "sprite": "",
-      "talents": {
-        "cavalry_hunter": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "bow_soldier",
-      "growth": {
-        "active": "line_bow_soldier",
-        "lines": [
-          "line_bow_soldier"
-        ]
-      },
-      "id": "chr_bow_soldier",
-      "level": 1.0,
-      "name": "弓兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_06",
-      "skills": [
-        "arrow_rain"
-      ],
-      "sprite": "",
-      "talents": {
-        "steady_aim": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "long_bowman",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_long_bowman",
-      "level": 1.0,
-      "name": "长弓兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_23",
-      "skills": [
-        "myriad_arrows",
-        "piercing_sun"
-      ],
-      "sprite": "",
-      "talents": {
-        "piercing_aim": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "bow_rider",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_bow_rider",
-      "level": 1.0,
-      "name": "弓骑兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_20",
-      "skills": [
-        "hail_arrows"
-      ],
-      "sprite": "",
-      "talents": {
-        "hit_and_run": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "catapult",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_catapult",
-      "level": 1.0,
-      "name": "投石机",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
-      "skills": [
-        "fire_stone"
-      ],
-      "sprite": "",
-      "talents": {
-        "splash": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "counselor",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_counselor_fire",
-      "level": 1.0,
-      "name": "火谋士",
-      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：火系法术 + 疗伤",
-      "portrait": "Character_28",
-      "skills": [
-        "fire_plan",
-        "heal_touch"
-      ],
-      "sprite": "",
-      "talents": {
-        "counselor_plan": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "counselor",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_counselor_thunder",
-      "level": 1.0,
-      "name": "雷谋士",
-      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：雷系法术 + 疗伤",
-      "portrait": "Character_28",
-      "skills": [
-        "thunder_spell",
-        "heal_touch"
-      ],
-      "sprite": "",
-      "talents": {
-        "counselor_plan": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "counselor",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_counselor_wind",
-      "level": 1.0,
-      "name": "风谋士",
-      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：风系法术 + 疗伤",
-      "portrait": "Character_28",
-      "skills": [
-        "gale_force",
-        "heal_touch"
-      ],
-      "sprite": "",
-      "talents": {
-        "counselor_plan": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "counselor",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_counselor_earth",
-      "level": 1.0,
-      "name": "土谋士",
-      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：土系法术 + 疗伤",
-      "portrait": "Character_28",
-      "skills": [
-        "earth_stone",
-        "heal_touch"
-      ],
-      "sprite": "",
-      "talents": {
-        "counselor_plan": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "counselor",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_counselor_water",
-      "level": 1.0,
-      "name": "水谋士",
-      "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：水系法术 + 疗伤",
-      "portrait": "Character_28",
-      "skills": [
-        "water_burst",
-        "heal_touch"
-      ],
-      "sprite": "",
-      "talents": {
-        "counselor_plan": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "tactician",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_tactician_fire",
-      "level": 1.0,
-      "name": "火策士",
-      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：火系三阶法术",
-      "portrait": "Character_43",
-      "skills": [
-        "fire_plan",
-        "raging_fire",
-        "flame_burst"
-      ],
-      "sprite": "",
-      "talents": {
-        "tactician_art": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "tactician",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_tactician_thunder",
-      "level": 1.0,
-      "name": "雷策士",
-      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：雷系三阶法术",
-      "portrait": "Character_43",
-      "skills": [
-        "thunder_spell",
-        "thunder_crash",
-        "thunder_fury"
-      ],
-      "sprite": "",
-      "talents": {
-        "tactician_art": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "tactician",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_tactician_wind",
-      "level": 1.0,
-      "name": "风策士",
-      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：风系三阶法术",
-      "portrait": "Character_43",
-      "skills": [
-        "gale_force",
-        "hurricane",
-        "typhoon"
-      ],
-      "sprite": "",
-      "talents": {
-        "tactician_art": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "tactician",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_tactician_earth",
-      "level": 1.0,
-      "name": "土策士",
-      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：土系三阶法术",
-      "portrait": "Character_43",
-      "skills": [
-        "earth_stone",
-        "stone_reject",
-        "rock_forest"
-      ],
-      "sprite": "",
-      "talents": {
-        "tactician_art": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "tactician",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_tactician_water",
-      "level": 1.0,
-      "name": "水策士",
-      "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：水系三阶法术",
-      "portrait": "Character_43",
-      "skills": [
-        "water_burst",
-        "vortex",
-        "huge_wave"
-      ],
-      "sprite": "",
-      "talents": {
-        "tactician_art": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "curser",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_curser",
-      "level": 1.0,
-      "name": "咒师",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_40",
-      "skills": [
-        "enfeeble_cast",
-        "blind_cast",
-        "ruse_cast"
-      ],
-      "sprite": "",
-      "talents": {
-        "curse_weaving": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "physician",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_physician",
-      "level": 1.0,
-      "name": "医师",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_39",
-      "skills": [
-        "heal_touch",
-        "reinforce",
-        "inspire_cast"
-      ],
-      "sprite": "",
-      "talents": {
-        "support_aura": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "light_cavalry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_light_cavalry",
-      "level": 1.0,
-      "name": "轻骑兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_18",
-      "skills": [
-        "sneak_attack"
-      ],
-      "sprite": "",
-      "talents": {
-        "light_charge": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "raider_cavalry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_raider_cavalry",
-      "level": 1.0,
-      "name": "掠袭骑兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_07",
-      "skills": [
-        "execute"
-      ],
-      "sprite": "",
-      "talents": {
-        "momentum": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "heavy_cavalry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_heavy_cavalry",
-      "level": 1.0,
-      "name": "重骑兵",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "Character_11",
-      "skills": [
-        "breakthrough_charge"
-      ],
-      "sprite": "",
-      "talents": {
-        "heavy_charge": 1.0
-      },
-      "team_default": "enemy"
-    },
-    {
-      "class": "behemoth",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_behemoth",
-      "level": 1.0,
-      "name": "巨兽",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
-      "skills": [],
-      "sprite": "",
-      "talents": {},
-      "team_default": "enemy"
-    },
-    {
-      "class": "golem",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_golem",
-      "level": 1.0,
-      "name": "魔像",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
-      "skills": [
-        "whirlwind"
-      ],
-      "sprite": "",
-      "talents": {},
-      "team_default": "enemy"
-    },
-    {
-      "class": "titan",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "chr_titan",
-      "level": 1.0,
-      "name": "泰坦",
-      "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
-      "portrait": "",
-      "skills": [],
-      "sprite": "",
-      "talents": {},
-      "team_default": "enemy"
-    },
-    {
-      "class": "light_infantry",
-      "growth": {
-        "active": "",
-        "lines": []
-      },
-      "id": "99999999",
-      "level": 1.0,
-      "name": "GM测试角色",
-      "notes": "",
-      "portrait": "",
-      "skills": [],
-      "sprite": "",
-      "talents": {},
-      "team_default": "player"
-    }
-  ],
-  "comment": "角色档案：角色编辑器（addons/character_designer）唯一数据源，schema v2。关卡单位以 \"character\": \"<id>\" 引用档案，同名字段覆盖（team/x/y/level/growth_active 等），同一 id 可重复引用生成多名同名单位。growth = {lines: [成长曲线id...], active: 生效线}，空 lines = 无成长；技能/天赋来源 = 角色固有 ∪ 生效成长线档位（rank 取高）。portrait = assets/portraits/<名>.png 基名（空 = 回退兵种贴图）；sprite = assets/characters 贴图基名覆盖（空 = 兵种 id）。",
-  "schema_version": 2.0
+ "characters": [
+  {
+   "class": "light_infantry",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_light_infantry",
+   "level": 1.0,
+   "name": "轻步兵",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "Character_18",
+   "skills": [
+    "break_formation"
+   ],
+   "sprite": "",
+   "talents": {
+    "guard": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "heavy_guard",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_heavy_guard",
+   "level": 1.0,
+   "name": "重盾兵",
+   "notes": "框架兵种（设计.xlsx v6）：重盾，菱形2格内承伤（每回合1次，默认规则页裁定）",
+   "portrait": "Character_04",
+   "skills": [
+    "emergency_supply"
+   ],
+   "sprite": "",
+   "talents": {
+    "guard": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "sword_warden",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_sword_warden",
+   "level": 1.0,
+   "name": "剑卫",
+   "notes": "框架兵种（设计.xlsx v6）：剑卫，无兵种效果，携带斩马",
+   "portrait": "Character_22",
+   "skills": [
+    "horse_cleave"
+   ],
+   "sprite": "",
+   "talents": {},
+   "team_default": "enemy"
+  },
+  {
+   "class": "pugilist",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_pugilist",
+   "level": 1.0,
+   "name": "武术家",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "Character_44",
+   "skills": [
+    "fire_fist",
+    "chaos_kick",
+    "origin_breath"
+   ],
+   "sprite": "",
+   "talents": {
+    "second_act": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "lancer",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_lancer",
+   "level": 1.0,
+   "name": "枪兵",
+   "notes": "框架兵种（设计.xlsx v6）：枪卫，十字2格（含相邻），攻击骑兵 Atk+2，携带对穿",
+   "portrait": "Character_01",
+   "skills": [
+    "pierce"
+   ],
+   "sprite": "",
+   "talents": {
+    "cavalry_hunter": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "bow_soldier",
+   "growth": {
+    "active": "line_bow_soldier",
+    "lines": [
+     "line_bow_soldier"
+    ]
+   },
+   "id": "chr_bow_soldier",
+   "level": 1.0,
+   "name": "弓兵",
+   "notes": "框架兵种（设计.xlsx v6）：弓手，镂空菱形2格，蓄力一击",
+   "portrait": "Character_06",
+   "skills": [
+    "charged_shot"
+   ],
+   "sprite": "",
+   "talents": {},
+   "team_default": "enemy"
+  },
+  {
+   "class": "long_bowman",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_long_bowman",
+   "level": 1.0,
+   "name": "长弓兵",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "Character_23",
+   "skills": [
+    "myriad_arrows",
+    "piercing_sun"
+   ],
+   "sprite": "",
+   "talents": {
+    "piercing_aim": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "bow_rider",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_bow_rider",
+   "level": 1.0,
+   "name": "弓骑兵",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "Character_20",
+   "skills": [
+    "hail_arrows"
+   ],
+   "sprite": "",
+   "talents": {
+    "hit_and_run": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "catapult",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_catapult",
+   "level": 1.0,
+   "name": "投石机",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "",
+   "skills": [
+    "fire_stone"
+   ],
+   "sprite": "",
+   "talents": {
+    "splash": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "counselor",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_counselor_fire",
+   "level": 1.0,
+   "name": "火谋士",
+   "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：火系法术 + 疗伤",
+   "portrait": "Character_28",
+   "skills": [
+    "fire_plan",
+    "heal_touch"
+   ],
+   "sprite": "",
+   "talents": {
+    "counselor_plan": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "counselor",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_counselor_thunder",
+   "level": 1.0,
+   "name": "雷谋士",
+   "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：雷系法术 + 疗伤",
+   "portrait": "Character_28",
+   "skills": [
+    "thunder_spell",
+    "heal_touch"
+   ],
+   "sprite": "",
+   "talents": {
+    "counselor_plan": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "counselor",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_counselor_wind",
+   "level": 1.0,
+   "name": "风谋士",
+   "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：风系法术 + 疗伤",
+   "portrait": "Character_28",
+   "skills": [
+    "gale_force",
+    "heal_touch"
+   ],
+   "sprite": "",
+   "talents": {
+    "counselor_plan": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "counselor",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_counselor_earth",
+   "level": 1.0,
+   "name": "土谋士",
+   "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：土系法术 + 疗伤",
+   "portrait": "Character_28",
+   "skills": [
+    "earth_stone",
+    "heal_touch"
+   ],
+   "sprite": "",
+   "talents": {
+    "counselor_plan": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "counselor",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_counselor_water",
+   "level": 1.0,
+   "name": "水谋士",
+   "notes": "谋士五系之一（2026-11-14 拆分自 chr_counselor）：水系法术 + 疗伤",
+   "portrait": "Character_28",
+   "skills": [
+    "water_burst",
+    "heal_touch"
+   ],
+   "sprite": "",
+   "talents": {
+    "counselor_plan": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "tactician",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_tactician_fire",
+   "level": 1.0,
+   "name": "策士",
+   "notes": "框架兵种（设计.xlsx v6）：策士，攻击与技能无视防御；火计/补给/巨浪",
+   "portrait": "Character_43",
+   "skills": [
+    "fire_plan",
+    "supply_pack",
+    "huge_wave"
+   ],
+   "sprite": "",
+   "talents": {
+    "arcane_insight": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "tactician",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_tactician_thunder",
+   "level": 1.0,
+   "name": "雷策士",
+   "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：雷系三阶法术",
+   "portrait": "Character_43",
+   "skills": [
+    "thunder_spell",
+    "thunder_crash",
+    "thunder_fury"
+   ],
+   "sprite": "",
+   "talents": {
+    "tactician_art": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "tactician",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_tactician_wind",
+   "level": 1.0,
+   "name": "风策士",
+   "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：风系三阶法术",
+   "portrait": "Character_43",
+   "skills": [
+    "gale_force",
+    "hurricane",
+    "typhoon"
+   ],
+   "sprite": "",
+   "talents": {
+    "tactician_art": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "tactician",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_tactician_earth",
+   "level": 1.0,
+   "name": "土策士",
+   "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：土系三阶法术",
+   "portrait": "Character_43",
+   "skills": [
+    "earth_stone",
+    "stone_reject",
+    "rock_forest"
+   ],
+   "sprite": "",
+   "talents": {
+    "tactician_art": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "tactician",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_tactician_water",
+   "level": 1.0,
+   "name": "水策士",
+   "notes": "策士五系之一（2026-11-14 拆分自 chr_tactician）：水系三阶法术",
+   "portrait": "Character_43",
+   "skills": [
+    "water_burst",
+    "vortex",
+    "huge_wave"
+   ],
+   "sprite": "",
+   "talents": {
+    "tactician_art": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "curser",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_curser",
+   "level": 1.0,
+   "name": "咒师",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "Character_40",
+   "skills": [
+    "enfeeble_cast",
+    "blind_cast",
+    "ruse_cast"
+   ],
+   "sprite": "",
+   "talents": {
+    "curse_weaving": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "physician",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_physician",
+   "level": 1.0,
+   "name": "医师",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "Character_39",
+   "skills": [
+    "heal_touch",
+    "reinforce",
+    "inspire_cast"
+   ],
+   "sprite": "",
+   "talents": {
+    "support_aura": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "light_cavalry",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_light_cavalry",
+   "level": 1.0,
+   "name": "轻骑兵",
+   "notes": "框架兵种（设计.xlsx v6）：轻骑，移动≥4 攻击+4（侧袭调参），无技能",
+   "portrait": "Character_18",
+   "skills": [],
+   "sprite": "",
+   "talents": {
+    "light_charge": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "raider_cavalry",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_raider_cavalry",
+   "level": 1.0,
+   "name": "掠袭骑兵",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "Character_07",
+   "skills": [
+    "execute"
+   ],
+   "sprite": "",
+   "talents": {
+    "momentum": 1.0
+   },
+   "team_default": "enemy"
+  },
+  {
+   "class": "heavy_cavalry",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_heavy_cavalry",
+   "level": 1.0,
+   "name": "重骑兵",
+   "notes": "框架兵种（设计.xlsx v6）：重骑，移动≥4 击退1格，无攻击加成、无技能",
+   "portrait": "Character_11",
+   "skills": [],
+   "sprite": "",
+   "talents": {},
+   "team_default": "enemy"
+  },
+  {
+   "class": "behemoth",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_behemoth",
+   "level": 1.0,
+   "name": "巨兽",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "",
+   "skills": [],
+   "sprite": "",
+   "talents": {},
+   "team_default": "enemy"
+  },
+  {
+   "class": "golem",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_golem",
+   "level": 1.0,
+   "name": "魔像",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "",
+   "skills": [
+    "whirlwind"
+   ],
+   "sprite": "",
+   "talents": {},
+   "team_default": "enemy"
+  },
+  {
+   "class": "titan",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "chr_titan",
+   "level": 1.0,
+   "name": "泰坦",
+   "notes": "按兵种自动生成的通用角色（无名杂兵配置；关卡可同 id 重复引用生成多名）",
+   "portrait": "",
+   "skills": [],
+   "sprite": "",
+   "talents": {},
+   "team_default": "enemy"
+  },
+  {
+   "class": "light_infantry",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "id": "99999999",
+   "level": 1.0,
+   "name": "GM测试角色",
+   "notes": "",
+   "portrait": "",
+   "skills": [],
+   "sprite": "",
+   "talents": {},
+   "team_default": "player"
+  },
+  {
+   "id": "chr_imperial_guard",
+   "name": "大内近卫",
+   "class": "imperial_guard",
+   "level": 1.0,
+   "team_default": "player",
+   "portrait": "Character_07",
+   "sprite": "",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "talents": {},
+   "skills": [
+    "emergency_supply",
+    "displacement"
+   ],
+   "notes": "玩家专属精英（设计.xlsx v6）：大内近卫，移形换位+紧急补给"
+  },
+  {
+   "id": "chr_white_strategist",
+   "name": "白羽谋臣",
+   "class": "white_strategist",
+   "level": 1.0,
+   "team_default": "player",
+   "portrait": "Character_39",
+   "sprite": "",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "talents": {
+    "arcane_insight": 1.0
+   },
+   "skills": [
+    "fire_plan",
+    "supply_pack",
+    "huge_wave",
+    "sinister_scheme"
+   ],
+   "notes": "玩家专属精英（设计.xlsx v6）：白羽谋臣，四术+恶计，无视防御"
+  },
+  {
+   "id": "chr_shenji_camp",
+   "name": "神机大营",
+   "class": "shenji_camp",
+   "level": 1.0,
+   "team_default": "player",
+   "portrait": "Character_40",
+   "sprite": "",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "talents": {},
+   "skills": [
+    "charged_shot",
+    "arrow_rain"
+   ],
+   "notes": "玩家专属精英（设计.xlsx v6）：神机大营，蓄力一击+箭雨(碎甲)"
+  },
+  {
+   "id": "chr_yulin_heavy_cavalry",
+   "name": "羽林重骑",
+   "class": "yulin_heavy_cavalry",
+   "level": 1.0,
+   "team_default": "player",
+   "portrait": "Character_44",
+   "sprite": "",
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "talents": {},
+   "skills": [
+    "breakthrough_dash"
+   ],
+   "notes": "玩家专属精英（设计.xlsx v6）：羽林重骑，突破(贯穿突刺)+击退"
+  }
+ ],
+ "comment": "角色档案：角色编辑器（addons/character_designer）唯一数据源，schema v2。关卡单位以 \"character\": \"<id>\" 引用档案，同名字段覆盖（team/x/y/level/growth_active 等），同一 id 可重复引用生成多名同名单位。growth = {lines: [成长曲线id...], active: 生效线}，空 lines = 无成长；技能/天赋来源 = 角色固有 ∪ 生效成长线档位（rank 取高）。portrait = assets/portraits/<名>.png 基名（空 = 回退兵种贴图）；sprite = assets/characters 贴图基名覆盖（空 = 兵种 id）。",
+ "schema_version": 2.0
 }

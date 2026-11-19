@@ -1,500 +1,519 @@
 [
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "攻击前未移动则攻击+{bonus}",
-    "gameplay": {
-      "ranks": [
-        {
-          "bonus": 3.0
-        },
-        {
-          "bonus": 5.0
-        },
-        {
-          "bonus": 8.0
-        }
-      ],
-      "type": "no_move_atk"
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "攻击前未移动则攻击+{bonus}",
+  "gameplay": {
+   "ranks": [
+    {
+     "bonus": 3.0
     },
-    "icon": "res://assets/icons/talents/deadshot.png",
-    "id": "deadshot",
-    "name": "狙击",
-    "params": {
-      "bonus": 3.0
+    {
+     "bonus": 5.0
     },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "可解锁"
-    ],
-    "updatedAt": "2026-11-07T01:34:39"
+    {
+     "bonus": 8.0
+    }
+   ],
+   "type": "no_move_atk"
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "主动攻击前本回合移动≥{threshold}格则攻击+{bonus}",
-    "gameplay": {
-      "ranks": [
-        {
-          "bonus": 2.0
-        },
-        {
-          "bonus": 3.0
-        },
-        {
-          "bonus": 4.0,
-          "threshold": 1.0
-        }
-      ],
-      "type": "charge"
-    },
-    "icon": "res://assets/icons/talents/savage_charge.png",
-    "id": "savage_charge",
-    "name": "野蛮冲锋",
-    "params": {
-      "bonus": 2.0,
-      "threshold": 2.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "可解锁"
-    ],
-    "updatedAt": "2026-11-07T01:34:39"
+  "icon": "res://assets/icons/talents/deadshot.png",
+  "id": "deadshot",
+  "name": "狙击",
+  "params": {
+   "bonus": 3.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "普通攻击命中后追加{fixed}点固定伤害",
-    "gameplay": {
-      "effects": [
-        {
-          "fixed": 1.0,
-          "func": "followup_damage"
-        }
-      ],
-      "ranks": [
-        {
-          "effects": [
-            {
-              "fixed": 1.0,
-              "func": "followup_damage"
-            }
-          ]
-        },
-        {
-          "effects": [
-            {
-              "fixed": 2.0,
-              "func": "followup_damage"
-            }
-          ]
-        }
-      ]
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "可解锁"
+  ],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "主动攻击前本回合移动≥{threshold}格则攻击+{bonus}",
+  "gameplay": {
+   "ranks": [
+    {
+     "bonus": 2.0
     },
-    "icon": "_pool/fire_claw",
-    "id": "bloodlust",
-    "name": "血怒",
-    "params": {
-      "fixed": 1.0
+    {
+     "bonus": 3.0
     },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [
-      "可解锁"
-    ],
-    "updatedAt": "2026-11-08T20:44:24"
+    {
+     "bonus": 4.0,
+     "threshold": 1.0
+    }
+   ],
+   "type": "charge"
   },
-  {
-    "category": "辅助",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "使用技能后可再次行动，但本次行动伤害降低50%（每回合1次）",
-    "gameplay": {
-      "type": "re_action"
-    },
-    "icon": "🌀",
-    "id": "second_act",
-    "name": "再行动",
-    "params": {
-      "dmg_mul": 0.5
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-07T01:34:39"
+  "icon": "res://assets/icons/talents/savage_charge.png",
+  "id": "savage_charge",
+  "name": "野蛮冲锋",
+  "params": {
+   "bonus": 2.0,
+   "threshold": 2.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "反击伤害+2；与骑兵对战时，主动攻击与反击伤害+3",
-    "gameplay": {
-      "cavalry_ids": [
-        "light_cavalry",
-        "raider_cavalry",
-        "heavy_cavalry",
-        "bow_rider"
-      ],
-      "type": "anti_cavalry"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "可解锁"
+  ],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "普通攻击命中后追加{fixed}点固定伤害",
+  "gameplay": {
+   "effects": [
+    {
+     "fixed": 1.0,
+     "func": "followup_damage"
+    }
+   ],
+   "ranks": [
+    {
+     "effects": [
+      {
+       "fixed": 1.0,
+       "func": "followup_damage"
+      }
+     ]
     },
-    "icon": "🐎",
-    "id": "cavalry_hunter",
-    "name": "反骑兵",
-    "params": {
-      "bonus": 2.0,
-      "cavalry_bonus": 3.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:17"
+    {
+     "effects": [
+      {
+       "fixed": 2.0,
+       "func": "followup_damage"
+      }
+     ]
+    }
+   ]
   },
-  {
-    "category": "辅助",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "行动（普攻/技能）后可用剩余移动力继续移动，但不能再攻击",
-    "gameplay": {
-      "type": "bonus_move"
-    },
-    "icon": "🏹",
-    "id": "hit_and_run",
-    "name": "游击",
-    "params": {},
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:53"
+  "icon": "_pool/fire_claw",
+  "id": "bloodlust",
+  "name": "血怒",
+  "params": {
+   "fixed": 1.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "主动攻击前本回合移动≥{threshold}格则攻击+{bonus}",
-    "gameplay": {
-      "type": "charge"
-    },
-    "icon": "⚡",
-    "id": "light_charge",
-    "name": "侧袭",
-    "params": {
-      "bonus": 2.0,
-      "threshold": 3.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:33"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [
+   "可解锁"
+  ],
+  "updatedAt": "2026-11-08T20:44:24"
+ },
+ {
+  "category": "辅助",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "使用技能后可再次行动，但本次行动伤害降低50%（每回合1次）",
+  "gameplay": {
+   "type": "re_action"
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "主动攻击前本回合每移动1格攻击+1（上限+3）",
-    "gameplay": {
-      "type": "charge_per_step"
-    },
-    "icon": "🌪️",
-    "id": "momentum",
-    "name": "袭掠冲锋",
-    "params": {
-      "bonus_per_step": 1.0,
-      "cap": 3.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-07T01:34:39"
+  "icon": "🌀",
+  "id": "second_act",
+  "name": "再行动",
+  "params": {
+   "dmg_mul": 0.5
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "主动攻击前本回合移动≥4格则攻击+2（击退见 classes.json effects 的 knockback）",
-    "gameplay": {
-      "type": "charge"
-    },
-    "icon": "🐗",
-    "id": "heavy_charge",
-    "name": "重装冲锋",
-    "params": {
-      "bonus": 2.0,
-      "threshold": 4.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-07T01:34:39"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "攻击骑兵时，攻击+2",
+  "gameplay": {
+   "cavalry_ids": [
+    "light_cavalry",
+    "raider_cavalry",
+    "heavy_cavalry",
+    "bow_rider",
+    "yulin_heavy_cavalry"
+   ],
+   "type": "anti_cavalry"
   },
-  {
-    "category": "防御",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "周围友军被普通攻击命中时代为承受伤害（伤害数值不变）",
-    "gameplay": {},
-    "icon": "res://assets/icons/talents/_pool/shield.png",
-    "id": "guard",
-    "name": "护卫",
-    "params": {},
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:16"
+  "icon": "🐎",
+  "id": "cavalry_hunter",
+  "name": "反骑兵",
+  "params": {
+   "bonus": 0.0,
+   "cavalry_bonus": 2.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "普通攻击命中后追加固定伤害",
-    "gameplay": {},
-    "icon": "res://assets/icons/talents/_pool/fire_claw.png",
-    "id": "followup",
-    "name": "追击",
-    "params": {},
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:20"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-19T23:30:00"
+ },
+ {
+  "category": "辅助",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "行动（普攻/技能）后可用剩余移动力继续移动，但不能再攻击",
+  "gameplay": {
+   "type": "bonus_move"
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-07T01:34:39",
-    "description": "命中后对目标周围的单位追加固定伤害（含敌我）",
-    "gameplay": {},
-    "icon": "res://assets/icons/talents/_pool/burst.png",
-    "id": "splash",
-    "name": "溅射",
-    "params": {},
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:32"
+  "icon": "🏹",
+  "id": "hit_and_run",
+  "name": "游击",
+  "params": {},
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T20:46:53"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "主动攻击前本回合移动≥4格则攻击+1",
+  "gameplay": {
+   "type": "charge"
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "攻击前未移动，攻击+{bonus}",
-    "gameplay": {
-      "type": "no_move_atk"
-    },
-    "icon": "🎯",
-    "id": "steady_aim",
-    "name": "瞄准",
-    "params": {
-      "bonus": 2.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:33"
+  "icon": "⚡",
+  "id": "light_charge",
+  "name": "侧袭",
+  "params": {
+   "bonus": 1.0,
+   "threshold": 4.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "攻击前未移动，攻击+{bonus}",
-    "gameplay": {
-      "type": "no_move_atk"
-    },
-    "icon": "🏹",
-    "id": "piercing_aim",
-    "name": "穿扬",
-    "params": {
-      "bonus": 4.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-19T23:30:00"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "主动攻击前本回合每移动1格攻击+1（上限+3）",
+  "gameplay": {
+   "type": "charge_per_step"
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "气血大于等于100%时，技能伤害+{bonus}",
-    "gameplay": {
-      "type": "full_hp_skill_dmg"
-    },
-    "icon": "📿",
-    "id": "counselor_plan",
-    "name": "谋划",
-    "params": {
-      "bonus": 1.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+  "icon": "🌪️",
+  "id": "momentum",
+  "name": "袭掠冲锋",
+  "params": {
+   "bonus_per_step": 1.0,
+   "cap": 3.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "气血大于等于100%时，技能伤害+{bonus}",
-    "gameplay": {
-      "type": "full_hp_skill_dmg"
-    },
-    "icon": "res://assets/icons/talents/_pool/war_fan.png",
-    "id": "tactician_art",
-    "name": "策术",
-    "params": {
-      "bonus": 3.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T20:46:59"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "主动攻击前本回合移动≥4格则攻击+2（击退见 classes.json effects 的 knockback）",
+  "gameplay": {
+   "type": "charge"
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "攻击时目标每携带1个负面状态，伤害+{per}（上限+{cap}）",
-    "gameplay": {
-      "type": "debuff_bonus"
-    },
-    "icon": "🪬",
-    "id": "curse_weaving",
-    "name": "咒法",
-    "params": {
-      "cap": 5.0,
-      "per": 1.0
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+  "icon": "🐗",
+  "id": "heavy_charge",
+  "name": "重装冲锋",
+  "params": {
+   "bonus": 2.0,
+   "threshold": 4.0
   },
-  {
-    "category": "辅助",
-    "createdAt": "2026-11-08T10:50:00",
-    "description": "行动结束时，恢复自身周围{radius}格友方生命（上限的{scale×100}%）",
-    "gameplay": {
-      "type": "end_action_heal"
-    },
-    "icon": "💚",
-    "id": "support_aura",
-    "name": "支援",
-    "params": {
-      "radius": 1.0,
-      "scale": 0.1
-    },
-    "rarity": "普通",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-08T10:50:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-07T01:34:39"
+ },
+ {
+  "category": "防御",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "周围友军被普通攻击命中时代为承受伤害（伤害数值不变）",
+  "gameplay": {},
+  "icon": "res://assets/icons/talents/_pool/shield.png",
+  "id": "guard",
+  "name": "护卫",
+  "params": {},
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T20:46:16"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "普通攻击命中后追加固定伤害",
+  "gameplay": {},
+  "icon": "res://assets/icons/talents/_pool/fire_claw.png",
+  "id": "followup",
+  "name": "追击",
+  "params": {},
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T20:46:20"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-07T01:34:39",
+  "description": "命中后对目标周围的单位追加固定伤害（含敌我）",
+  "gameplay": {},
+  "icon": "res://assets/icons/talents/_pool/burst.png",
+  "id": "splash",
+  "name": "溅射",
+  "params": {},
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T20:46:32"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "攻击前未移动，攻击+{bonus}",
+  "gameplay": {
+   "type": "no_move_atk"
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-14T21:58:00",
-    "description": "每击杀1个敌方或每有1个友方死亡，攻击+{per}（上限+{cap}）",
-    "gameplay": {
-      "type": "evil_genius"
-    },
-    "icon": "🧠",
-    "id": "evil_genius",
-    "name": "邪恶天才",
-    "params": {
-      "per": 1.0,
-      "cap": 10.0
-    },
-    "rarity": "稀有",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-14T21:58:00"
+  "icon": "🎯",
+  "id": "steady_aim",
+  "name": "瞄准",
+  "params": {
+   "bonus": 2.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-14T21:58:00",
-    "description": "攻击时若目标位于自身十字直线范围内则将其击退1格；反之攻击+{bonus}",
-    "gameplay": {
-      "effects": [
-        {
-          "cross_only": true,
-          "distance": 1.0,
-          "func": "knockback"
-        }
-      ],
-      "type": "exotic_arrow"
-    },
-    "icon": "🏹",
-    "id": "exotic_arrow",
-    "name": "异域之箭",
-    "params": {
-      "bonus": 3.0
-    },
-    "rarity": "稀有",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-14T21:58:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T20:46:33"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "攻击前未移动，攻击+{bonus}",
+  "gameplay": {
+   "type": "no_move_atk"
   },
-  {
-    "category": "辅助",
-    "createdAt": "2026-11-14T21:58:00",
-    "description": "释放技能后，恢复{radius}格范围内气血最低的友方【攻击{scale×100}%】点生命",
-    "gameplay": {
-      "type": "post_skill_heal"
-    },
-    "icon": "💊",
-    "id": "medic_heritage",
-    "name": "医药世家",
-    "params": {
-      "radius": 5.0,
-      "scale": 0.5
-    },
-    "rarity": "稀有",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-14T21:58:00"
+  "icon": "🏹",
+  "id": "piercing_aim",
+  "name": "穿扬",
+  "params": {
+   "bonus": 4.0
   },
-  {
-    "category": "攻击",
-    "createdAt": "2026-11-14T21:58:00",
-    "description": "造成击杀后，自身再行动（每{cooldown}回合1次）",
-    "gameplay": {
-      "type": "kill_re_action"
-    },
-    "icon": "⚔️",
-    "id": "surprise_raid",
-    "name": "奇袭",
-    "params": {
-      "cooldown": 2.0
-    },
-    "rarity": "稀有",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-14T21:58:00"
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "气血大于等于100%时，技能伤害+{bonus}",
+  "gameplay": {
+   "type": "full_hp_skill_dmg"
   },
-  {
-    "category": "防御",
-    "createdAt": "2026-11-14T21:58:00",
-    "description": "周围友军被普通攻击命中时代为承受伤害（伤害数值不变）；受到致命伤害时免疫此次伤害，恢复气血上限的{heal_scale×100}%（每场战斗1次）",
-    "gameplay": {
-      "death_save_scale": 0.3,
-      "effects": [
-        {
-          "func": "guard",
-          "radius": 1.0
-        }
-      ]
-    },
-    "icon": "🛡️",
-    "id": "undaunted",
-    "name": "含不畏死",
-    "params": {
-      "heal_scale": 0.3
-    },
-    "rarity": "稀有",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-14T21:58:00"
+  "icon": "📿",
+  "id": "counselor_plan",
+  "name": "谋划",
+  "params": {
+   "bonus": 1.0
   },
-  {
-    "category": "辅助",
-    "createdAt": "2026-11-14T21:58:00",
-    "description": "行动结束时，可与菱形2格内的1个单位交换位置",
-    "gameplay": {
-      "type": "swap_position"
-    },
-    "icon": "🌀",
-    "id": "otherworldly",
-    "name": "异界来者",
-    "params": {
-      "radius": 2.0
-    },
-    "rarity": "稀有",
-    "status": "enabled",
-    "tags": [],
-    "updatedAt": "2026-11-14T21:58:00"
-  }
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "气血大于等于100%时，技能伤害+{bonus}",
+  "gameplay": {
+   "type": "full_hp_skill_dmg"
+  },
+  "icon": "res://assets/icons/talents/_pool/war_fan.png",
+  "id": "tactician_art",
+  "name": "策术",
+  "params": {
+   "bonus": 3.0
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T20:46:59"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "攻击时目标每携带1个负面状态，伤害+{per}（上限+{cap}）",
+  "gameplay": {
+   "type": "debuff_bonus"
+  },
+  "icon": "🪬",
+  "id": "curse_weaving",
+  "name": "咒法",
+  "params": {
+   "cap": 5.0,
+   "per": 1.0
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "辅助",
+  "createdAt": "2026-11-08T10:50:00",
+  "description": "行动结束时，恢复自身周围{radius}格友方生命（上限的{scale×100}%）",
+  "gameplay": {
+   "type": "end_action_heal"
+  },
+  "icon": "💚",
+  "id": "support_aura",
+  "name": "支援",
+  "params": {
+   "radius": 1.0,
+   "scale": 0.1
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-08T10:50:00"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-14T21:58:00",
+  "description": "每击杀1个敌方或每有1个友方死亡，攻击+{per}（上限+{cap}）",
+  "gameplay": {
+   "type": "evil_genius"
+  },
+  "icon": "🧠",
+  "id": "evil_genius",
+  "name": "邪恶天才",
+  "params": {
+   "cap": 10.0,
+   "per": 1.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-14T21:58:00"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-14T21:58:00",
+  "description": "攻击时若目标位于自身十字直线范围内则将其击退1格；反之攻击+{bonus}",
+  "gameplay": {
+   "effects": [
+    {
+     "cross_only": true,
+     "distance": 1.0,
+     "func": "knockback"
+    }
+   ],
+   "type": "exotic_arrow"
+  },
+  "icon": "🏹",
+  "id": "exotic_arrow",
+  "name": "异域之箭",
+  "params": {
+   "bonus": 3.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-14T21:58:00"
+ },
+ {
+  "category": "辅助",
+  "createdAt": "2026-11-14T21:58:00",
+  "description": "释放技能后，恢复{radius}格范围内气血最低的友方【攻击{scale×100}%】点生命",
+  "gameplay": {
+   "type": "post_skill_heal"
+  },
+  "icon": "💊",
+  "id": "medic_heritage",
+  "name": "医药世家",
+  "params": {
+   "radius": 5.0,
+   "scale": 0.5
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-14T21:58:00"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-14T21:58:00",
+  "description": "造成击杀后，自身再行动（每{cooldown}回合1次）",
+  "gameplay": {
+   "type": "kill_re_action"
+  },
+  "icon": "⚔️",
+  "id": "surprise_raid",
+  "name": "奇袭",
+  "params": {
+   "cooldown": 2.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-14T21:58:00"
+ },
+ {
+  "category": "防御",
+  "createdAt": "2026-11-14T21:58:00",
+  "description": "周围友军被普通攻击命中时代为承受伤害（伤害数值不变）；受到致命伤害时免疫此次伤害，恢复气血上限的{heal_scale×100}%（每场战斗1次）",
+  "gameplay": {
+   "death_save_scale": 0.3,
+   "effects": [
+    {
+     "func": "guard",
+     "radius": 1.0
+    }
+   ]
+  },
+  "icon": "🛡️",
+  "id": "undaunted",
+  "name": "含不畏死",
+  "params": {
+   "heal_scale": 0.3
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-14T21:58:00"
+ },
+ {
+  "category": "辅助",
+  "createdAt": "2026-11-14T21:58:00",
+  "description": "行动结束时，可与菱形2格内的1个单位交换位置",
+  "gameplay": {
+   "type": "swap_position"
+  },
+  "icon": "🌀",
+  "id": "otherworldly",
+  "name": "异界来者",
+  "params": {
+   "radius": 2.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [],
+  "updatedAt": "2026-11-14T21:58:00"
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-19T00:00:00",
+  "description": "攻击或使用技能时无视目标防御（地貌防御照算）",
+  "gameplay": {
+   "type": "ignore_def"
+  },
+  "icon": "👁️",
+  "id": "arcane_insight",
+  "name": "无视防御",
+  "params": {},
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [
+   "被动"
+  ],
+  "updatedAt": "2026-11-19T00:00:00"
+ }
 ]

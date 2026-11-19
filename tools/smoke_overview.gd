@@ -21,7 +21,7 @@ func _check(cond: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	Main.pending_level_path = "res://levels/Map1001.json"
+	Main.pending_level_path = "res://data/levels/Map1001.json"
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(scene)
 	await create_timer(1.5).timeout

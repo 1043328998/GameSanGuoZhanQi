@@ -24,11 +24,11 @@ func _initialize() -> void:
 		_backup = FileAccess.open(SaveSystem.GM_SETTINGS_PATH, FileAccess.READ).get_as_text()
 
 	var saver := SaveSystem.new()
-	saver.write_gm_default_level("res://levels/Map1001.json")
-	_check(saver.read_gm_default_level() == "res://levels/Map1001.json", "写入后读回一致")
+	saver.write_gm_default_level("res://data/levels/Map1001.json")
+	_check(saver.read_gm_default_level() == "res://data/levels/Map1001.json", "写入后读回一致")
 	# 新实例再读（验证真正落盘，非内存缓存）
 	var saver2 := SaveSystem.new()
-	_check(saver2.read_gm_default_level() == "res://levels/Map1001.json", "新实例从磁盘读回一致")
+	_check(saver2.read_gm_default_level() == "res://data/levels/Map1001.json", "新实例从磁盘读回一致")
 	# 清除回环
 	saver.write_gm_default_level("")
 	_check(saver2.read_gm_default_level() == "", "清除后为空")
