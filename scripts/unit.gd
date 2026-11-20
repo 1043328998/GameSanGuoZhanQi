@@ -29,6 +29,7 @@ const TEX_SIZE := 32
 enum Facing { UP, DOWN, LEFT, RIGHT }
 
 signal death_saved(u: Unit)  # 含不畏死触发：致命伤害被免疫并恢复（main 接飘字/面板刷新）
+signal buffs_changed(u: Unit)  # buff 施加/移除/衰减/触发式消耗（main 接抽屉同刷：属性着色/buff 栏/角标实时跟进）
 
 var team := "player"     # player / enemy
 var unit_name := "单位"
@@ -973,6 +974,7 @@ func add_buff(def: Dictionary, source: String, attacker: Unit = null) -> void:
 				if b.id == bid:
 					b.remaining = int(params.get("duration", 1))  # 重置剩余回合；来源保持首次施加者
 					refresh_buff_marks()
+					buffs_changed.emit(self)
 					return
 			buffs.append(_new_buff(def, source, attacker))
 		"stack":
@@ -987,6 +989,7 @@ func add_buff(def: Dictionary, source: String, attacker: Unit = null) -> void:
 			remove_buff(bid)
 			buffs.append(_new_buff(def, source, attacker))
 	refresh_buff_marks()
+	buffs_changed.emit(self)
 
 
 ## 构建 buff 实例：DoT 类（gameplay.dot.scale）快照施加者攻击力为固定伤害值（施加后不受双方属性变化影响）
@@ -1006,6 +1009,7 @@ func remove_buff(bid: String) -> bool:
 			buffs.remove_at(i)
 	if buffs.size() != n:
 		refresh_buff_marks()
+		buffs_changed.emit(self)
 		return true
 	return false
 
@@ -1023,6 +1027,7 @@ func tick_buffs() -> bool:
 			expired = true
 	if expired:
 		refresh_buff_marks()
+		buffs_changed.emit(self)
 	return expired
 
 
@@ -1098,6 +1103,7 @@ func remove_buffs_by_flag(key: String, value: String) -> bool:
 			removed = true
 	if removed:
 		refresh_buff_marks()
+		buffs_changed.emit(self)
 	return removed
 
 
@@ -1142,6 +1148,7 @@ func clear_dot() -> void:
 		if buffs[i].def.get("gameplay", {}).has("dot"):
 			buffs.remove_at(i)
 	refresh_buff_marks()
+	buffs_changed.emit(self)
 
 
 ## 刷新脚下 MP 蓝条填充段宽度（按内宽 = 条宽-2 的比例，填充不盖边框）
