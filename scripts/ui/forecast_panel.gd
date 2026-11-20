@@ -225,6 +225,15 @@ func _skill_title(def: Dictionary) -> String:
 	return title
 
 
+## 数值 BBCode：生效值高于基础值 = 增益包绿，低于 = 减益包红，持平原样输出（与状态面板同色）
+static func _stat_num_bb(eff: int, base: int) -> String:
+	if eff > base:
+		return "[color=#%s]%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), eff]
+	if eff < base:
+		return "[color=#%s]%d[/color]" % [UITheme.COLOR_STAT_DOWN.to_html(false), eff]
+	return str(eff)
+
+
 ## 更新单侧卡片：名称（队伍色）、攻防、HP 文字与自绘 HP 条、伤害/恢复标签、击杀标识
 ## value = 该方本次预计受到的伤害或恢复量；mode 四态：
 ## "damage" 红色"受到 X 点伤害" / "counter" 橙色"受到 X 点反击" / "heal" 绿色"恢复 X 点" / "none" 灰色"无反击"
@@ -253,8 +262,15 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 		card["portrait_fb"].text = main.icon_db.first_char(u.unit_name) if main.icon_db != null else "?"
 		card["portrait"].visible = false
 		card["portrait_fb"].visible = true
-	card["stats"].text = main.text_db.plain("forecast.stats.line",
-		{"atk": u.eff_atk(), "def": u.eff_def()})  # eff_*：buff 修正后值（与结算同口径）
+	# rich：保留 _stat_num_bb 的着色标签；eff_* 为 buff 修正后值（与结算同口径），偏离基础值变色（提升绿/削弱红）
+	# 防御数值附地形加成绿字 +N（单位所在格 defense_bonus；口径同 combat_resolver：仅 1×1 体型生效）
+	var def_txt := _stat_num_bb(u.eff_def(), u.def)
+	if u.size == 1 and main.board != null:
+		var terrain_def := main.board.terrain_defense(u)
+		if terrain_def > 0:
+			def_txt += " [color=#%s]+%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), terrain_def]
+	card["stats"].text = main.text_db.rich("forecast.stats.line",
+		{"atk": _stat_num_bb(u.eff_atk(), u.atk), "def": def_txt})
 	# HP 文字：击杀时红色大字
 	card["hp_text"].text = "HP %d → %d" % [u.hp, remain_hp]
 	if lethal:
@@ -338,9 +354,13 @@ func _build_card() -> Dictionary:
 	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(name_l)
 
-	var stats_l := Label.new()
+	var stats_l := RichTextLabel.new()
+	stats_l.bbcode_enabled = true   # 攻/防数值按 buff 修正着色（见 _stat_num_bb）
+	stats_l.scroll_active = false
 	stats_l.position = Vector2(17, 57)
-	stats_l.add_theme_font_size_override("font_size", UITheme.SPX(14))
+	stats_l.size = Vector2(270, UITheme.SPX(22))
+	stats_l.add_theme_font_size_override("normal_font_size", UITheme.SPX(14))
+	stats_l.add_theme_color_override("default_color", UITheme.COLOR_TEXT)
 	stats_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(stats_l)
 

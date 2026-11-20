@@ -37,6 +37,8 @@ const COLOR_PRIMARY_TEXT := Color(0.12, 0.09, 0.04)      # 琥珀底上的深字
 const COLOR_DISABLED := Color(0.35, 0.37, 0.35)
 const COLOR_TEAM_PLAYER := Color(0.45, 0.65, 1.0)        # 我方（蓝，承袭 info_drawer/forecast/tile_tip 既有色值）
 const COLOR_TEAM_ENEMY := Color(1.0, 0.45, 0.4)          # 敌方（红，同上）
+const COLOR_STAT_UP := Color(0.35, 0.80, 0.35)           # 属性提升数值（绿，承袭 buff 芯片增益绿框）
+const COLOR_STAT_DOWN := Color(1.0, 0.45, 0.40)          # 属性削弱数值（红，承袭 buff 芯片减益红框）
 
 # 圆角规范：面板 10 / 按钮 7 / 徽章 3（原 6/4/2 ×5/3）
 const RADIUS_PANEL := 10

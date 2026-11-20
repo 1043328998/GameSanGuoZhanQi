@@ -109,7 +109,16 @@ func build(parent: Node) -> void:
 			row_box.add_child(texts)
 			var cn := _mk_label(STAT_CN[stat_id], UITheme.FONT_NOTE, UITheme.COLOR_TEXT_DIM)
 			texts.add_child(cn)
-			var val := _mk_label("-", UITheme.FONT_BODY, UITheme.COLOR_TEXT)
+			# 数值用富文本：防御槽要叠加地形加成绿字后缀（+N），buff 修正着色经 BBCode
+			var val := RichTextLabel.new()
+			val.bbcode_enabled = true
+			val.scroll_active = false
+			val.autowrap_mode = TextServer.AUTOWRAP_OFF
+			val.fit_content = true
+			val.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			val.add_theme_font_size_override("normal_font_size", UITheme.FONT_BODY)
+			val.add_theme_color_override("default_color", UITheme.COLOR_TEXT)
+			val.text = "-"
 			_stat_values[stat_id] = val
 			texts.add_child(val)
 
@@ -193,6 +202,8 @@ func open(data: Dictionary) -> void:
 	var stats: Dictionary = data.get("stats", {})
 	for stat_id in STAT_IDS:
 		_stat_values[stat_id].text = str(stats.get(stat_id, "-"))
+		# 演示数据无基础值对照，一律默认色（变色走 open_unit 的 eff/base 对照）
+		_stat_values[stat_id].add_theme_color_override("default_color", UITheme.COLOR_TEXT)
 	_talents = data.get("talents", [])
 	_talent_idx = 0
 	_render_talent()
@@ -202,6 +213,7 @@ func open(data: Dictionary) -> void:
 
 ## 单位直接打开（游戏主入口）：生效值取 eff_*（与旧抽屉口径一致；身份行在左区）
 ## 法力恢复 = 回蓝公式（max_mp×10% 缓慢恢复 + 被动加成），无蓝单位（max_mp=0）显示 0
+## 防御槽附加地形加成绿字 +N：terrains.json defense_bonus（单位所在格），口径同 combat_resolver（仅 1×1 体型生效）
 func open_unit(u: Unit) -> void:
 	if u == null or not is_instance_valid(u):
 		return
@@ -209,9 +221,22 @@ func open_unit(u: Unit) -> void:
 	if u.max_mp > 0 and main != null and main.ai != null:
 		mp_regen = main.ai.mp_regen_amount(u)
 	var stats := {"atk": u.eff_atk(), "def": u.eff_def(), "range": u.range,
+		"move": u.eff_move(), "hp_regen": u.hp_regen, "mp_regen": mp_regen}
+	# 基础值对照：生效值（eff）偏离基础值 = 处于增益/减益，数值变色（提升绿/削弱红），持平恢复默认色
+	var bases := {"atk": u.atk, "def": u.def, "range": u.range,
 		"move": u.move, "hp_regen": u.hp_regen, "mp_regen": mp_regen}
+	# 地形防御加成：单位所在格 defense_bonus；与结算同口径仅 1×1 体型享受（2×2/3×3 结算恒为 0）
+	var terrain_def := 0
+	if u.size == 1 and main != null and main.board != null:
+		terrain_def = main.board.terrain_defense(u)
 	for stat_id in STAT_IDS:
-		_stat_values[stat_id].text = str(stats[stat_id])
+		var eff := int(stats[stat_id])
+		var base := int(bases[stat_id])
+		if stat_id == "def":
+			_stat_values[stat_id].text = _def_value_bb(eff, base, terrain_def)
+		else:
+			_stat_values[stat_id].text = str(eff)
+			_stat_values[stat_id].add_theme_color_override("default_color", _stat_delta_color(eff, base))
 	_talents = collect_talents(main, u)
 	_talent_idx = 0
 	_render_talent()
@@ -224,6 +249,28 @@ func close_panel() -> void:
 		_tip_layer().hide_tip()
 	_pinned_tip = null
 	panel.visible = false
+
+
+## 属性数值颜色：生效值高于基础值 = 增益（绿），低于 = 减益（红），持平 = 默认正文色
+static func _stat_delta_color(eff: int, base: int) -> Color:
+	if eff > base:
+		return UITheme.COLOR_STAT_UP
+	if eff < base:
+		return UITheme.COLOR_STAT_DOWN
+	return UITheme.COLOR_TEXT
+
+
+## 防御槽数值富文本：eff 数值按 buff 修正着色（同 _stat_delta_color），地形加成以绿色 +N 后缀另显
+## （地形是地块属性不进单位属性，故只做后缀不并入数字；terrain_def ≤ 0 时不显示）
+static func _def_value_bb(eff: int, base: int, terrain_def: int) -> String:
+	var num := str(eff)
+	if eff > base:
+		num = "[color=#%s]%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), eff]
+	elif eff < base:
+		num = "[color=#%s]%d[/color]" % [UITheme.COLOR_STAT_DOWN.to_html(false), eff]
+	if terrain_def > 0:
+		num += " [color=#%s]+%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), terrain_def]
+	return num
 
 
 # ---------------- 天赋（圆环 + 描述槽；多条天赋点击圆环循环） ----------------
