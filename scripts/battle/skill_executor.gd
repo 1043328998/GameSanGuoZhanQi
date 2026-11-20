@@ -417,7 +417,8 @@ func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 ## 恢复量 = round(攻击 × atk_scale) + power（不超过上限），绿字飘**实际恢复量**（满血目标 +0），0.5s，不触发反击；
 ## 满血目标照扣 MP/冷却（点选即承诺）由 main 薄编排负责，不在本函数
 func _fx_heal(ctx: SkillContext, params: Dictionary) -> void:
-	var t: Unit = ctx.main_target
+	# self 目标的单体治疗技（紧急补给）走 skill_aoe_self 通道，main_target 传入 null——此时治疗施法者自身
+	var t: Unit = ctx.main_target if ctx.main_target is Unit and is_instance_valid(ctx.main_target) else ctx.caster
 	var before_hp: int = t.hp
 	t.heal(heal_amount_of(ctx.caster, params))
 	vfx.spawn_heal_text(t.position, t.hp - before_hp)
@@ -469,20 +470,36 @@ func _fx_shield(ctx: SkillContext, params: Dictionary) -> void:
 	await get_tree().create_timer(0.3).timeout
 
 
-## knockback（技能侧）：击退——把目标沿"施法者→目标"主导轴推 distance 格（落点非法则原地不动）；
+## knockback（技能侧）：击退——把目标沿"施法者→目标"主导轴推 distance 格（逐格后退，停在最后合法格）；
 ## to = aoe_victims（默认，按本技能面积命中集全推，巨浪）/ target（只推主目标）
+## 同批击退"同时结算"语义（2026-11-20 行动轮次优化裁定）：
+##   1. 本次结算被打死的单位（hp<=0、待 execute 收尾统一清理）**照常参与击退**——先击退、后结算死亡，
+##      死亡动画在击退落点播放；只跳过 dying 尸体（更早的击杀，正在播死亡动画，原地不动）；
+##   2. 全部目标按"离施法者远者优先"依次后退（多米诺序）：后排先退腾出格子，前排再跟进——
+##      无人被队友原位卡死；若后排被墙挡住不动，前排撞到它照常规逐格后退停下；
+##   3. 落点判定排除被退者自身 footprint（Rules.birth_valid 无自排除口径，大单位 otherwise 一格都退不了）
 func _fx_knockback(ctx: SkillContext, params: Dictionary) -> void:
 	var dist := maxi(1, int(params.get("distance", 1)))
+	# 目标集 = 面积命中口径但不滤 hp<=0（死者照退）；只排 dying 尸体
 	var targets: Array = []
 	if str(params.get("to", "aoe_victims")) == "target":
 		if ctx.main_target is Unit:
 			targets = [ctx.main_target]
 	else:
 		var center := targeting.aoe_center_cell(ctx.caster, ctx.skill_def, ctx.main_target)
-		targets = targeting.aoe_victims(ctx.caster, ctx.skill_def, center, ctx.foe_team)
+		var area := targeting.aoe_area_cells(ctx.caster, ctx.skill_def, center)
+		for u: Unit in units:
+			if not is_instance_valid(u) or u.dying or u.team != ctx.foe_team:
+				continue
+			for f: Vector2i in u.footprint_cells():
+				if area.has(f):
+					targets.append(u)
+					break
 	var from := ctx.caster.anchor_cell()
+	targets.sort_custom(func(a: Unit, b: Unit) -> bool:  # 远者先退（多米诺序）
+		return Rules.unit_distance(ctx.caster, a) > Rules.unit_distance(ctx.caster, b))
 	for t: Unit in targets:
-		if not is_instance_valid(t) or t.hp <= 0:
+		if not is_instance_valid(t) or t.dying:
 			continue
 		if t.has_buff_flag("knockback_immune"):  # 列阵（2026-11-20 框架）：无法被击退
 			continue
@@ -491,8 +508,30 @@ func _fx_knockback(ctx: SkillContext, params: Dictionary) -> void:
 		var dir := Vector2i(signi(d.x), 0) if absi(d.x) >= absi(d.y) else Vector2i(0, signi(d.y))
 		if dir == Vector2i.ZERO:
 			continue
-		var dest := tc + dir * dist
-		if Rules.birth_valid(dest, t.size, board, units):
+		# 占位集排除自身（含多格 footprint）：落点判定只看"别人"占没占
+		var occupied := {}
+		for o: Unit in units:
+			if not is_instance_valid(o) or o == t:
+				continue
+			for f: Vector2i in o.footprint_cells():
+				occupied[f] = true
+		var dest := tc
+		for i: int in dist:
+			var nxt: Vector2i = dest + dir
+			var ok := board.is_in_bounds(nxt)
+			if ok:
+				for dy in range(t.size):
+					for dx in range(t.size):
+						var c: Vector2i = Vector2i(nxt.x + dx, nxt.y + dy)
+						if not board.is_in_bounds(c) or not board.can_stay(c, t.size) or occupied.has(c):
+							ok = false
+							break
+					if not ok:
+						break
+			if not ok:
+				break
+			dest = nxt
+		if dest != tc:
 			t.position = board.grid_to_world(dest)
 			# 被击退不转向（框架裁定）：面向保持击退前原状——既面向施法者也不强制，
 			# 斜向/竖向击退时 face_toward 的 dominant-axis 会让受害者"看向逃命方向"，观感错误
