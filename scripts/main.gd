@@ -516,6 +516,7 @@ func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
 		return null
 	u.icon_db = icon_db  # P3：职业图标芯片解析服务（_ready 建视觉时经此取 skills/<class_id> 图标）
 	u.death_saved.connect(_on_unit_death_saved)  # 含不畏死触发：飘字 + 面板刷新
+	u.buffs_changed.connect(hud.refresh_panel_if_showing)  # buff 施加/到期/触发消耗 → 抽屉属性着色/buff 栏实时同刷
 	if abilities != null:
 		abilities.init_unit_talent_state(u)  # 英雄天赋支撑状态（免死比例投影；出生/读档统一入口）
 	add_child(u)

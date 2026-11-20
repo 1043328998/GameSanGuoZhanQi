@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="SpriteFrames" path="res://ronin-effect-03639946c3c8/frames.tres" id="1"]
+[ext_resource type="Material" path="res://ronin-effect-03639946c3c8/additive.tres" id="2"]
+
+[node name="RoninEffect" type="AnimatedSprite2D"]
+texture_filter = 1
+material = ExtResource("2")
+sprite_frames = ExtResource("1")
+autoplay = "default"
