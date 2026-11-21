@@ -16,6 +16,7 @@
   "effects": [
    {
 	"func": "guard",
+	"icon": "guard",
 	"radius": 1.0
    }
   ]
@@ -125,6 +126,7 @@
    {
 	"distance": 1.0,
 	"func": "knockback",
+	"icon": "knockback",
 	"threshold": 4.0
    }
   ]
@@ -270,6 +272,7 @@
    {
 	"distance": 1.0,
 	"func": "knockback",
+	"icon": "knockback",
 	"threshold": 4.0
    }
   ]
@@ -292,6 +295,7 @@
   "effects": [
    {
 	"func": "guard",
+	"icon": "guard",
 	"radius": 2.0
    }
   ]

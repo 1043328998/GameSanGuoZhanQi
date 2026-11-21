@@ -7,7 +7,7 @@ extends RefCounted
 
 ## 生成单个单位；出生点非法返回 null（内部 push_warning 并附原始 udata）
 ## buff_defs：读档分支重建单位身上的 buff 实例用（阶段 B）；正常开局传空字典即可
-static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, buff_defs: Dictionary, from_save: bool) -> Unit:
+static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, buff_defs: Dictionary, from_save: bool, talent_defs: Dictionary = {}) -> Unit:
 	# 角色档案展开（character 引用）：档案字段为默认值，关卡同名字段覆盖（team/x/y/level 等），
 	# 档案未知的 id 按关卡内联配置生成并告警——与"未知职业退回显式数值"同策略，不阻断开局
 	if udata.has("character"):
@@ -141,17 +141,29 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			# 射程形状取职业定义（class_grades.json → classes.json range_pattern；显式 JSON 可覆盖）
 			u.range_pattern = Rules.norm_range_pattern(str(cdef.get("range_pattern", u.range_pattern)))
 			# 天赋 = 角色固有（档案/关卡显式 talents）∪ 成长线档位授予，rank 取高（跨档升级语义）；
-			# 字典 {id: rank} 或数组 [id,...]（= rank 1，兼容旧写法）两种载体
-			u.talents = {}
+			# 字典 {id: rank} 或数组 [id,...]（= rank 1，兼容旧写法）两种载体。
+			# 2026-11-21 天赋/被动分归属：先并集收集，再按 talent_defs 的 kind 分流——
+			# kind="passive"（枪林/千里奔袭/截杀等被动技能）进 u.passives（右区被动行显示、可增删），
+			# 其余进 u.talents（中区圆环显示、只增不减）；结算层 ability_resolver._passive_entries 合并视图不受影响。
+			# talent_defs 传空（旧测试调用点）时全部归天赋，行为同分归属前，向后兼容。
+			var combined := {}
 			var inherent: Variant = eff.get("talents", {})
 			if typeof(inherent) == TYPE_DICTIONARY:
 				for tid: Variant in inherent:
-					u.talents[str(tid)] = maxi(1, int(inherent[tid]))
+					combined[str(tid)] = maxi(1, int(inherent[tid]))
 			elif typeof(inherent) == TYPE_ARRAY:
 				for tid: Variant in inherent:
-					u.talents[str(tid)] = 1
+					combined[str(tid)] = 1
 			for tid: Variant in kit["talents"]:
-				u.talents[tid] = maxi(int(u.talents.get(tid, 0)), int(kit["talents"][tid]))
+				combined[str(tid)] = maxi(int(combined.get(tid, 0)), int(kit["talents"][tid]))
+			u.talents = {}
+			u.passives = {}
+			for tid: Variant in combined:
+				var is_passive := str(talent_defs.get(str(tid), {}).get("kind", "talent")) == "passive"
+				if is_passive:
+					u.passives[str(tid)] = combined[tid]
+				else:
+					u.talents[str(tid)] = combined[tid]
 			u._apply_passives(skill_defs)  # 被动在职业公式/显式数值之后叠加（先基础值 → 后被动加成）
 		else:
 			push_warning("未知职业 %s，退回显式数值: %s" % [cid, str(udata)])

@@ -8,6 +8,10 @@ extends Node
 ## 效果/描述收进悬停二级信息卡（TitledTip），
 ## 冷却中图标置灰 + frame 右上角「CDn」角标。Buff 信息栏已迁入中区底槽（CharacterStatusPanel）。
 ## 底板归抽屉窗口根统一整合图，本区透明；窗口开关/单位绑定在 CharacterInfoWindow。
+## 布局 2026-11-21 分区域改造（用户反馈：无主动技能时被动行随之上移超框）：
+## 主动/被动拆成两个独立锚点区——主动区顶锚定（高 234）、被动区底锚定（高 97），互不影响；
+## 节标题由横向文字简化为竖排条「主动」「被动」（texts.json skill.section.*，CJK 逐字换行成竖排），
+## 放在右区左侧留白条带内（RAIL_X/RAIL_W），不占技能阵净宽；调技能显示位置只动 INSET 与各 AREA 偏移。
 ## 构建：skill = SkillPanel.new(); skill.main = main; skill.icon_db = icon_db
 ##       skill.build(parent)；skill.open_unit(u) / close_panel()
 
@@ -36,6 +40,10 @@ const CIRCLE_R := 0.298                   # 圆形内区半径（相对单元宽
 const CIRCLE_FILL := 0.88                 # 图标直径 = 内径 × CIRCLE_FILL
 const FONT_CD := 17                       # CD 角标字号（frame 右上角）
 const FONT_MP := 13                       # MP 缎带角标字号（名称正上方，横贯图标底缘）
+const ACTIVE_H := CELL_H * 2 + CELL_GAP   # 主动区高（2 行技能阵）
+const PASSIVE_H := 97                     # 被动区高（= PASSIVE_W × 662/822 四舍五入，同单元骨架算法）
+const RAIL_X := 4                         # 竖排区标题条左缘（放右区左侧留白条带内，不占技能阵宽度）
+const RAIL_W := 20                        # 竖排区标题条宽（CJK 逐字换行成一列）
 const MP_BADGE_PAD := 4                   # MP 角标纵向内边距（总高 = FONT_MP + 2×PAD）
 const COLOR_MP := Color(0.55, 0.72, 1.0)  # MP 亮蓝
 const COLOR_NAME := Color(0.96, 0.91, 0.78)
@@ -45,10 +53,10 @@ static var _frame_tex_cache: Dictionary = {}       # w -> frame 缩放缓存（�
 static var _circle_tex_cache: Dictionary = {}    # "path@size" -> 圆形裁剪后的 Texture2D
 
 var panel: Control
-var _active_header: Label
+var _active_rail: PanelContainer
 var _active_grid: GridContainer
 var _active_empty: Label
-var _passive_header: Label
+var _passive_rail: PanelContainer
 var _passive_box: HBoxContainer
 var _passive_empty: Label
 var _pinned: Control = null   # 当前钉住二级信息卡的单元（点击二态切换）
@@ -61,33 +69,71 @@ func build(parent: Control) -> void:
 	panel.visible = false
 	parent.add_child(panel)
 
-	var root := VBoxContainer.new()
+	# 根容器不排版，子控件全部按锚点自理——主动/被动两区由此彻底解耦：
+	# 主动区顶锚定、被动区底锚定，无主动技能时被动区不再随之上移超框（2026-11-21 分区域改造）
+	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = INSET.x
-	root.offset_top = INSET.y
-	root.offset_right = -INSET.z
-	root.offset_bottom = -INSET.w
-	root.add_theme_constant_override("separation", UITheme.SPX(10))
 	panel.add_child(root)
 
-	_active_header = _mk_label(main.text_db.plain("drawer.skill.section.active"),
-		UITheme.FONT_BODY, COLOR_HEAD)
-	root.add_child(_active_header)
+	# 主动区：顶锚定（高 = 2 行技能阵 234）；无主动时本区只剩留白，被动区位置不受影响
+	_active_rail = _mk_rail(main.text_db.plain("drawer.skill.section.active"))
+	_active_rail.anchor_top = 0.0
+	_active_rail.anchor_bottom = 0.0
+	_active_rail.offset_left = RAIL_X
+	_active_rail.offset_right = RAIL_X + RAIL_W
+	_active_rail.offset_top = INSET.y
+	_active_rail.offset_bottom = INSET.y + ACTIVE_H
+	root.add_child(_active_rail)
+
 	_active_grid = GridContainer.new()
 	_active_grid.columns = GRID_COLS
 	_active_grid.add_theme_constant_override("h_separation", CELL_GAP)
 	_active_grid.add_theme_constant_override("v_separation", CELL_GAP)
+	_active_grid.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_active_grid.offset_left = INSET.x
+	_active_grid.offset_top = INSET.y
+	_active_grid.offset_right = -INSET.z
+	_active_grid.offset_bottom = INSET.y + ACTIVE_H
 	root.add_child(_active_grid)
+
 	_active_empty = _mk_label("", UITheme.FONT_NOTE, UITheme.COLOR_TEXT_DIM)
+	_active_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_active_empty.clip_contents = false
+	_active_empty.offset_left = INSET.x
+	_active_empty.offset_right = INSET.x + UITheme.SPX(220)
+	_active_empty.offset_top = INSET.y
+	_active_empty.offset_bottom = INSET.y + ACTIVE_H
 	root.add_child(_active_empty)
 
-	_passive_header = _mk_label(main.text_db.plain("drawer.skill.section.passive"),
-		UITheme.FONT_BODY, COLOR_HEAD)
-	root.add_child(_passive_header)
+	# 被动区：底锚定（高 = 1 行被动阵 97），与主动区间距由 DRAWER_H 自然留出
+	_passive_rail = _mk_rail(main.text_db.plain("drawer.skill.section.passive"))
+	_passive_rail.anchor_top = 1.0
+	_passive_rail.anchor_bottom = 1.0
+	_passive_rail.offset_left = RAIL_X
+	_passive_rail.offset_right = RAIL_X + RAIL_W
+	_passive_rail.offset_top = -(INSET.w + PASSIVE_H)
+	_passive_rail.offset_bottom = -INSET.w
+	root.add_child(_passive_rail)
+
 	_passive_box = HBoxContainer.new()
 	_passive_box.add_theme_constant_override("separation", CELL_GAP)
+	_passive_box.anchor_top = 1.0
+	_passive_box.anchor_bottom = 1.0
+	_passive_box.offset_left = INSET.x
+	_passive_box.offset_top = -(INSET.w + PASSIVE_H)
+	_passive_box.offset_right = -INSET.z
+	_passive_box.offset_bottom = -INSET.w
 	root.add_child(_passive_box)
+
 	_passive_empty = _mk_label("", UITheme.FONT_NOTE, UITheme.COLOR_TEXT_DIM)
+	_passive_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_passive_empty.clip_contents = false
+	_passive_empty.anchor_top = 1.0
+	_passive_empty.anchor_bottom = 1.0
+	_passive_empty.offset_left = INSET.x
+	_passive_empty.offset_right = INSET.x + UITheme.SPX(220)
+	_passive_empty.offset_top = -(INSET.w + PASSIVE_H)
+	_passive_empty.offset_bottom = -INSET.w
 	root.add_child(_passive_empty)
 
 

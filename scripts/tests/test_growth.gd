@@ -50,6 +50,7 @@ func _run() -> void:
 	_test_effective_rank()
 	_test_collect_growth()
 	await _test_spawn_grants()
+	_test_talent_passive_split()
 	_test_resolver_multi_defs()
 	print("")
 	if failures == 0:
@@ -215,6 +216,32 @@ func _mk_unit(cid: String, lv: int, talents: Dictionary, made: Array[Unit]) -> U
 	u.move = 5
 	made.append(u)
 	return u
+
+
+## 2026-11-21 天赋/被动分归属：出厂按 talent_defs.kind 分流——kind="passive"（枪林/千里奔袭/截杀）
+## 进 u.passives（右区被动行显示），其余进 u.talents（中区圆环）；结算层合并视图不受影响；
+## talent_defs 传空（旧调用点）时全归 talents，行为同分归属前
+func _test_talent_passive_split() -> void:
+	print("[天赋/被动分归属]")
+	var board := _mk_board()
+	var units: Array[Unit] = []
+	# 西羌轻骑：设计表 天赋=奔袭，被动=千里奔袭+截杀
+	var xq := UnitFactory.spawn({"team": "player", "character": "chr_xiqiang_light_cavalry", "x": 0, "y": 0},
+		board, units, class_defs, skill_defs, {}, false, talent_defs)
+	_check(xq != null, "chr_xiqiang_light_cavalry 出生合法")
+	if xq != null:
+		_check(xq.talents == {"raid_charge": 1}, "天赋容器只收 kind=talent（奔袭）")
+		_check(xq.passives == {"raid_rush": 1, "jie_sha": 1}, "被动容器收 kind=passive（千里奔袭+截杀）→ 右区被动行有数据")
+	# 左将军·胡敌：天赋=反击强化，被动=枪林
+	var hd := UnitFactory.spawn({"team": "enemy", "character": "chr_hudi", "x": 1, "y": 0},
+		board, units, class_defs, skill_defs, {}, false, talent_defs)
+	_check(hd != null and hd.talents == {"counter_strike": 1} and hd.passives == {"spear_forest": 1},
+		"chr_hudi：反击强化归天赋，枪林归被动")
+	# 兼容口径：不传 talent_defs（旧测试/工具调用点）→ 全部归 talents，不裂解
+	var legacy := UnitFactory.spawn({"team": "player", "character": "chr_xiqiang_light_cavalry", "x": 2, "y": 0},
+		board, units, class_defs, skill_defs, {}, false)
+	_check(legacy != null and legacy.talents.size() == 3 and (legacy.passives as Dictionary).is_empty(),
+		"talent_defs 缺省：三条全归 talents（向后兼容）")
 
 
 func _test_resolver_multi_defs() -> void:

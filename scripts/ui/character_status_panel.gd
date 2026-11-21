@@ -26,7 +26,7 @@ const SLOT_ROWS := [Vector2(0.1285, 0.2262), Vector2(0.2596, 0.3702), Vector2(0.
 # 槽位排布（从左到右、从上到下）：攻/射程｜防/移｜生命恢复/法力恢复（技巧槽随暴击体系移除，换射程槽，2026-11-20）
 const SLOT_STATS := [["atk", "range", "hp_regen"], ["def", "move", "mp_regen"]]
 const ANCHOR_TALENT_CIRCLE := Vector4(0.0558, 0.5428, 0.2324, 0.7126)   # 天赋圆环
-const ANCHOR_TALENT_DESC := Vector4(0.2190, 0.5373, 0.9970, 0.7249)     # 天赋描述宽槽
+const ANCHOR_TALENT_DESC := Vector4(0.2790, 0.5583, 0.9970, 0.7249)     # 天赋描述宽槽
 ## 底宽槽（0.7661~0.9280）：2026-11-08 起 = Buff 信息栏（ANCHOR_BARS 锚点沿用本常量）
 const ANCHOR_BARS := Vector4(0.0468, 0.7661, 0.9813, 0.9280)
 # Buff 栏口径
@@ -134,12 +134,17 @@ func build(parent: Node) -> void:
 	_talent_chip.anchor_right = 0.93
 	_talent_chip.anchor_top = 0.07
 	_talent_chip.anchor_bottom = 0.93
-	_talent_chip.add_theme_stylebox_override("panel", UITheme.chip_style(Color(0.10, 0.12, 0.10), Color(0, 0, 0, 0)))
+	# 芯片底透明（2026-11-21）：图标已挂圆形 SDF 遮罩，四角透明处若垫深色底会呈"黑方块"——
+	# 圆环槽内只留图标本体，透出的部分显示抽屉面板底
+	_talent_chip.add_theme_stylebox_override("panel", UITheme.chip_style(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
 	circle.add_child(_talent_chip)
 	_talent_icon = TextureRect.new()
 	_talent_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_talent_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_talent_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	# 圆形遮挡（2026-11-21）：图标为满幅方形像素图，圆环槽内四角超框——
+	# 复用头像同款圆角 SDF 材质，radius=0.5 即内切正圆，窄羽化保像素边缘利落
+	_talent_icon.material = UITheme.make_edge_fade_material(0.10, 0.5)
 	_talent_chip.add_child(_talent_icon)
 	_talent_glyph = Label.new()
 	_talent_glyph.set_anchors_preset(Control.PRESET_FULL_RECT)

@@ -1,5 +1,6 @@
 {
  "levels": [
-  "res://data/levels/Map1001.json"
+  "res://data/levels/Map1001.json",
+  "res://data/levels/BattemScene0001.json"
  ]
 }

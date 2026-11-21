@@ -5,9 +5,9 @@
   "description": "攻击骑兵时，攻击+2",
   "gameplay": {
    "cavalry_ids": [
-    "light_cavalry",
-    "heavy_cavalry",
-    "yulin_heavy_cavalry",
+	"light_cavalry",
+	"heavy_cavalry",
+	"yulin_heavy_cavalry",
     "xiqiang_light_cavalry"
    ],
    "type": "anti_cavalry"
@@ -28,7 +28,7 @@
  {
   "category": "防御",
   "createdAt": "2026-11-07T01:34:39",
-  "description": "周围友军被普通攻击命中时代为承受伤害（伤害数值不变）",
+  "description": "周围友军被普通攻击命中时代为承受伤害",
   "gameplay": {},
   "icon": "guard",
   "id": "guard",
@@ -43,7 +43,7 @@
  {
   "category": "攻击",
   "createdAt": "2026-11-19T00:00:00",
-  "description": "攻击或使用技能时无视目标防御（地貌防御照算）",
+  "description": "攻击或使用技能时无视目标防御",
   "gameplay": {
    "type": "ignore_def"
   },
@@ -69,7 +69,7 @@
   },
   "icon": "spear_forest",
   "id": "spear_forest",
-  "kind": "talent",
+  "kind": "passive",
   "name": "枪林",
   "params": {
    "bonus": 2.0
@@ -88,7 +88,7 @@
   },
   "icon": "raid_rush",
   "id": "raid_rush",
-  "kind": "talent",
+  "kind": "passive",
   "name": "千里奔袭",
   "params": {
    "heal": 3.0,
@@ -108,7 +108,7 @@
   },
   "icon": "jie_sha",
   "id": "jie_sha",
-  "kind": "talent",
+  "kind": "passive",
   "name": "截杀",
   "params": {
    "cooldown": 1.0

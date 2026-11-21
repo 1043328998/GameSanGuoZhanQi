@@ -511,7 +511,7 @@ func _build_world(data: Dictionary) -> void:
 ## 出生校验/职业公式/读档直建/被动叠加本体在 system/unit_factory.gd（2026-10-29 迁出，行为不变）；
 ## main 只负责挂场景与入列。返回生成的 Unit；出生点非法返回 null（调用方决定跳过或提示）
 func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
-	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, from_save)
+	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, from_save, talent_defs)
 	if u == null:
 		return null
 	u.icon_db = icon_db  # P3：职业图标芯片解析服务（_ready 建视觉时经此取 skills/<class_id> 图标）
@@ -545,7 +545,7 @@ func gm_spawn_unit(udata: Dictionary) -> Unit:
 ## 不进 m.units / battle 链——不参与点选/AI/终局判定；确认开战时 _on_deploy_confirmed 先
 ## teardown 面板（连带清预览）再生成真实单位，避免同格重叠
 func spawn_deploy_preview(udata: Dictionary) -> Unit:
-	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, false)
+	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, false, talent_defs)
 	if u == null:
 		return null
 	u.icon_db = icon_db

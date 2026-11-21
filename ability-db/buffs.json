@@ -12,7 +12,7 @@
     }
    ]
   },
-  "icon": "😡",
+  "icon": "atk-up",
   "id": "rage",
   "name": "狂暴",
   "params": {
@@ -117,7 +117,7 @@
     "scale": 0.2
    }
   },
-  "icon": "🔥",
+  "icon": "poison",
   "id": "fire_blaze",
   "name": "火炎",
   "params": {
