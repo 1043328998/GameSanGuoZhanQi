@@ -78,6 +78,16 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		else:
 			for tid: Variant in tdata:
 				u.talents[str(tid)] = 1
+		# 被动技能还原（2026-11-21 天赋/被动分归属；旧档无 passives 字段 = 空字典，不 bump 存档版本）：
+		# 与天赋同一 {id: rank} 字典口径（数组兼容 rank 1 同样受理）
+		u.passives = {}
+		var pdata: Variant = udata.get("passives", {})
+		if typeof(pdata) == TYPE_DICTIONARY:
+			for pid: Variant in pdata:
+				u.passives[str(pid)] = maxi(1, int(pdata[pid]))
+		else:
+			for pid: Variant in pdata:
+				u.passives[str(pid)] = 1
 		for sid: Variant in udata.get("cooldowns", {}):
 			u.cooldowns[str(sid)] = int(udata["cooldowns"][sid])
 		# buff 还原（阶段 B）：按存档 id 经 buff_defs 重建实例，remaining 取存档值；

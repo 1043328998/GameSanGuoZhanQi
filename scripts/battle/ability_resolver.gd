@@ -2,11 +2,12 @@ class_name AbilityResolver
 extends Node
 ## 天赋结算器（2026-11-07 单源改造：abilities.json 退役，兵种能力统一为天赋；
 ## 2026-11-08 成长线改造：兵种不再携带天赋引用——角色固有天赋在出厂时并入 unit.talents，
-## 本类只认 unit.talents 一个入口）：
+## 2026-11-21 天赋/被动技能分归属：本类统一经 _passive_entries 合并视图取条目（结算层唯一入口））：
 ##
-## 天赋来源（定义都在 ability-db/talents.json，出厂时已全部并入 unit.talents {id: rank}）：
-##   角色固有天赋 = 角色档案 characters.json 的 talents 字段（原"兵种天生引用"，已迁移到角色层）
-##   成长线授予天赋 = growth.json 生效曲线档位（unit_factory.collect_growth 按等级收集）
+## 条目来源（定义都在 ability-db/talents.json，kind 字段区分条目归属，载体两个容器）：
+##   固有天赋 unit.talents = 角色档案 characters.json 的 talents 字段 + 成长线 growth.json 生效曲线档位
+##     （unit_factory.collect_growth 按等级收集）；运行时只增不减，后续功能不可替换/移除
+##   被动技能 unit.passives = 后天获得、可增删（装备/技能书等后续功能唯一写入方；当前恒为空字典）
 ##
 ## 载体两类（gameplay 字段，取参统一经 AbilityConfig.effective(entry, rank) 投影）：
 ##   条件/行动类（狙击/冲锋/反骑/再行动/再移动）= gameplay.type 显式分支（下方 match）；
@@ -72,25 +73,41 @@ func _effects_of(u: Unit) -> Array:
 		return []
 	var cdef: Dictionary = class_defs.get(u.class_id, {})
 	var out: Array = cdef.get("effects", []).duplicate()
-	for tid: Variant in u.talents:
+	var entries := _passive_entries(u)
+	for tid: Variant in entries:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
-		for eff: Variant in AbilityConfig.effective(tdef, int(u.talents[tid])).get("effects", []):
+		for eff: Variant in AbilityConfig.effective(tdef, int(entries[tid])).get("effects", []):
 			out.append(eff)
+	return out
+
+
+## 单位全部被动生效条目（合并视图）：unit.talents（固有天赋）+ unit.passives（后天被动技能），
+## 定义同查 talent_defs（ability-db/talents.json，kind 字段区分条目归属）；同 id 跨容器 rank 取高（升级语义）。
+## 结算/预估/AI 统一唯一入口——归属在载体层分开（talents 只增不减 / passives 可增删），效果在结算层合一。
+func _passive_entries(u: Unit) -> Dictionary:
+	var out := {}
+	if u == null or not is_instance_valid(u):
+		return out
+	for src: Variant in [u.talents, u.passives]:
+		for tid: Variant in src:
+			var k := str(tid)
+			out[k] = maxi(int(out.get(k, 0)), int(src[tid]))
 	return out
 
 
 # ---- 条件/行动类天赋（unit.talents 多条目分支；第二期迁入条件 buff 体系）----
 
 ## 单位生效中的条件/行动类天赋列表（出厂时角色固有 + 成长线授予已并入 unit.talents，
-## 按 rank 取参）；显示类天赋（无 type）不参与本列表——它们只经 collect_talents 走面板展示
+## 后天被动技能在 unit.passives；按 rank 取参）；显示类天赋（无 type）不参与本列表——它们只经 collect_talents 走面板展示
 func defs_of(u: Unit) -> Array:
 	if u == null or not is_instance_valid(u):
 		return []
 	var out: Array = []
-	for tid: Variant in u.talents:
+	var entries := _passive_entries(u)
+	for tid: Variant in entries:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
 		if not tdef.is_empty():
-			var eff_def := AbilityConfig.effective(tdef, int(u.talents[tid]))
+			var eff_def := AbilityConfig.effective(tdef, int(entries[tid]))
 			if str(eff_def.get("type", "")) != "":
 				out.append(eff_def)
 	return out
@@ -209,12 +226,14 @@ func post_skill_heal(caster: Unit) -> Dictionary:
 func init_unit_talent_state(u: Unit) -> void:
 	if u == null or not is_instance_valid(u):
 		return
-	# 直接扫 unit.talents 全量（含无 type 的触发类天赋——undaunted 无 type，defs_of 不含它）
-	for tid: Variant in u.talents:
+	# 直接扫合并视图全量（含无 type 的触发类天赋——undaunted 无 type，defs_of 不含它）：
+	# 固有天赋 + 后天被动技能同一口径（death_save_scale 类结构字段被动技同样可携带）
+	var entries := _passive_entries(u)
+	for tid: Variant in entries:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
 		if tdef.is_empty():
 			continue
-		var d := AbilityConfig.effective(tdef, int(u.talents[tid]))
+		var d := AbilityConfig.effective(tdef, int(entries[tid]))
 		if d.has("death_save_scale"):
 			u.death_save_scale = maxf(u.death_save_scale, float(d.get("death_save_scale", 0.0)))
 
@@ -314,11 +333,12 @@ func counter_bonus(defender: Unit, striker: Unit) -> int:
 func ally_def_bonus(u: Unit) -> int:
 	if u == null or not is_instance_valid(u) or u.class_id == "":
 		return 0
-	for tid: Variant in u.talents:
+	var entries := _passive_entries(u)
+	for tid: Variant in entries:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
 		if tdef.is_empty() or str(tdef.get("gameplay", {}).get("type", "")) != "ally_defense":
 			continue
-		var rank := maxi(1, int(u.talents[tid]))
+		var rank := maxi(1, int(entries[tid]))
 		var home := u.anchor_cell()
 		var allies := 0
 		for a: Unit in units:

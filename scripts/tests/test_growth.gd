@@ -180,6 +180,15 @@ func _test_spawn_grants() -> void:
 		"sprite_id": "bow_soldier", "size": 1},
 		board, units, class_defs, skill_defs, {}, true)
 	_check(ul != null and ul.talents == {"steady_shot": 1}, "旧档数组 talents 兼容（= rank 1）")
+	# 被动技能容器还原（2026-11-21 天赋/被动分归属）：字典还原 + 旧档无 passives 键 = 空字典
+	var up := UnitFactory.spawn({"team": "enemy", "name": "弓兵P", "class": "bow_soldier", "level": 5, "x": 6, "y": 1,
+		"hp": 20, "max_hp": 30, "skills": ["charged_shot"], "talents": {"steady_shot": 1},
+		"passives": {"guard": 2, "arcane_insight": 1},
+		"sprite_id": "bow_soldier", "size": 1},
+		board, units, class_defs, skill_defs, {}, true)
+	_check(up != null and up.passives == {"guard": 2, "arcane_insight": 1},
+		"读档还原 passives（rank 保留）")
+	_check(us != null and (us.passives as Dictionary).is_empty(), "旧档无 passives 键 = 空字典（向后兼容）")
 
 	await process_frame
 	for u: Unit in units:

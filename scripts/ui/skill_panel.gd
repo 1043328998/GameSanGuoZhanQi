@@ -2,8 +2,8 @@ class_name SkillPanel
 extends Node
 ## 角色信息抽屉·右区（2026-11-08 frame 定版）：技能/被动改为 minimap_frame 圆形图标阵——
 ## frame 整图作单元背景（圆形内区放图标，MP 消耗作名称正上方横贯缎带角标，下铭牌写名称），主动 4 列 × 最多 2 行、
-## 被动同款 frame 小一码横排（数据源 = u.talents 天赋库，2026-11-20 重构后被动整体迁入 talents.json，
-## 与中区天赋圆环同一口径，见 _collect_unit_passives）——单元尺寸 2026-11-20 起整体放大 1.3×
+## 被动同款 frame 小一码横排（数据源 = u.passives 被动技能容器，2026-11-21 天赋/被动分归属：
+## 天赋=单位固有只读归中区圆环，被动技能=后天获得可增删归本行，定义同库 talents.json 见 _collect_unit_passives）——单元尺寸 2026-11-20 起整体放大 1.3×
 ## （主动 140/被动 120，右区净宽 587.6 px：4 列主动 584 / 4 个被动 504 恰好容纳；1.5× 实机过大已回调）；
 ## 效果/描述收进悬停二级信息卡（TitledTip），
 ## 冷却中图标置灰 + frame 右上角「CDn」角标。Buff 信息栏已迁入中区底槽（CharacterStatusPanel）。
@@ -124,8 +124,8 @@ func open_unit(u: Unit) -> void:
 	_active_empty.text = tr.plain("drawer.prefix.active_none") if actives.is_empty() else ""
 	_active_empty.visible = actives.is_empty()
 
-	# 被动 = 单位天赋（u.talents → talent_defs；2026-11-20 数值重构后被动整体迁入天赋库，
-	# 与中区天赋圆环同一数据口径：AbilityConfig.effective 生效 + rank 罗马后缀 + {key} 参数填充）
+	# 被动 = 单位被动技能（u.passives → talent_defs；2026-11-21 天赋/被动分归属：天赋归中区圆环，
+	# 本行只收被动技能；同一数据口径：AbilityConfig.effective 生效 + rank 罗马后缀 + {key} 参数填充）
 	for child in _passive_box.get_children():
 		child.queue_free()
 	var passives: Array = _collect_unit_passives(u)
@@ -414,16 +414,17 @@ func _tip_layer() -> TipLayer:
 	return main.hud.tip_layer if main != null and main.hud != null else null
 
 
-## 被动行数据收集：u.talents（id -> rank）→ talent_defs，rank≥2 加罗马数字后缀（Ⅱ/Ⅲ…），
-## 描述 {key} 参数按生效值填充——与中区天赋圆环（CharacterStatusPanel.collect_talents）同一口径；
-## 返回 [{id, name, desc, icon}]，icon 取天赋配置值（emoji/res:// 路径原样交给 frame 单元回退链）
+## 被动行数据收集：u.passives（被动技能 id -> rank）→ talent_defs，rank≥2 加罗马数字后缀（Ⅱ/Ⅲ…），
+## 描述 {key} 参数按生效值填充——条目定义/投影口径与中区天赋圆环同一套（AbilityConfig.effective），
+## 数据源不同：圆环=固有天赋 u.talents，本行=后天被动技能 u.passives（2026-11-21 天赋/被动分归属）
+## 返回 [{id, name, desc, icon}]，icon 取配置值（emoji/res:// 路径原样交给 frame 单元回退链）
 func _collect_unit_passives(u: Unit) -> Array:
 	var out: Array = []
-	for tid: Variant in u.talents:
+	for tid: Variant in u.passives:
 		var raw: Dictionary = main.talent_defs.get(str(tid), {})
 		if raw.is_empty():
 			continue
-		var rank := maxi(1, int(u.talents[tid]))
+		var rank := maxi(1, int(u.passives[tid]))
 		var tdef: Dictionary = AbilityConfig.effective(raw, rank)
 		var tname := str(tdef.get("name", ""))
 		if tname == "":

@@ -37,6 +37,7 @@ func _run() -> void:
 	_test_unit_mechanics()
 	_test_talent_types()
 	_test_ignore_def_guard()
+	_test_passive_merge()
 	_test_skill_damage_formula()
 	_test_damage_type()
 	_test_area_shapes()
@@ -402,3 +403,50 @@ func _test_ignore_def_guard() -> void:
 	_check(r.guard_for(ward, false) == guard, "护卫：半径内友方受保护（不消耗承伤次数）")
 	_check(r.guard_for(foe, false) == foe, "护卫：敌方不受我方护卫")
 	_check(r.guard_for(guard, false) == guard, "护卫：不含自身")
+
+
+## ---- 天赋/被动技能分归属（2026-11-21）：unit.talents（固有）/ unit.passives（后天）经
+## _passive_entries 合并视图为结算唯一入口——归属在载体层分开，效果在结算层合一 ----
+func _test_passive_merge() -> void:
+	var board := GridBoard.new()
+	var resolver := CombatResolver.new()
+	resolver.board = board
+	resolver.abilities = _mk_resolver()
+	# 1) 被动技能挂 unit.passives 同样生效（无视防御走合并视图，预估=结算同口径）
+	var caster := _mk_unit("player", 18, 8, 30, 3)
+	caster.passives = {"arcane_insight": 1}
+	var target := _mk_unit("enemy", 10, 6, 30, 3)
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 0.5, "power": 0}) == 9,
+		"passives 容器：无视防御生效（round(18×0.5)=9−0=9）")
+	caster.passives = {}
+	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 0.5, "power": 0}) == 3,
+		"清空 passives 对照：9−6=3")
+	# 2) 跨容器同 id rank 取高（升级语义）：合成带 ranks 档位的天赋探针，双向覆盖
+	var r := _mk_resolver()
+	r.talent_defs = talent_defs.duplicate()
+	r.talent_defs["merge_probe"] = {"id": "merge_probe", "name": "合并探针", "params": {"bonus": 1.0},
+		"gameplay": {"type": "no_move_atk", "ranks": [{"bonus": 1.0}, {"bonus": 2.0}]}}
+	var u := _mk_unit("player", 10, 5, 30, 3)
+	u.class_id = "bow_soldier"
+	u.talents = {"merge_probe": 1}
+	u.passives = {"merge_probe": 2}
+	var ds := r.defs_of(u)
+	_check(ds.size() == 1 and int(ds[0].get("bonus", 0)) == 2,
+		"合并视图同 id rank 取高（talents1 + passives2 → 按 2 取参）")
+	u.talents = {"merge_probe": 2}
+	u.passives = {"merge_probe": 1}
+	ds = r.defs_of(u)
+	_check(ds.size() == 1 and int(ds[0].get("bonus", 0)) == 2,
+		"反向同样取高（talents2 + passives1 → 仍按 2 取参）")
+	# 3) 触发类 effects 合并：passives 里的触发效果进 _effects_of（合成探针；guard 天赋本体 gameplay 为空，
+	#    其承伤规则挂在 classes.json effects，不适合做本用例载体）
+	r.talent_defs["fx_probe"] = {"id": "fx_probe", "name": "触发探针", "params": {},
+		"gameplay": {"effects": [{"func": "guard", "radius": 2.0}]}}
+	var g := _mk_unit("player", 10, 5, 30, 3)
+	g.class_id = "heavy_guard"
+	g.passives = {"fx_probe": 1}
+	var fx_hit := false
+	for eff: Variant in r._effects_of(g):
+		if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "guard" and int(eff.get("radius", 0)) == 2:
+			fx_hit = true
+	_check(fx_hit, "passives 触发类 effects 进 _effects_of（fx_probe guard r2）")

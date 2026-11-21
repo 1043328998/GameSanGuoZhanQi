@@ -73,6 +73,7 @@ func save_game(slot := 1) -> void:
 			"technique": 0,  # 暴击体系已移除，占位写 0 免 bump 存档版本（2026-11-20 读档忽略该键）
 			"skills": u.skills.duplicate(),
 			"talents": u.talents.duplicate(),
+			"passives": u.passives.duplicate(),  # 被动技能（2026-11-21 天赋/被动分归属；旧档无此键读回空字典）
 			"cooldowns": u.cooldowns.duplicate(),
 			"moved": u.moved,
 			"mp_regen_bonus": u.mp_regen_bonus,

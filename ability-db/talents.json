@@ -14,6 +14,7 @@
   },
   "icon": "cavalry_hunter",
   "id": "cavalry_hunter",
+  "kind": "talent",
   "name": "反骑兵",
   "params": {
    "bonus": 0.0,
@@ -31,6 +32,7 @@
   "gameplay": {},
   "icon": "guard",
   "id": "guard",
+  "kind": "talent",
   "name": "护卫",
   "params": {},
   "rarity": "普通",
@@ -47,6 +49,7 @@
   },
   "icon": "arcane_insight",
   "id": "arcane_insight",
+  "kind": "talent",
   "name": "无视防御",
   "params": {},
   "rarity": "稀有",
@@ -66,6 +69,7 @@
   },
   "icon": "spear_forest",
   "id": "spear_forest",
+  "kind": "talent",
   "name": "枪林",
   "params": {
    "bonus": 2.0
@@ -84,6 +88,7 @@
   },
   "icon": "raid_rush",
   "id": "raid_rush",
+  "kind": "talent",
   "name": "千里奔袭",
   "params": {
    "heal": 3.0,
@@ -103,6 +108,7 @@
   },
   "icon": "jie_sha",
   "id": "jie_sha",
+  "kind": "talent",
   "name": "截杀",
   "params": {
    "cooldown": 1.0
@@ -121,6 +127,7 @@
   },
   "icon": "steady_shot",
   "id": "steady_shot",
+  "kind": "talent",
   "name": "蓄势",
   "params": {
    "bonus": 1.0
@@ -139,6 +146,7 @@
   },
   "icon": "raid_charge",
   "id": "raid_charge",
+  "kind": "talent",
   "name": "奔袭",
   "params": {
    "bonus": 1.0,
@@ -158,6 +166,7 @@
   },
   "icon": "ally_defense",
   "id": "ally_defense",
+  "kind": "talent",
   "name": "协防",
   "params": {
    "bonus": 1.0,
@@ -177,6 +186,7 @@
   },
   "icon": "counter_strike",
   "id": "counter_strike",
+  "kind": "talent",
   "name": "反击强化",
   "params": {
    "bonus": 1.0,

@@ -79,8 +79,10 @@ var portrait := ""              # 角色头像基名（assets/portraits/<名>.pn
 # ---- 兵种职业设定 v2：专属能力支撑字段 ----
 var class_id := ""          # 职业 id（classes.json 的 id，能力表 abilities.json 的 key；工厂写入）
 var character_id := ""      # 角色档案 id（characters.json 引用装配；工厂写入，存档一并还原）
-var talents := {}           # 已解锁天赋 id -> rank（ability-db/talents.json；level_kit 达成档位自动授予，
-							# 同天赋跨档取最高 rank = 升级语义；无 ranks 的天赋恒为 1）
+var talents := {}           # 固有天赋 id -> rank（ability-db/talents.json kind="talent"；角色档案 + 成长线授予，
+							# 同天赋跨档取最高 rank = 升级语义；运行时只增不减，后续功能不可替换/移除）
+var passives := {}          # 被动技能 id -> rank（ability-db/talents.json kind="passive"；后天获得、可增删，
+							# 定义与天赋同库同 schema；结算与天赋在 ability_resolver 合并视图同口径生效）
 var moved_cells := 0        # 本回合已移动格数（冲锋/不动增幅能力用；回合开始复位）
 var re_action_used := false # 武术家再行动已用过（每回合1次；回合开始复位）
 var re_action_pending := false # 再行动已授予、下一次攻击/技能伤害降低（出手后清除）

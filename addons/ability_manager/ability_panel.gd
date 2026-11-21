@@ -8,6 +8,10 @@ const TYPE_FILES := {"talent": "talents.json", "skill": "skills.json", "buff": "
 const TYPE_NAMES := {"talent": "天赋", "skill": "技能", "buff": "Buff"}
 const RARITY_VALUES := ["", "普通", "稀有", "史诗", "传说"]
 const STATUS_VALUES := ["draft", "enabled", "disabled"]
+# 天赋条目归属（2026-11-21 天赋/被动技能分归属）：talent=单位固有不可替换；passive=后天获得可增删。
+# 定义同库 talents.json 同一 schema，结算在 ability_resolver._passive_entries 合并视图同口径生效
+const KIND_VALUES := ["talent", "passive"]
+const KIND_NAMES := {"talent": "天赋（单位固有）", "passive": "被动技能（可习得）"}
 const ID_RE := "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
 const IconField = preload("res://addons/_shared/icon_field.gd")
 # gameplay 枚举清单（与 AbilityConfig、ability_db.py 三处同步；唯一权威 = docs/能力配置规范.md）
@@ -45,6 +49,7 @@ var _name_edit: LineEdit
 var _category_edit: LineEdit
 var _rarity_opt: OptionButton
 var _status_opt: OptionButton
+var _kind_opt: OptionButton   # 仅天赋页显示：条目归属 天赋/被动技能
 var _icon_field: IconField
 var _desc_edit: TextEdit
 var _tags_edit: LineEdit
@@ -129,6 +134,8 @@ func _build_ui() -> void:
 
 	_rarity_opt = _add_option("稀有度", ["（无）", "普通", "稀有", "史诗", "传说"])
 	_status_opt = _add_option("状态", ["草稿", "启用", "禁用"])
+	# 条目归属（仅天赋页签显示；技能/Buff 页签隐藏——kind 只挂在天赋条目上）
+	_kind_opt = _add_option("条目归属", [KIND_NAMES["talent"], KIND_NAMES["passive"]])
 
 	var icon_row := HBoxContainer.new()
 	_form_root.add_child(icon_row)
@@ -317,6 +324,9 @@ func _load_form(it: Dictionary) -> void:
 	_category_edit.text = it.get("category", "")
 	_rarity_opt.select(max(0, RARITY_VALUES.find(it.get("rarity", ""))))
 	_status_opt.select(max(0, STATUS_VALUES.find(it.get("status", "draft"))))
+	# 条目归属（仅天赋类条目持久化 kind；缺省 talent = 单位固有）
+	var kidx := KIND_VALUES.find(str(it.get("kind", "talent")))
+	_kind_opt.select(maxi(0, kidx))
 	_icon_field.set_value(str(it.get("icon", "")))
 	_desc_edit.text = it.get("description", "")
 	_tags_edit.text = ", ".join(it.get("tags", []))
@@ -380,6 +390,8 @@ func _apply_form_to_item() -> void:
 	_cur_item["category"] = _category_edit.text.strip_edges()
 	_cur_item["rarity"] = RARITY_VALUES[_rarity_opt.selected]
 	_cur_item["status"] = STATUS_VALUES[_status_opt.selected]
+	if _cur_type == "talent":
+		_cur_item["kind"] = KIND_VALUES[_kind_opt.selected]  # 天赋/被动技能归属（不写入技能/Buff 条目）
 	_cur_item["icon"] = _icon_field.value
 	_cur_item["description"] = _desc_edit.text
 	var tags: Array = []
@@ -440,6 +452,7 @@ func _on_tab_changed(tab: int) -> void:
 	_cur_type = TYPE_KEYS[tab]
 	_cur_item = {}
 	_icon_field.setup("ability_icon", TYPE_FILES[_cur_type].get_basename())  # talents/skills/buffs 预览类别
+	_kind_opt.get_parent().visible = (_cur_type == "talent")  # 条目归属仅天赋页签
 	_refresh_list()
 	_load_form({})
 
@@ -563,6 +576,8 @@ func _on_new() -> void:
 		iid = "%s-%d" % [base, n]
 		n += 1
 	var it := _norm_item({"id": iid, "name": "新" + TYPE_NAMES[_cur_type]})
+	if _cur_type == "talent":
+		it["kind"] = "talent"   # 新建天赋条目缺省归属 = 单位固有
 	it["createdAt"] = Time.get_datetime_string_from_system()
 	it["updatedAt"] = it["createdAt"]
 	_data[_cur_type].append(it)
