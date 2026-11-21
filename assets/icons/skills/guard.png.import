@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cwctwvxje3oc4"
-path="res://.godot/imported/tactician.png-93b1eb0a7e186fde839d6d711c0ee9b9.ctex"
+uid="uid://cr8xxf6ve5c2u"
+path="res://.godot/imported/guard.png-fb484a8e5b682ebd5d11ae611baac3cb.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/skills/tactician.png"
-dest_files=["res://.godot/imported/tactician.png-93b1eb0a7e186fde839d6d711c0ee9b9.ctex"]
+source_file="res://assets/icons/skills/guard.png"
+dest_files=["res://.godot/imported/guard.png-fb484a8e5b682ebd5d11ae611baac3cb.ctex"]
 
 [params]
 

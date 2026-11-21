@@ -102,11 +102,44 @@ def poison():
     return img
 
 
+def knockback():
+    """技能·击退：冲撞箭头 + 右缘撞击波，钢青底。"""
+    img, d = canvas("#31435f", "#1e2c42")
+    steel, hi = "#c8d2e4", "#eef2fa"
+    d.rectangle([4, 14, 17, 18], fill=steel)                 # 箭杆
+    d.polygon([(17, 8), (26, 16), (17, 24)], fill=steel)     # 箭头
+    d.line([(5, 15), (16, 15)], fill=hi, width=1)            # 杆部高光
+    dark = "#5a6c8c"
+    for y in (9, 16, 23):                                    # 右缘撞击波（三点迸裂）
+        d.line([(28, y), (30, y)], fill=dark, width=2)
+    d.point([(26, 12), (26, 20)], fill=dark)                 # 撞击碎屑
+    return img
+
+
+def guard():
+    """技能·承伤：双盾叠护（前盾完整 + 后盾右上探出），暗岩青底。"""
+    img, d = canvas("#2e4a44", "#1c322d")
+    back, back_edge = "#5f7a72", "#3d524c"
+    front, front_edge = "#9ab4ac", "#647f77"
+    d.polygon([(17, 4), (27, 9), (27, 17), (17, 27), (7, 17), (7, 9)],
+              fill=back)                                     # 后盾
+    d.line([(17, 4), (27, 9), (27, 17), (17, 27), (7, 17), (7, 9), (17, 4)],
+           fill=back_edge, width=1)
+    shield = [(13, 8), (23, 13), (23, 20), (13, 29), (3, 20), (3, 13)]
+    d.polygon(shield, fill=front)                            # 前盾（左下探出）
+    d.line([(13, 8), (23, 13), (23, 20), (13, 29), (3, 20), (3, 13), (13, 8)],
+           fill=front_edge, width=1)
+    d.line([(13, 10), (13, 27)], fill="#c8dcd4", width=1)    # 前盾中脊高光
+    return img
+
+
 ICONS = [
     ("talents", "sharp-blade", sharp_blade),
     ("talents", "iron-body", iron_body),
     ("skills", "shadow-step", shadow_step),
     ("skills", "holy-light", holy_light),
+    ("skills", "knockback", knockback),
+    ("skills", "guard", guard),
     ("buffs", "atk-up", atk_up),
     ("buffs", "poison", poison),
 ]
