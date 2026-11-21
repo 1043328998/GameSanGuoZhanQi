@@ -1,7 +1,7 @@
 class_name SkillPanel
 extends Node
 ## 角色信息抽屉·右区（2026-11-08 frame 定版）：技能/被动改为 minimap_frame 圆形图标阵——
-## frame 整图作单元背景（圆形内区放图标，下铭牌写名称，MP 消耗作左下角角标），主动 4 列 × 最多 2 行、
+## frame 整图作单元背景（圆形内区放图标，MP 消耗作名称正上方横贯缎带角标，下铭牌写名称），主动 4 列 × 最多 2 行、
 ## 被动同款 frame 小一码横排（数据源 = u.talents 天赋库，2026-11-20 重构后被动整体迁入 talents.json，
 ## 与中区天赋圆环同一口径，见 _collect_unit_passives）——单元尺寸 2026-11-20 起整体放大 1.3×
 ## （主动 140/被动 120，右区净宽 587.6 px：4 列主动 584 / 4 个被动 504 恰好容纳；1.5× 实机过大已回调）；
@@ -25,15 +25,18 @@ const CELL_GAP := 8                       # 网格间距（1.3× 后 4 列只能
 const GRID_COLS := 4                      # 主动技能列数（2 行覆盖最大 8 个，溢出「+N」）
 const PASSIVE_W := 120                    # 被动 frame 显示宽（小一码）
 const PASSIVE_MAX := 4                    # 被动最多直显个数（4 × 120 + 3×8 = 504 ≤ 587.6），溢出「+N」
-const FONT_PLATE := 22                    # 铭牌字号（仅名称；MP 已迁左下角角标）
+const FONT_PLATE := 22                    # 铭牌字号（仅名称；MP 已迁名称正上方角标）
 const FONT_PLATE_MIN := 16                # 铭牌自动缩字下限（超长名称兜底）
-const PLATE_ZONE := Vector2(0.78, 0.97)   # 铭牌文字区（相对单元高；区内垂直居中）
+# 铭牌区下移（原 0.78 起）：圆区底缘(~0.73)与铭牌之间只有 ~5px 缝隙放不下 MP 角标，
+# 铭牌压到 frame 底缘 Wood 区，腾出 0.73→0.85 一段给 MP 缎带角标横贯（图标底缘与铭牌之间）
+const PLATE_ZONE := Vector2(0.85, 1.0)   # 铭牌文字区（相对单元高；区内垂直居中）
 const PLATE_WIDTH := 0.78                 # 铭牌可用宽（相对单元宽，铭牌内沿实测 0.75）
 const CIRCLE_C := Vector2(0.5, 0.409)     # 圆形内区圆心（x 相对宽 / y 相对高，实测 411,271÷822,662）
 const CIRCLE_R := 0.298                   # 圆形内区半径（相对单元宽）
 const CIRCLE_FILL := 0.88                 # 图标直径 = 内径 × CIRCLE_FILL
 const FONT_CD := 17                       # CD 角标字号（frame 右上角）
-const FONT_MP := 17                       # MP 角标字号（frame 左下角）
+const FONT_MP := 13                       # MP 缎带角标字号（名称正上方，横贯图标底缘）
+const MP_BADGE_PAD := 4                   # MP 角标纵向内边距（总高 = FONT_MP + 2×PAD）
 const COLOR_MP := Color(0.55, 0.72, 1.0)  # MP 亮蓝
 const COLOR_NAME := Color(0.96, 0.91, 0.78)
 const COLOR_HEAD := Color(0.95, 0.90, 0.70)
@@ -246,7 +249,8 @@ func _make_frame_cell(display_name: String, category: String, icon_id: String,
 	# 铭牌：仅名称（MP 已迁左下角角标；超宽自动缩字号）
 	_plate_label(cell, display_name, w, h)
 
-	# MP 角标：frame 左下角（蓝芯芯片，mp>0 时常驻，与右上 CD 角标对称）
+	# MP 角标：名称正上方横贯居中（图标底缘与铭牌之间；frame 圆区底缘~0.73h、铭牌顶 0.85h，
+	# 缎带压图标底缘 ~9px 是刻意的贴边设计，mp>0 时常驻，与右上 CD 角标不对称布局）
 	if mp > 0:
 		var mbadge := PanelContainer.new()
 		mbadge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -254,15 +258,17 @@ func _make_frame_cell(display_name: String, category: String, icon_id: String,
 		mbadge_l.text = main.text_db.plain("drawer.skill.mp", {"n": mp})
 		mbadge_l.add_theme_font_size_override("font_size", FONT_MP)
 		mbadge_l.add_theme_color_override("font_color", COLOR_MP)
+		mbadge_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mbadge_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		mbadge_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mbadge.add_theme_stylebox_override("panel",
 			UITheme.chip_style(Color(0.10, 0.20, 0.48), Color(0, 0, 0, 0)))
 		mbadge.add_child(mbadge_l)
-		mbadge.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-		mbadge.offset_left = 5
-		mbadge.offset_top = -(5 + FONT_MP + 8)
-		mbadge.offset_right = 5 + UITheme.SPX(34)
-		mbadge.offset_bottom = -5
+		mbadge.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		mbadge.offset_left = -UITheme.SPX(22)
+		mbadge.offset_right = UITheme.SPX(22)
+		mbadge.offset_top = -(h * (1.0 - PLATE_ZONE.x) + 1 + FONT_MP + MP_BADGE_PAD * 2)
+		mbadge.offset_bottom = -(h * (1.0 - PLATE_ZONE.x) + 1)
 		cell.add_child(mbadge)
 
 	# CD 角标：frame 右上角（冷却时可见）

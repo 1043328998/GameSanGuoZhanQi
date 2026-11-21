@@ -12,7 +12,7 @@
    ],
    "type": "anti_cavalry"
   },
-  "icon": "🐎",
+  "icon": "cavalry_hunter",
   "id": "cavalry_hunter",
   "name": "反骑兵",
   "params": {
@@ -29,7 +29,7 @@
   "createdAt": "2026-11-07T01:34:39",
   "description": "周围友军被普通攻击命中时代为承受伤害（伤害数值不变）",
   "gameplay": {},
-  "icon": "res://assets/icons/talents/_pool/shield.png",
+  "icon": "guard",
   "id": "guard",
   "name": "护卫",
   "params": {},
@@ -45,7 +45,7 @@
   "gameplay": {
    "type": "ignore_def"
   },
-  "icon": "👁️",
+  "icon": "arcane_insight",
   "id": "arcane_insight",
   "name": "无视防御",
   "params": {},
@@ -64,7 +64,7 @@
   "gameplay": {
    "type": "counter_up"
   },
-  "icon": "🔱",
+  "icon": "spear_forest",
   "id": "spear_forest",
   "name": "枪林",
   "params": {
@@ -82,7 +82,7 @@
   "gameplay": {
    "type": "charge_heal"
   },
-  "icon": "🏇",
+  "icon": "raid_rush",
   "id": "raid_rush",
   "name": "千里奔袭",
   "params": {
@@ -101,7 +101,7 @@
   "gameplay": {
    "type": "kill_re_action"
   },
-  "icon": "⚔️",
+  "icon": "jie_sha",
   "id": "jie_sha",
   "name": "截杀",
   "params": {
@@ -119,7 +119,7 @@
   "gameplay": {
    "type": "no_move_atk"
   },
-  "icon": "🎯",
+  "icon": "steady_shot",
   "id": "steady_shot",
   "name": "蓄势",
   "params": {
@@ -137,12 +137,50 @@
   "gameplay": {
    "type": "charge"
   },
-  "icon": "💨",
+  "icon": "raid_charge",
   "id": "raid_charge",
   "name": "奔袭",
   "params": {
    "bonus": 1.0,
    "threshold": 4.0
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": []
+ },
+ {
+  "category": "防御",
+  "createdAt": "2026-11-21T10:20:00",
+  "updatedAt": "2026-11-21T10:20:00",
+  "description": "菱形1格内每有一个其他友方，防御+{bonus}（上限+{cap}）",
+  "gameplay": {
+   "type": "ally_defense"
+  },
+  "icon": "ally_defense",
+  "id": "ally_defense",
+  "name": "协防",
+  "params": {
+   "bonus": 1.0,
+   "cap": 2.0
+  },
+  "rarity": "普通",
+  "status": "enabled",
+  "tags": []
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-11-21T10:20:00",
+  "updatedAt": "2026-11-21T10:20:00",
+  "description": "反击时攻击+{bonus}，反击后将目标击退{knockback}格",
+  "gameplay": {
+   "type": "counter_strike"
+  },
+  "icon": "counter_strike",
+  "id": "counter_strike",
+  "name": "反击强化",
+  "params": {
+   "bonus": 1.0,
+   "knockback": 1.0
   },
   "rarity": "普通",
   "status": "enabled",

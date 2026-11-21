@@ -641,7 +641,7 @@ func _test_class_catalog_sync() -> void:
 	_check(not ids.has("titan") and not ids.has("behemoth") and not ids.has("golem"),
 		"泰坦/巨兽/魔像为保留档案（不在新体系集）")
 	var classes: Variant = LevelData.load_json("res://data/classes.json")
-	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 17, "classes.json 17 个（7 评级档 + 4 玩家专属 + 3 v6 通用 + 3 大体型保留档案）")
+	_check(typeof(classes) == TYPE_ARRAY and classes.size() == 19, "classes.json 19 个（7 评级档 + 4 玩家专属 + 3 v6 通用 + 3 大体型保留档案 + 2 名将 2026-11-21）")
 	var bad_shape := 0
 	for c: Variant in classes:
 		if typeof(c) != TYPE_DICTIONARY or not c.has("id") or not c.has("name") 				or typeof(c.get("base")) != TYPE_DICTIONARY:
@@ -654,9 +654,9 @@ func _test_class_catalog_sync() -> void:
 		if typeof(c) == TYPE_DICTIONARY and c.has("id") and not ids.has(str(c["id"])):
 			outside.append(str(c["id"]))
 	outside.sort()
-	_check(outside == ["behemoth", "beidi_huwei", "golem", "imperial_guard", "shenji_camp", "titan",
-			"white_strategist", "xiandeng_huben", "xiqiang_light_cavalry", "yulin_heavy_cavalry"],
-		"class_grades.json 之外恰 10 个：4 玩家专属 + 3 v6 通用 + 3 大体型保留档案")
+	_check(outside == ["behemoth", "beidi_huwei", "golem", "hudi", "imperial_guard", "shenji_camp", "titan",
+			"white_strategist", "xiandeng_huben", "xiqiang_light_cavalry", "yulin_heavy_cavalry", "zhangqi"],
+		"class_grades.json 之外恰 12 个：4 玩家专属 + 3 v6 通用 + 3 大体型保留档案 + 2 名将（未评级，2026-11-21）")
 	# Lv1 预览：血/蓝/攻/防/移/射（技巧列随暴击体系移除，2026-11-20）
 	var by_id := {}
 	for c: Variant in classes:

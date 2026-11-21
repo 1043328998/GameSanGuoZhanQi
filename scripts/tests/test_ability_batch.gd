@@ -50,8 +50,8 @@ func _run() -> void:
 
 ## ---- 目录与引用校验（配置错误在此一次性暴露） ----
 func _test_catalog_valid() -> void:
-	_check(talent_defs.size() == 8 and skill_defs.size() == 13 and buff_defs.size() == 16,
-		"目录加载 talents=%d skills=%d buffs=%d（三期基线 8/13/16）" % [talent_defs.size(), skill_defs.size(), buff_defs.size()])
+	_check(talent_defs.size() == 10 and skill_defs.size() == 13 and buff_defs.size() == 16,
+		"目录加载 talents=%d skills=%d buffs=%d（2026-11-21 名将落地：10/13/16）" % [talent_defs.size(), skill_defs.size(), buff_defs.size()])
 	var cfg := AbilityConfig.new()
 	cfg.load_all()
 	var all_errs := cfg.validate_all()

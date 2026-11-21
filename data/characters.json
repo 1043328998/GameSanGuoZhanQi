@@ -340,7 +340,47 @@
    },
    "team_default": "player"
   }
- ],
+ ,
+  {
+   "id": "chr_zhangqi",
+   "name": "大将军·张奇",
+   "level": 1.0,
+   "team_default": "enemy",
+   "class": "zhangqi",
+   "portrait": "",
+   "sprite": "",
+   "talents": {
+    "ally_defense": 1.0
+   },
+   "skills": [],
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "notes": "名将（设计.xlsx 2026-11-21 新增）：协防——菱形1格内每有一个其他友方 Def+1（上限+2）；队伍默认敌方，待确认"
+  },
+  {
+   "id": "chr_hudi",
+   "name": "左将军·胡敌",
+   "level": 1.0,
+   "team_default": "enemy",
+   "class": "hudi",
+   "portrait": "",
+   "sprite": "",
+   "talents": {
+    "counter_strike": 1.0,
+    "spear_forest": 1.0
+   },
+   "skills": [
+    "pierce"
+   ],
+   "growth": {
+    "active": "",
+    "lines": []
+   },
+   "notes": "名将（设计.xlsx 2026-11-21 新增）：反击强化（反击 Atk+1 并击退1格）+枪林；携带对穿；队伍默认敌方，待确认"
+  }
+],
  "comment": "角色档案：角色编辑器（addons/character_designer）唯一数据源，schema v2。关卡单位以 \"character\": \"<id>\" 引用档案，同名字段覆盖（team/x/y/level/growth_active 等），同一 id 可重复引用生成多名同名单位。growth = {lines: [成长曲线id...], active: 生效线}，空 lines = 无成长；技能/天赋来源 = 角色固有 ∪ 生效成长线档位（rank 取高）。portrait = assets/portraits/<名>.png 基名（空 = 回退兵种贴图）；sprite = assets/characters 贴图基名覆盖（空 = 兵种 id）。",
  "schema_version": 2.0
 }

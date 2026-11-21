@@ -4,8 +4,9 @@ extends SceneTree
 ## ① 初始视角中心 = camera 格子坐标换算的世界像素
 ## ② 绑定槽强制上阵：单位入场、朝向 = 槽位 dir（up）
 ## ③ 自由槽 → 布阵相位接管：busy 冻结、保存被拒（守卫不写文件）
-## ④ 拖拽交互：拖角色到格子 = 上阵（战场即时生成预览单位：序列帧/贴图 + 血条）、达上限拒绝、
-##    拖场上单位换位、拖已占槽拒绝、原地轻点看详情、拖回棋盘外取消上阵
+## ④ 拖拽交互：拖角色到格子 = 上阵（战场即时生成预览单位：序列帧/贴图 + 血条）、达上限拖角色
+##    到空槽拒绝、达上限拖角色到已占槽 = 替换（被替换者回池、人数不变）、拖场上单位换位/交换、
+##    原地轻点看详情、拖回棋盘外取消上阵
 ## ⑤ 快速布阵（无记忆 → 职业多样性自动选将 + 按槽位序落位）
 ## ⑥ 确认：单位生成（朝向 = 槽位 dir）、相位收起、busy 恢复；布阵记忆已写入 savegame
 ## ⑦ 记忆还原：新面板按记忆 start → 场上摆放与确认前一致
@@ -116,7 +117,17 @@ func _run() -> void:
 	dp.drag_end(Vector2i(5, 6))
 	_check(dp._assign == {0: r0, 1: r1}, "拖第二名角色上阵")
 	_check(dp._count.text.contains("2/2"), "计数标签 = 已上阵 2/2")
-	_check(not dp.drag_begin(r2) and dp._assign == {0: r0, 1: r1}, "达 cap 后第三人拖拽被拒（上限 2）")
+	# 达上限替换路径（2026-11-21 改版）：上限不拦截拖拽，落点裁决——空槽拒绝、已占槽替换
+	_check(dp.drag_begin(r2), "达 cap 后角色池角色仍可拖起（上限不拦截拖拽）")
+	dp.drag_end(Vector2i(6, 6))
+	_check(dp._assign == {0: r0, 1: r1}, "达 cap 拖角色放空槽 = 上限拒绝，摆放不变")
+	dp.drag_begin(r2)
+	dp.drag_end(Vector2i(4, 6))
+	_check(dp._assign == {0: r2, 1: r1}, "达 cap 拖角色到已占槽 = 替换")
+	_check(dp._count.text.contains("2/2"), "替换后人数不变（计数 2/2）")
+	_check(not dp._previews.has(r0) and dp._previews.has(r2) \
+		and (dp._previews[r2] as Unit).anchor_cell() == Vector2i(4, 6),
+		"替换后预览单位换造型（r0 回收，r2 落位 (4,6)）")
 	# 相位内左键分流：空地按下 = 走 main 平移路径（拖地图不被屏蔽）；已占槽按下 = 面板接管开拖
 	var scr_occupied: Vector2 = m.get_canvas_transform() * m.board.grid_to_world(Vector2i(4, 6))
 	var press := InputEventMouseButton.new()
@@ -124,7 +135,7 @@ func _run() -> void:
 	press.pressed = true
 	press.position = scr_occupied
 	m._unhandled_input(press)
-	_check(m._left_press_pos == Vector2.ZERO and dp._drag_rid == r0,
+	_check(m._left_press_pos == Vector2.ZERO and dp._drag_rid == r2,
 		"按在已摆位单位上 = 面板接管开拖（不记录平移起点）")
 	dp.drag_end(Vector2i(4, 6))  # 原地松手 = 轻点看详情，摆放不变
 	var scr_empty: Vector2 = m.get_canvas_transform() * m.board.grid_to_world(Vector2i(6, 6))
@@ -142,22 +153,22 @@ func _run() -> void:
 	release.position = motion.position
 	m._unhandled_input(release)
 	_check(not m.panning, "松开左键 = 平移结束")
-	dp.drag_begin(r0)  # 已上阵 → 场上拖拽
+	dp.drag_begin(r2)  # 已上阵 → 场上拖拽
 	dp.drag_end(Vector2i(6, 6))
-	_check(dp._assign == {1: r1, 2: r0}, "拖场上单位到空槽 = 换位")
-	_check((dp._previews[r0] as Unit).anchor_cell() == Vector2i(6, 6), "换位后预览单位同步挪位 (6,6)")
-	dp.drag_begin(r0)
+	_check(dp._assign == {1: r1, 2: r2}, "拖场上单位到空槽 = 换位")
+	_check((dp._previews[r2] as Unit).anchor_cell() == Vector2i(6, 6), "换位后预览单位同步挪位 (6,6)")
+	dp.drag_begin(r2)
 	dp.drag_end(Vector2i(5, 6))
-	_check(dp._assign == {1: r1, 2: r0}, "拖场上单位到已占槽 = 拒绝，摆放不变")
+	_check(dp._assign == {1: r2, 2: r1}, "拖场上单位到已占槽 = 交换位置")
 	dp.drag_begin(r1)
-	dp.drag_end(Vector2i(5, 6))
-	_check(dp._assign == {1: r1, 2: r0} and dp._selected == r1, "原地轻点场上单位 = 看详情，摆放不变")
-	dp.drag_begin(r0)
+	dp.drag_end(Vector2i(6, 6))
+	_check(dp._assign == {1: r2, 2: r1} and dp._selected == r1, "原地轻点场上单位 = 看详情，摆放不变")
+	dp.drag_begin(r2)
 	dp.drag_end(Vector2i(-1, -1))
-	_check(dp._assign == {1: r1} and not dp._previews.has(r0), "拖回棋盘外 = 取消上阵（预览回收）")
-	dp.drag_begin(r0)
+	_check(dp._assign == {2: r1} and not dp._previews.has(r2), "拖回棋盘外 = 取消上阵（预览回收）")
+	dp.drag_begin(r2)
 	dp.drag_end(Vector2i(4, 6))
-	_check(dp._assign == {0: r0, 1: r1}, "取消后重新拖上阵")
+	_check(dp._assign == {0: r2, 2: r1}, "取消后重新拖上阵")
 	# ⑤ 快速布阵（无记忆 → 自动选将 + 落位）
 	dp.quick_deploy()
 	_check(dp._assign.size() == 2, "快速布阵：自动选将 2 名并按槽位序落位")

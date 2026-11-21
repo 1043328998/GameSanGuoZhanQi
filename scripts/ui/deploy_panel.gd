@@ -3,7 +3,8 @@ extends Control
 ## 上阵/布阵相位面板（2026-11-19 拖拽改版，取代 2026-11-18 两段式）：
 ## 角色池拖拽上阵——从角色池把角色拖到战场格子上即完成上阵，战场即时生成预览单位
 ##（idle 序列帧/贴图 + 血条 + 职业芯片，spawn_deploy_preview 通路，确认后原槽位换真单位）。
-## 拖动场上单位 = 换位；拖回角色池/棋盘外 = 取消上阵；轻点场上单位 = 看详情。
+## 拖动场上单位 = 换位/交换；拖角色到已占槽 = 替换/交换（被替换者回池，人数不变）；
+## 拖回角色池/棋盘外 = 取消上阵；轻点场上单位 = 看详情。
 ## 无编队系统：上阵状态唯一真相 = 场上摆放表 _assign（槽位下标 -> 角色 id），"带了谁"= 场上摆了谁。
 ## 可上阵格 = 蓝色铺地（HL_MOVE）+ 锁定角标呼吸/脉冲环闪烁（复用 board.set_attackable_marks，蓝色语义）。
 ## 快速布阵 = 记忆还原 + 按职业多样性自动选将并直接落位；布阵记忆格式不变（squad = 已摆角色，兼容旧档）。
@@ -75,25 +76,22 @@ func start(free_slots: Array, cap: int, roster_ids: Array, bound_ids: Array, mem
 # ---------------- 拖拽（公开方法：UI 与测试同口径） ----------------
 
 ## 开始拖拽角色：已摆位 → 场上换位/取消拖拽（_drag_slot = 原槽）；未摆位 → 角色池上阵拖拽。
-## 达上限/强制角色拒绝并闪提示，返回 false；成功返回 true
+## 达上限不拦截拖拽（上限改由 drag_end 落点裁决：空槽拒绝、已占槽替换）；强制角色/不在池子拒绝
 func drag_begin(rid: String) -> bool:
 	if _bound.has(rid) or not _roster.has(rid):
 		return false
-	var k := _slot_index_of_rid(rid)
-	if k < 0 and _assign.size() >= _cap:
-		_flash(_t("hint.cap", {"cap": _cap}))
-		return false
 	_drag_rid = rid
-	_drag_slot = k
+	_drag_slot = _slot_index_of_rid(rid)
 	_drag_ever_on_board = false
 	_show_ghost(rid)
+	_refresh_marks()  # 替换模式高亮（拖角色池角色且已达上限 → 已占槽标橙红可替换）
 	set_process(true)
 	return true
 
 
 ## 结束拖拽：cell = 释放时悬停的格子（界外/(-1,-1) = 棋盘外或角色池）。
-## 空槽 = 放置/换位；已占槽 = 拒绝（提示）；原槽轻点 = 看详情不动；棋盘外 = 角色池来源→取消（本就未摆）/
-## 场上来源→取消上阵（拖回角色池）
+## 空槽 = 放置/换位（角色池来源达上限拒绝）；已占槽 = 角色池来源替换（被替换者回池）/
+## 场上来源交换位置；原槽轻点 = 看详情不动；棋盘外 = 角色池来源→取消（本就未摆）/场上来源→取消上阵
 func drag_end(cell: Vector2i) -> void:
 	if _drag_rid == "":
 		return
@@ -108,12 +106,24 @@ func drag_end(cell: Vector2i) -> void:
 		_selected = rid  # 原地轻点 = 看详情，摆放不变
 		_flash(_t("hint.drag"))
 	elif k >= 0 and not _assign.has(k):
-		if from >= 0:
-			_assign.erase(from)
-		_assign[k] = rid
-		_selected = rid
+		if from < 0 and _assign.size() >= _cap:
+			_flash(_t("hint.cap", {"cap": _cap}))  # 角色池来源放空槽 = 达上限拒绝，摆放不变
+		else:
+			if from >= 0:
+				_assign.erase(from)
+			_assign[k] = rid
+			_selected = rid
 	elif k >= 0:
-		_flash(_t("hint.occupied"))  # 已占槽：拒绝，摆放不变
+		if from < 0:
+			var old := str(_assign[k])
+			_assign[k] = rid  # 角色池来源放已占槽 = 替换（被替换者回池，人数不变）
+			_selected = rid
+			_flash(_t("hint.replaced", {"name": _char_name(rid), "old": _char_name(old)}))
+		else:
+			var other := str(_assign[k])
+			_assign[k] = rid  # 场上来源放已占槽 = 交换位置（人数不变）
+			_assign[from] = other
+			_selected = rid
 	else:
 		if from >= 0:
 			_assign.erase(from)  # 拖回角色池/棋盘外 = 取消上阵
@@ -416,15 +426,16 @@ func _refresh_detail() -> void:
 			if str(prof.get("portrait", "")) != "" else main.icon_db.get_portrait(rid)
 	# 五维预览：职业 base + growth × (Lv-1)，与 unit_factory 出厂公式同口径（不含成长线/被动）
 	var stats := _stat_preview(prof)
+	# key 已是拍平全名（hp/mp 走 deploy 段，其余复用 drawer 段）→ _flat_t 不再补 deploy. 前缀
 	var stat_defs := [["hp", "deploy.stat.hp"], ["mp", "deploy.stat.mp"],
 		["atk", "drawer.stat.atk.name"], ["def", "drawer.stat.def.name"],
 		["range", "drawer.stat.range.name"], ["move", "drawer.stat.move.name"]]
 	for def: Array in stat_defs:
 		var lab := Label.new()
 		if stats.has(def[0]):
-			lab.text = "%s %d" % [_t(def[1]), int(stats[def[0]])]
+			lab.text = "%s %d" % [_flat_t(def[1]), int(stats[def[0]])]
 		else:
-			lab.text = _t(def[1]) + " -"
+			lab.text = _flat_t(def[1]) + " -"
 		lab.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 		_d_stats.add_child(lab)
 	# 技能/天赋文本行（内容层名不经 TextDB，直接读配置）
@@ -450,7 +461,8 @@ func _refresh_count() -> void:
 
 
 ## 槽位高亮：空槽 = 蓝铺地 + 蓝色锁定角标呼吸闪烁（可上阵提示，复用 AttackableMarks 动画）；
-## 已占槽 = 绿铺地（HL_HEAL）；相位独占高亮层与角标层
+## 已占槽 = 绿铺地（HL_HEAL）。替换模式（拖拽进行中：来源角色池且已达上限）= 已占槽改标橙红
+## （HL_RANGE_ATK）传达"放下即替换"，空槽放下会被上限拒绝故不铺蓝；相位独占高亮层与角标层
 func _refresh_marks() -> void:
 	if main == null or main.board == null:
 		return
@@ -461,9 +473,14 @@ func _refresh_marks() -> void:
 		var c := Vector2i(int(s.get("x", -1)), int(s.get("y", -1)))
 		(taken_cells if _assign.has(k) else free_cells).append(c)
 	main.board.clear_highlights()
-	main.board.highlight_cells(free_cells, GridBoard.HL_MOVE)
-	main.board.highlight_cells(taken_cells, GridBoard.HL_HEAL)
-	main.board.set_attackable_marks(free_cells, Color(0.35, 0.75, 1.00))
+	var replace_mode := _drag_rid != "" and _drag_slot < 0 and _assign.size() >= _cap
+	if replace_mode:
+		main.board.highlight_cells(taken_cells, GridBoard.HL_RANGE_ATK)
+		main.board.set_attackable_marks(taken_cells, Color(1.00, 0.55, 0.25))
+	else:
+		main.board.highlight_cells(free_cells, GridBoard.HL_MOVE)
+		main.board.highlight_cells(taken_cells, GridBoard.HL_HEAL)
+		main.board.set_attackable_marks(free_cells, Color(0.35, 0.75, 1.00))
 
 
 ## 战场预览同步：已摆位的角色在槽位生成预览单位（真实贴图/序列帧/血条，朝向 = 槽位 dir），
@@ -621,6 +638,13 @@ func _class_name(prof: Dictionary) -> String:
 func _t(key: String, args := {}) -> String:
 	if main != null and main.text_db != null:
 		return main.text_db.plain("deploy." + key, args)
+	return key
+
+
+## 全 key 文本查询（不补 deploy. 前缀：跨段复用 key 已是拍平全名，见 _refresh_detail 五维标签）
+func _flat_t(key: String) -> String:
+	if main != null and main.text_db != null:
+		return main.text_db.plain(key)
 	return key
 
 

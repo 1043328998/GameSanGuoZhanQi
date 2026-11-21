@@ -10,6 +10,9 @@ var source := ""     # 施加者单位名（溯源/调试用）
 var remaining := 0   # 剩余"行动拍"数；携带者每次行动结束 -1（main.action_end_upkeep 的 tick_buffs），归零移除
 var power := 0       # 快照型效果值（DoT：施加瞬间施加者攻击 × dot.scale，之后不受属性变化影响）
 var def: Dictionary = {}
+var newborn := true      # 施加后尚未经历过携带者行动收尾：首个 tick 只登记不清零（见 self_applied）
+var self_applied := false  # 施加者 == 携带者（自施 buff）：首个 tick_buffs 跳过衰减——
+                           # 保证 1 回合自施增益至少存活到下一个敌方阶段（根治：列阵当行动收尾即消失）
 
 
 ## 由目录定义创建实例（duration 在 params，缺省 1）

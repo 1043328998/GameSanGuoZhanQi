@@ -1664,10 +1664,14 @@ func _start_skill_targeting(def: Dictionary) -> void:
 	var rng: int = int(def.get("params", {}).get("range", 1))
 	targeting_range = rng
 	board.clear_highlights()
+	attackable = {}   # 清旧可点集/落点集：self/heal 等分支不重建集合，沿用 _select_unit 的普攻集会把
+	aoe_landing = {}  # 敌人格漏进弱高亮与点击判定（2026-11-21 修复：列阵选目标时敌人被高亮）
 	_paint_threat_zone()  # 危险区垫底（技能目标层盖顶）
+	var paint_weak := false  # "射程外敌人弱高亮"仅对以敌人为目标的技能有意义，各分支按需置真
 	match target_kind:
 		"unit_enemy":
 			targeting_mode = "skill_dmg"
+			paint_weak = true
 			attackable = targeting.skill_targets_in_range(selected, TEAM_ENEMY, rng, targeting.range_pattern_of_skill(def, selected))
 			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected))
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
@@ -1682,6 +1686,7 @@ func _start_skill_targeting(def: Dictionary) -> void:
 					any_targets[c] = ally_targets[c]
 			any_targets.erase(board.world_to_grid(selected.position))  # 不与自身换位（无意义）
 			attackable = any_targets
+			paint_weak = true
 			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected))
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
@@ -1705,11 +1710,13 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			var own := board.world_to_grid(selected.position)
 			if targeting.is_directional_skill(def):  # line/line_wide 面积技 + dash_strike 突破类（2026-11-19）
 				targeting_mode = "skill_aoe_self_dir"
+				paint_weak = true  # 方向技仍以敌人为生效对象：保留"任何方向都打不到"的弱高亮反馈
 				_self_dir_options = targeting.self_dir_option_cells(selected)
 				board.highlight_cells(_self_dir_options, GridBoard.HL_ATTACK)
 			else:
 				targeting_mode = "skill_aoe_self"
 				if targeting.is_area_skill(def):
+					paint_weak = true  # 自身面积伤害技（旋风斩）：面积打不到的敌人仍给弱高亮反馈
 					board.highlight_cells(targeting.aoe_area_cells(selected, def, own).keys(), GridBoard.HL_ATTACK)
 					_aoe_bar_preview(own)  # 血条预览取代中央弹窗（2026-11-09 改版），静态不随悬停变化
 		"unit_enemy_cell":
@@ -1717,12 +1724,14 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			# 只有射程内的格子可点（大单位可能只有边缘格可点）；面积中心 = 实际点击的那格，不再是目标锚点
 			targeting_mode = "skill_aoe_unit"
 			attackable = targeting.aoe_unit_targets_in_range(selected, rng, targeting.range_pattern_of_skill(def, selected))
+			paint_weak = true
 			_targeting_range_cells = targeting.range_cells_for_targets(rng, [selected], targeting.range_pattern_of_skill(def, selected))
 			board.highlight_cells(_targeting_range_cells, GridBoard.HL_RANGE_ATK)
 			board.highlight_cells(attackable.keys(), GridBoard.HL_ATTACK)
 		"cell_ground":
 			# 落点中心（攻击技）：合法落点即范围（红高亮，含敌方占格——点敌人脚下放 AOE），悬停落点面积紫预览
 			targeting_mode = "skill_aoe"
+			paint_weak = true
 			_aoe_landing_hl = GridBoard.HL_ATTACK
 			aoe_landing = targeting.aoe_landing_cells(board.world_to_grid(selected.position), rng, selected.size, \
 				targeting.range_pattern_of_skill(def, selected), selected.team)
@@ -1736,16 +1745,21 @@ func _start_skill_targeting(def: Dictionary) -> void:
 			board.highlight_cells(aoe_landing.keys(), _aoe_landing_hl)
 		_:
 			push_error("未知技能 target: " + target_kind + "（技能 " + str(def.get("id", "?")) + "）")
-	# 任意 TARGETING 统一铺"射程外敌人占格"暗红棕弱高亮（含 self 模式；与可点集天然互斥，见 _weak_target_cells）。
-	# 方向技的面积排除集 = 四向并集（任一向够得着的敌人都不算"打不到"），由调用方预计算传入
-	var weak_area := {}
-	if targeting_mode == "skill_aoe_self_dir":
-		var own_cell := board.world_to_grid(selected.position)
-		for d: Vector2i in Targeting.DIRS4:
-			for c: Vector2i in targeting.aoe_area_cells(selected, active_skill, own_cell, d):
-				weak_area[c] = true
-	_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing, weak_area)
-	board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
+	# "射程外敌人占格"暗红棕弱高亮：语义 = "想打但够不着的敌人"，只在与敌人交互的技能上有意义
+	# （单体/落点 AOE/自身方向技/自身面积伤害技）；自身纯 buff（列阵）、治疗/增幅、召唤等
+	# 选取与生效对象均非敌人的技能不铺——修复列阵选目标时敌人被高亮的问题（2026-11-21）
+	if paint_weak:
+		# 方向技的面积排除集 = 四向并集（任一向够得着的敌人都不算"打不到"），由调用方预计算传入
+		var weak_area := {}
+		if targeting_mode == "skill_aoe_self_dir":
+			var own_cell := board.world_to_grid(selected.position)
+			for d: Vector2i in Targeting.DIRS4:
+				for c: Vector2i in targeting.aoe_area_cells(selected, active_skill, own_cell, d):
+					weak_area[c] = true
+		_targeting_weak_cells = targeting.weak_target_cells(selected, active_skill, attackable, aoe_landing, weak_area)
+		board.highlight_cells(_targeting_weak_cells, GridBoard.HL_ENEMY_WEAK)
+	else:
+		_targeting_weak_cells = []
 	hud.hide_command_menu()
 	# 选中技能显示伤害预测时收起角色信息抽屉（单体预告/范围血条预览都不再被横条遮挡）；
 	# 取消返回技能/指令菜单时恢复（见 _on_right_click 的 TARGETING 出口）
@@ -1966,7 +1980,8 @@ func _do_position_swap(a: Unit, b: Unit) -> void:
 ## 玩家待机、AI 纯移动收尾都会走到）：
 ## ① 火炎 DoT：dot_damage 快照伤害结算并消耗 DoT buff（触发即移除，不跨多次行动）
 ## ② buff 衰减：tick_buffs 剩余回合 -1（2026-11-08 起 buff 时钟 = 携带者自己的行动数，
-##    替代旧的"队伍回合开始统一衰减"——1 回合减益精确覆盖"下一次行动"，未被行动消耗的增益不再随回合空转浪费）
+##    替代旧的"队伍回合开始统一衰减"——1 回合减益精确覆盖"下一次行动"，未被行动消耗的增益不再随回合空转浪费；
+##    2026-11-21 起自施 buff 首拍保护：携带者自施的 buff 跳过本次衰减，"1 回合"自施增益活到下一个敌方阶段）
 ## ③ 生命恢复（2026-11-15）：行动结束若仍存活，恢复 hp_regen 点生命（heal 封顶 max_hp）
 ## ④ 医师支援天赋：恢复周围友方（ability_resolver.action_end_heal）
 func action_end_upkeep(u: Unit) -> void:

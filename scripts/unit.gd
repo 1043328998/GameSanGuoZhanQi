@@ -973,6 +973,8 @@ func add_buff(def: Dictionary, source: String, attacker: Unit = null) -> void:
 			for b: BattleBuff in buffs:
 				if b.id == bid:
 					b.remaining = int(params.get("duration", 1))  # 重置剩余回合；来源保持首次施加者
+					b.newborn = true  # 视同本次重新施加：自施刷新同样享受首拍保护
+					b.self_applied = attacker != null and attacker == self
 					refresh_buff_marks()
 					buffs_changed.emit(self)
 					return
@@ -995,6 +997,7 @@ func add_buff(def: Dictionary, source: String, attacker: Unit = null) -> void:
 ## 构建 buff 实例：DoT 类（gameplay.dot.scale）快照施加者攻击力为固定伤害值（施加后不受双方属性变化影响）
 func _new_buff(def: Dictionary, source: String, attacker: Unit) -> BattleBuff:
 	var b := BattleBuff.create(def, source)
+	b.self_applied = attacker != null and attacker == self  # 自施标记：首个 tick 跳过衰减（见 tick_buffs）
 	var dot: Dictionary = def.get("gameplay", {}).get("dot", {})
 	if not dot.is_empty() and attacker != null and is_instance_valid(attacker):
 		b.power = int(round(attacker.eff_atk() * float(dot.get("scale", 0.0))))
@@ -1016,11 +1019,18 @@ func remove_buff(bid: String) -> bool:
 
 ## 行动结束衰减（main.action_end_upkeep 调用，buff 时钟 = 携带者自己的行动数，
 ## 2026-11-08 起替代旧的"队伍回合开始统一衰减"）：
-## 剩余回合 -1，归零移除；返回是否有 buff 到期（调用方按需刷新展示）
+## 剩余回合 -1，归零移除；返回是否有 buff 到期（调用方按需刷新展示）。
+## 自施保护（2026-11-21 根治）：newborn 实例的首个 tick 只登记不判到期——
+## self_applied（施加者==携带者）跳过本次衰减，保证"1 回合"自施增益至少存活到下一个敌方阶段
+## （列阵当行动收尾即消失的问题）；敌方施加的减益不受保护，仍精确覆盖"下一次行动"
 func tick_buffs() -> bool:
 	var expired := false
 	for i: int in range(buffs.size() - 1, -1, -1):
 		var b: BattleBuff = buffs[i]
+		if b.newborn:
+			b.newborn = false  # 出生拍登记完毕；保护仅首个 tick 一次
+			if b.self_applied:
+				continue
 		b.remaining -= 1
 		if b.remaining <= 0:
 			buffs.remove_at(i)

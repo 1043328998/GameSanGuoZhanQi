@@ -15,7 +15,7 @@ const TYPE_FILES := {"talent": "talents.json", "skill": "skills.json", "buff": "
 const ABILITY_TYPES := ["no_move_atk", "charge", "charge_per_step", "anti_cavalry", "re_action", "bonus_move",
 	"full_hp_skill_dmg", "debuff_bonus", "end_action_heal",
 	"evil_genius", "exotic_arrow", "post_skill_heal", "kill_re_action", "swap_position", "ignore_def",
-	"counter_up", "charge_heal"]
+	"counter_up", "charge_heal", "ally_defense", "counter_strike"]
 const TRIGGER_FUNCS := ["guard", "followup_damage", "followup_lowest", "splash_damage", "knockback"]
 const SKILL_FUNCS := ["damage", "aoe_damage", "heal", "aoe_heal", "apply_buff", "shield", "knockback", "breakthrough",
 	"swap", "dash_strike", "def_plus_strike"]

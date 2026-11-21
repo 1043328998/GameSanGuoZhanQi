@@ -274,7 +274,7 @@
  {
   "category": "攻击",
   "createdAt": "2026-11-20T00:10:00",
-  "description": "对面向直线2格内敌方造成【/攻击/】点伤害，之后每个单位伤害-1（最低为0）",
+  "description": "对面向直线2格内所有单位造成【/攻击-1/】点伤害（不分敌我）",
   "gameplay": {
    "effects": [
     {
@@ -282,9 +282,9 @@
      "area_size": 2.0,
      "atk_scale": 1.0,
      "damage_type": "physical",
-     "falloff_flat": 1.0,
+     "friendly_fire": true,
      "func": "aoe_damage",
-     "power": 0.0
+     "power": -1.0
     }
    ],
    "type": "active"
@@ -301,13 +301,12 @@
   "rarity": "普通",
   "status": "enabled",
   "tags": [],
-  "updatedAt": "2026-11-20T00:10:00"
+  "updatedAt": "2026-11-21T10:20:00"
  },
  {
   "category": "攻击",
   "createdAt": "2026-11-20T00:10:00",
-  "updatedAt": "2026-11-20T01:20:00",
-  "description": "对自身菱形1格内所有单位造成【攻击-1】点伤害并施加【断足】1回合（不分敌我，不含自身）",
+  "description": "对自身菱形1格内所有单位造成【/攻击-1/】点伤害并施加【断足】1回合（不分敌我，不含自身）",
   "gameplay": {
    "effects": [
     {
@@ -339,13 +338,13 @@
   },
   "rarity": "普通",
   "status": "enabled",
-  "tags": []
+  "tags": [],
+  "updatedAt": "2026-11-20T01:20:00"
  },
  {
   "category": "攻击",
   "createdAt": "2026-11-20T01:20:00",
-  "updatedAt": "2026-11-20T01:20:00",
-  "description": "对目标造成【防御+2】点伤害并击退1格，若目标被阻挡则施加【脱力】1回合",
+  "description": "对目标造成【/防御+2/】点伤害并击退1格，若目标被阻挡则施加【脱力】1回合",
   "gameplay": {
    "effects": [
     {
@@ -368,12 +367,12 @@
   },
   "rarity": "普通",
   "status": "enabled",
-  "tags": []
+  "tags": [],
+  "updatedAt": "2026-11-20T01:20:00"
  },
  {
   "category": "辅助",
   "createdAt": "2026-11-20T01:20:00",
-  "updatedAt": "2026-11-20T01:20:00",
   "description": "自身获得【列阵】1回合（防御+1，无法被击退）",
   "gameplay": {
    "effects": [
@@ -396,6 +395,7 @@
   },
   "rarity": "普通",
   "status": "enabled",
-  "tags": []
+  "tags": [],
+  "updatedAt": "2026-11-20T01:20:00"
  }
 ]

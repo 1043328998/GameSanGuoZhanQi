@@ -289,6 +289,8 @@ func _fx_def_plus_strike(ctx: SkillContext, params: Dictionary) -> void:
 		var cdmg := resolver.calc_counter(victim, ctx.caster)
 		if cdmg >= 0:
 			resolver.strike(victim, ctx.caster, cdmg, true)
+			if abilities != null:
+				abilities.apply_counter_knockback(victim, ctx.caster)  # 反击强化（胡敌）：反击后击退施法者
 			await get_tree().create_timer(0.4).timeout
 	if hit and is_instance_valid(t) and t.hp > 0 and not t.has_buff_flag("knockback_immune"):
 		var dist := maxi(1, int(params.get("knock_distance", 1)))
@@ -341,6 +343,8 @@ func _fx_damage(ctx: SkillContext, params: Dictionary) -> void:
 		var cdmg := resolver.calc_counter(victim, ctx.caster)
 		if cdmg >= 0:
 			resolver.strike(victim, ctx.caster, cdmg, true)
+			if abilities != null:
+				abilities.apply_counter_knockback(victim, ctx.caster)  # 反击强化（胡敌）：反击后击退施法者
 			await get_tree().create_timer(0.4).timeout
 	if abilities != null and hit:
 		await abilities.on_skill_landed(ctx.caster, t)  # 剑卫/大内近卫"使用技能后"追击（followup_lowest）

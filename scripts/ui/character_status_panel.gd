@@ -171,6 +171,7 @@ func build(parent: Node) -> void:
 	_talent_desc.add_theme_font_size_override("normal_font_size", UITheme.FONT_NOTE)
 	_talent_desc.add_theme_color_override("default_color", UITheme.COLOR_TEXT)
 	_talent_desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_talent_desc.clip_contents = true   # 描述超长时只裁切槽内，不越框绘制（保底）
 	desc_v.add_child(_talent_desc)
 
 	# 中区下方底宽槽（ANCHOR_BARS）：Buff 信息栏（2026-11-08，右区迁入）
@@ -297,6 +298,9 @@ func _render_talent() -> void:
 	var tname := str(t.get("name", ""))
 	_talent_name.text = tname
 	_talent_desc.text = RichText.to_bbcode(str(t.get("desc", "")))
+	# 超框治理：先复位正文字号，再延迟一帧按实际槽高逐级缩字（容长描述如护卫 30 字）
+	_talent_desc.add_theme_font_size_override("normal_font_size", UITheme.FONT_NOTE)
+	_fit_talent_desc.call_deferred()
 	var tex: Texture2D = icon_db.get_icon(str(t.get("cat", IconDB.CATEGORY_TALENTS)), str(t.get("icon", ""))) \
 		if icon_db != null else null
 	if tex != null:
@@ -307,6 +311,26 @@ func _render_talent() -> void:
 		# emoji 配置值直显（与 IconField 预览/能力管理器同口径）；否则首字兜底
 		var ticon := str(t.get("icon", ""))
 		_talent_glyph.text = ticon if (ticon != "" 				and IconDB.classify_value(ticon) == IconDB.ValueKind.GLYPH) 			else (icon_db.first_char(tname) if icon_db != null else "?")
+
+
+## 描述正文自适应缩字：内容高于槽内可用高时，正文字号 FONT_NOTE 逐级 -2 直至放下（下限 -8）；
+## RichTextLabel 关闭滚动，缩字失败仍有 clip_contents 保底不越框。槽尚未布局（size=0）时次帧重试。
+var _fit_desc_retries := 0
+
+func _fit_talent_desc() -> void:
+	if not is_instance_valid(_talent_desc):
+		return
+	var avail := _talent_desc.size.y
+	if avail <= 0.0:
+		if _fit_desc_retries < 3:
+			_fit_desc_retries += 1
+			_fit_talent_desc.call_deferred()
+		return
+	_fit_desc_retries = 0
+	var fs: int = UITheme.FONT_NOTE
+	while fs > UITheme.FONT_NOTE - 8 and _talent_desc.get_content_height() > avail:
+		fs -= 2
+		_talent_desc.add_theme_font_size_override("normal_font_size", fs)
 
 
 ## 收集单位天赋：[{name, desc}]——unit.talents（出厂已含角色固有 + 成长线授予）+ classes.json effects（职业触发规则）
@@ -390,6 +414,10 @@ static func _ability_effect_info(m: Main, func_id: String, eff: Dictionary) -> A
 		"followup_damage":
 			return [tr2.plain("drawer.talent.fx.followup_damage.name"),
 				tr2.plain("drawer.talent.fx.followup_damage.desc", {"n": int(eff.get("fixed", 0))})]
+		"followup_lowest":
+			return [tr2.plain("drawer.talent.fx.followup_lowest.name"),
+				tr2.plain("drawer.talent.fx.followup_lowest.desc",
+					{"n": int(eff.get("radius", 1)), "m": int(eff.get("fixed", 0))})]
 		"splash_damage":
 			return [tr2.plain("drawer.talent.fx.splash_damage.name"),
 				tr2.plain("drawer.talent.fx.splash_damage.desc",

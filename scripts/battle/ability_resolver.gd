@@ -296,15 +296,64 @@ func notify_deaths(dead_list: Array, killer: Unit) -> void:
 
 ## 反击加成（calc_counter 内调用）：反骑单位反击+固定值，对骑兵反击+强化值；枪林（counter_up）
 ## 无条件反击+固定值——多条求和（2026-11-20 框架：北地虎卫/枪卫被动）
+## 反击强化（counter_strike，左将军·胡敌）：反击攻击+固定值，与枪林可叠加（2026-11-21）
 func counter_bonus(defender: Unit, striker: Unit) -> int:
 	var bonus := 0
 	for d: Dictionary in defs_of(defender):
 		match str(d.get("type", "")):
 			"anti_cavalry":
 				bonus += int(d.get("cavalry_bonus" if _is_cavalry(striker, d) else "bonus", 0))
-			"counter_up":
+			"counter_up", "counter_strike":
 				bonus += int(d.get("bonus", 0))
 	return bonus
+
+
+## 协防防御加成（ally_defense，大将军·张奇）：菱形1格内每有一个其他存活友方防御 +bonus×rank
+##（cap 封顶）；被攻击/技能/反击结算统一经此读取（combat_resolver 三处），预估=结算同口径。
+## "周围"口径 = 菱形1格（曼哈顿距离 ≤ 1，不含自身）；大单位以 anchor 判定
+func ally_def_bonus(u: Unit) -> int:
+	if u == null or not is_instance_valid(u) or u.class_id == "":
+		return 0
+	for tid: Variant in u.talents:
+		var tdef: Dictionary = talent_defs.get(str(tid), {})
+		if tdef.is_empty() or str(tdef.get("gameplay", {}).get("type", "")) != "ally_defense":
+			continue
+		var rank := maxi(1, int(u.talents[tid]))
+		var home := u.anchor_cell()
+		var allies := 0
+		for a: Unit in units:
+			if not is_instance_valid(a) or a == u or a.team != u.team or a.hp <= 0:
+				continue
+			var d: Vector2i = a.anchor_cell() - home
+			if absi(d.x) + absi(d.y) <= 1:  # 菱形1格内的其他存活友方，逐个计数
+				allies += 1
+		var p: Dictionary = tdef.get("params", {})
+		return mini(int(p.get("cap", 1 << 30)), allies * int(p.get("bonus", 1)) * rank)
+	return 0
+
+
+## 反击击退距离（counter_strike）：反击命中后将攻击方击退 N 格（0 = 无该天赋）
+func counter_knockback_distance(u: Unit) -> int:
+	if u == null or not is_instance_valid(u):
+		return 0
+	for d: Dictionary in defs_of(u):
+		if str(d.get("type", "")) == "counter_strike":
+			return int(d.get("knockback", 0))
+	return 0
+
+
+## 反击步收尾（combat_resolver / skill_executor 共用）：反击命中后把攻击方击退——
+## 方向 = 远离反击者；复用 _fx_knockback 结算（列阵免疫/阻挡规则一致），攻击方被反击致死则不击退
+func apply_counter_knockback(defender: Unit, striker: Unit) -> void:
+	var dist := counter_knockback_distance(defender)
+	if dist <= 0 or striker == null or not is_instance_valid(striker) or striker.hp <= 0:
+		return
+	var ctx := AbilityContext.new()
+	ctx.attacker = defender
+	ctx.target = striker
+	ctx.victim = striker
+	ctx.landed = true
+	_fx_knockback(ctx, {"distance": dist})
 
 
 func _is_cavalry(u: Unit, d: Dictionary) -> bool:

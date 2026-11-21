@@ -6,6 +6,7 @@ extends RefCounted
 ##   【/攻击±N/】  = 攻击 ± N
 ##   【/攻击/】    = 攻击
 ##   【/防御/】    = 防御
+##   【/防御±N/】  = 防御 ± N（先登"防御+2"定点伤害，2026-11-21 设计表富文本标注落地）
 ## 上下文（调用方决定，见各展示点）：
 ## - 技能/天赋：查看角色 unit 的 eff_atk / eff_def；
 ## - DoT buff（火炎等"施加者攻击×N%"）：取 buff 实例施加瞬间的快照值 buff_inst.power
@@ -16,10 +17,12 @@ extends RefCounted
 const TOKEN_RE := "【/([^/【】]+)/】"
 const EXPR_ATK_PCT := "^攻击(\\d+(?:\\.\\d+)?)%$"
 const EXPR_ATK_ADD := "^攻击([+-]\\d+)$"
+const EXPR_DEF_ADD := "^防御([+-]\\d+)$"
 
 static var _token_re: RegEx = null
 static var _pct_re: RegEx = null
 static var _add_re: RegEx = null
+static var _def_add_re: RegEx = null
 
 
 static func _ensure_regex() -> void:
@@ -30,6 +33,8 @@ static func _ensure_regex() -> void:
 		_pct_re.compile(EXPR_ATK_PCT)
 		_add_re = RegEx.new()
 		_add_re.compile(EXPR_ATK_ADD)
+		_def_add_re = RegEx.new()
+		_def_add_re.compile(EXPR_DEF_ADD)
 
 
 ## 描述 → 数字实化文本；unit = 查看角色（可空），buff_inst = DoT buff 实例（可空，取快照）
@@ -71,6 +76,9 @@ static func _eval(expr: String, unit: Unit, buff_inst: BattleBuff) -> Variant:
 	var m_add: RegExMatch = _add_re.search(expr)
 	if m_add != null:
 		return atk + int(m_add.get_string(1))
+	var m_def_add: RegExMatch = _def_add_re.search(expr)
+	if m_def_add != null:
+		return unit.eff_def() + int(m_def_add.get_string(1))
 	match expr:
 		"攻击":
 			return atk

@@ -39,6 +39,7 @@
    {
 	"fixed": 1.0,
 	"func": "followup_lowest",
+	"icon": "curse_blade",
 	"radius": 1.0
    }
   ]
@@ -212,6 +213,7 @@
    {
 	"fixed": 1.0,
 	"func": "followup_lowest",
+	"icon": "curse_blade",
 	"radius": 1.0
    }
   ]
@@ -326,5 +328,36 @@
   "range_pattern": "diamond",
   "sprite_art": "static",
   "effects": []
+ },
+ {
+  "id": "zhangqi",
+  "name": "大将军·张奇",
+  "base": {
+   "hp": 20,
+   "mp": 0,
+   "atk": 4,
+   "def": 2,
+   "move": 4,
+   "range": 1
+  },
+  "growth": {},
+  "range_pattern": "diamond",
+  "sprite_art": "static"
+ },
+ {
+  "id": "hudi",
+  "name": "左将军·胡敌",
+  "base": {
+   "hp": 14,
+   "mp": 4,
+   "atk": 4,
+   "def": 1,
+   "move": 3,
+   "range": 2,
+   "mp_regen": 1
+  },
+  "growth": {},
+  "range_pattern": "cross",
+  "sprite_art": "static"
  }
 ]

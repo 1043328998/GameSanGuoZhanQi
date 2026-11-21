@@ -31,6 +31,7 @@ func _run() -> void:
 	_test_eff_calc()
 	_test_stack_rules()
 	_test_expiry()
+	_test_self_applied_grace()
 	print("")
 	if failures == 0:
 		print("buff 测试：全绿，%d 项通过" % checks)
@@ -111,3 +112,31 @@ func _test_expiry() -> void:
 	_check(u.eff_atk() == 8 and u.eff_def() == 2, "rage 仍生效（atk 8）、weaken 已撤销（def 回 2）")
 	u.tick_buffs()
 	_check(u.buffs.is_empty() and u.eff_atk() == 5, "第 3 次衰减：rage 到期，eff_atk 回基础值 5")
+
+
+# ------------------------------------------------- 自施保护（2026-11-21 根治）
+
+func _test_self_applied_grace() -> void:
+	print("[tick_buffs] 自施 buff 首拍保护（列阵根治）")
+	var u := _mk_unit()
+	var foe := _mk_unit()
+	foe.team = "enemy"
+	# 自施 duration 1（列阵口径）：首个 tick（= 施法行动收尾）跳过，活到下一个敌方阶段
+	u.add_buff(buff_defs["formation"], u.unit_name, u)
+	_check(u.buffs.size() == 1 and u.buffs[0].remaining == 1, "自施加：formation 在场 remaining 1")
+	u.tick_buffs()
+	_check(u.buffs.size() == 1 and u.buffs[0].remaining == 1, "第 1 次衰减：自施首拍跳过（remaining 仍为 1）")
+	u.tick_buffs()
+	_check(u.buffs.is_empty(), "第 2 次衰减：formation 到期（覆盖到下一次行动收尾）")
+	# 敌方施加的 duration 1 减益：不受保护，仍精确覆盖"下一次行动"（11-08 口径不变）
+	u.add_buff(buff_defs["armor_break"], foe.unit_name, foe)
+	u.tick_buffs()
+	_check(u.buffs.is_empty(), "敌方施加减益：首个 tick 即到期（保护不误伤减益语义）")
+	# 自施 refresh：刷新视同重新施加，同样享受首拍保护
+	u.add_buff(buff_defs["formation"], u.unit_name, u)
+	u.tick_buffs()
+	u.add_buff(buff_defs["formation"], u.unit_name, u)  # 自施刷新
+	u.tick_buffs()
+	_check(u.buffs.size() == 1 and u.buffs[0].remaining == 1, "自施 refresh：首拍保护重新生效（remaining 1）")
+	u.tick_buffs()
+	_check(u.buffs.is_empty(), "refresh 后第 2 拍：到期移除")

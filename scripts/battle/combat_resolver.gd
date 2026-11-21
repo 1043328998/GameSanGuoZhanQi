@@ -33,6 +33,8 @@ func calc_damage(attacker: Unit, target: Unit) -> int:
 	var bonus := abilities.attack_bonus(attacker, target) if abilities != null else 0
 	# 无视防御（策士/谋臣天赋）：目标防御按 0 计，地貌防御照算（设计.xlsx 默认规则页）
 	var target_def := 0 if (abilities != null and abilities.ignores_def(attacker)) else target.eff_def()
+	if abilities != null:
+		target_def += abilities.ally_def_bonus(target)  # 协防（张奇）：周围每个友方防御加成，无视防御天赋不吃
 	var dmg := maxi(0, attacker.eff_atk() + bonus - target_def - terrain_def)
 	if attacker.re_action_pending:
 		dmg = int(floor(dmg * 0.5))
@@ -54,6 +56,8 @@ func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 	var terrain_def := 0 if is_magical else (board.terrain_defense(target) if target.size == 1 else 0)
 	# 法术无视防御与地貌；无视防御天赋（策士/谋臣）仅无视目标防御，地貌照算
 	var target_def := 0 if (is_magical or (abilities != null and abilities.ignores_def(caster))) else target.eff_def()
+	if not is_magical and abilities != null:
+		target_def += abilities.ally_def_bonus(target)  # 协防（张奇）：法术伤害不吃防御加成口径
 	# flat_from_caster（以施法者属性值为伤害，如席卷【防御】）不含攻击基数：atk_scale 缺省 0；否则缺省 1（旧 atk+power 语义）
 	var scale := float(def.get("atk_scale", 0.0 if str(def.get("flat_from_caster", "")) != "" else 1.0))
 	if def.has("low_ratio") and target.max_hp > 0 \
@@ -96,6 +100,8 @@ func calc_counter(defender: Unit, striker: Unit) -> int:
 	var terrain_def := board.terrain_defense(striker) if striker.size == 1 else 0
 	# 无视防御天赋对反击同样生效（反击也是攻击）
 	var striker_def := 0 if (abilities != null and abilities.ignores_def(defender)) else striker.eff_def()
+	if abilities != null:
+		striker_def += abilities.ally_def_bonus(striker)  # 协防（张奇）：被反击时同样吃防御加成
 	var dmg := maxi(0, defender.eff_atk() - striker_def - terrain_def)
 	if abilities != null:
 		dmg += abilities.counter_bonus(defender, striker)
@@ -184,6 +190,8 @@ func do_attack(attacker: Unit, target: Unit) -> void:
 		var cdmg := calc_counter(victim, attacker)
 		if cdmg >= 0:
 			strike(victim, attacker, cdmg, true)  # 攻击方头顶略偏右
+			if abilities != null:
+				abilities.apply_counter_knockback(victim, attacker)  # 反击强化（胡敌）：反击后击退攻击方
 			await get_tree().create_timer(0.4).timeout
 	# ---- 能力收尾：再行动标记出手即清除；追击/溅射/击退对原目标结算（ability_resolver）----
 	if attacker.re_action_pending:
