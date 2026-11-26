@@ -435,6 +435,9 @@ func _build_ui() -> void:
 				"team": str(u.get("team", prof.get("team_default", "player")))}
 		return {"name": str(u.get("name", u.get("class", "?"))), "team": str(u.get("team", "player"))}
 	add_child(canvas)
+	# 检查器挂在 canvas 之后（VBox 底部侧）：显隐只改 canvas 底边余量，画布原点/棋盘格不动，
+	# 根治“点选单位/空格（select 模式取消选中）时检查器显隐把画布顶得上下跳”（2026-11-27 实报）
+	add_child(_inspector)
 	# 尺寸行（场景页）
 	_size_row = HBoxContainer.new()
 	_size_row.add_child(_mk_label("尺寸"))
@@ -557,7 +560,7 @@ func _build_palette() -> void:
 func _build_inspector() -> void:
 	_inspector = VBoxContainer.new()
 	_inspector.name = "UnitInspector"
-	var row1 := HBoxContainer.new()
+	var row1 := HFlowContainer.new()   # 流式：行 min 宽 = 最宽单控件，不随整行累加撑开 dock 列宽
 	row1.add_child(_mk_label("角色"))
 	_ins_character = _mk_character_opt()
 	_ins_character.item_selected.connect(_on_inspector_character)
@@ -567,7 +570,7 @@ func _build_inspector() -> void:
 	_ins_team.item_selected.connect(func(_i: int) -> void: _apply_inspector())
 	row1.add_child(_ins_team)
 	_inspector.add_child(row1)
-	var row2 := HBoxContainer.new()
+	var row2 := HFlowContainer.new()   # 同上：等级/体型/朝向/锚点/删除 横排累加 min 宽会顶宽 dock
 	row2.add_child(_mk_label("等级"))
 	_ins_level = SpinBox.new()
 	_ins_level.min_value = 1
@@ -602,7 +605,7 @@ func _build_inspector() -> void:
 	row2.add_child(del_btn)
 	_inspector.add_child(row2)
 	_inspector.visible = false
-	add_child(_inspector)
+	# 注意：此处不 add_child——挂到 VBox 的顺序在 _build_ui 里紧随 canvas 之后（见该处注释）
 
 
 ## 视角行（camera 模式可见，关卡页）：当前中心格坐标 + 清除（右键同效）
