@@ -25,7 +25,10 @@
   .prop-row { margin-bottom: 8px; font-size: 13px; }
   .prop-row label { display: inline-block; width: 62px; }
   .prop-row input { width: 90px; padding: 3px 6px; }
+  #prop-panel { width: 240px; flex-shrink: 0; }   /* 固定宽度：选中/取消单位时面板不再撑开导致整体重排 */
   #prop-panel .empty { color: #999; font-size: 13px; }
+  #p-skills { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  #p-skills label { display: inline-flex; align-items: center; width: auto; }   /* 覆盖 .prop-row label 的 62px 定宽，避免技能名被挤压 */
   #delete-unit { background: #c05046; color: #fff; border-color: #a03a31; margin-top: 6px; }
   .footer-note { padding: 0 16px 14px; font-size: 12px; color: #777; }
 </style>
@@ -435,8 +438,7 @@
     skillBox.innerHTML = "";
     SKILL_CATALOG.forEach(function (s) {
       var label = document.createElement("label");
-      label.style.marginRight = "8px";
-      label.style.whiteSpace = "nowrap";
+      // 不换行约束已移除：#p-skills 用 flex-wrap 排版，长技能目录自动折行，避免撑爆面板
       var cb = document.createElement("input");
       cb.type = "checkbox";
       cb.value = s.id;
