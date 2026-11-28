@@ -1,8 +1,8 @@
 class_name EventRunner
 extends Node
 ## 关卡事件执行器（2026-11-28 一期，方案 = docs/关卡事件系统方案.md）：
-## 剧本/演出事件 = 触发器（回合/死亡/开局）+ 有序动作列表（移动/对话/转向/特效/撤退，
-## 召唤/替换/到格触发为二期）。
+## 剧本/演出事件 = 触发器（回合/死亡/开局/到格）+ 有序动作列表（移动/对话/转向/特效/撤退/
+## 召唤/替换）。到格触发 = 移动出口即时查（9 出口，见 main/ai_controller/ability_resolver/skill_executor）。
 ##
 ## 两层结构（同 Rules 先例）：
 ## - 静态层：事件归一化 / 触发匹配 / 校验——编辑器插件（二期事件页签）同源调用，零双实现；
@@ -102,7 +102,7 @@ static func match_trigger(ev: Dictionary, type: String, ctx: Dictionary) -> bool
 
 ## 事件校验：结构错误 + 引用图谱（unit_refs 提供时查 ref 已知性；空数组 = 跳过该项）。
 ## 返回错误描述列表（空 = 通过）。编辑器（二期）与启动自检共用。
-static func validate_events(events: Array, unit_refs: Array = [], dialog_ids: Array = []) -> Array[String]:
+static func validate_events(events: Array, unit_refs: Array = [], dialog_ids: Array = [], fx_ids: Array = []) -> Array[String]:
 	var errs: Array[String] = []
 	var known_refs := {}
 	for r: Variant in unit_refs:
@@ -110,6 +110,9 @@ static func validate_events(events: Array, unit_refs: Array = [], dialog_ids: Ar
 	var known_dlg := {}
 	for d: Variant in dialog_ids:
 		known_dlg[str(d)] = true
+	var known_fx := {}
+	for f: Variant in fx_ids:
+		known_fx[str(f)] = true
 	for i: int in events.size():
 		var ev: Dictionary = events[i]
 		var tag := "事件[%d](%s)" % [i, str(ev.get("id", "?"))]
@@ -164,14 +167,56 @@ static func validate_events(events: Array, unit_refs: Array = [], dialog_ids: Ar
 						errs.append("%s: fx 需要特效 id" % atag)
 					elif _norm_cells([ad3.get("cell", [])]).is_empty():
 						errs.append("%s: fx 需要 cell=[x,y]" % atag)
+				"summon":
+					var su_raw: Variant = (a as Dictionary).get("units", [])
+					var su: Array = su_raw if typeof(su_raw) == TYPE_ARRAY else []
+					if su.is_empty():
+						errs.append("%s: summon 需要非空 units 列表" % atag)
+					else:
+						var named := {}
+						for k2: int in su.size():
+							var ent: Variant = su[k2]
+							var etag := "%s 条目[%d]" % [atag, k2]
+							if typeof(ent) != TYPE_DICTIONARY:
+								errs.append("%s: 非字典" % etag)
+								continue
+							var ed: Dictionary = ent as Dictionary
+							if int(ed.get("x", -1)) < 0 or int(ed.get("y", -1)) < 0:
+								errs.append("%s: 缺合法 x/y" % etag)
+							if not ed.has("character") and not ed.has("class"):
+								errs.append("%s: 需要 character 或 class" % etag)
+							var sref := str(ed.get("ref", ""))
+							if sref != "":
+								if named.has(sref):
+									errs.append("%s: 与同动作内 ref '%s' 重名" % [etag, sref])
+								named[sref] = true
+								if not known_refs.is_empty() and known_refs.has(sref):
+									errs.append("%s: ref '%s' 与关卡单位重名" % [etag, sref])
+					var sfx := str((a as Dictionary).get("fx", ""))  # 缺省 death_smoke 是运行时口径，仅校验显式配置
+					if sfx != "" and not known_fx.is_empty() and not known_fx.has(sfx):
+						errs.append("%s: 特效表无此 id '%s'" % [atag, sfx])
+				"replace":
+					var rd: Dictionary = a as Dictionary
+					var rref := str(rd.get("ref", ""))
+					if rref == "":
+						errs.append("%s: replace 需要 ref" % atag)
+					elif not known_refs.is_empty() and not known_refs.has(rref):
+						errs.append("%s: 替换 ref '%s' 未在关卡单位中定义" % [atag, rref])
+					var with_raw2: Variant = rd.get("with", {})
+					if typeof(with_raw2) != TYPE_DICTIONARY or (with_raw2 as Dictionary).is_empty():
+						errs.append("%s: replace 需要非空 with 新单位条目" % atag)
+					elif not (with_raw2 as Dictionary).has("character") \
+							and not (with_raw2 as Dictionary).has("class"):
+						errs.append("%s: with 需要 character 或 class" % atag)
+					for ik: Variant in rd.get("inherit", []):
+						if not REPLACE_INHERIT_ALL.has(str(ik)):
+							errs.append("%s: inherit 未知键 '%s'" % [atag, str(ik)])
 				"retreat":
 					var rr := str((a as Dictionary).get("ref", ""))
 					if rr == "":
 						errs.append("%s: retreat 需要 ref" % atag)
 					elif not known_refs.is_empty() and not known_refs.has(rr):
 						errs.append("%s: 撤退 ref '%s' 未在关卡单位中定义" % [atag, rr])
-				"summon", "replace":
-					pass  # 二期动作：结构校验随二期落地
 	return errs
 
 
@@ -216,7 +261,7 @@ func setup_events(raw: Variant, unit_refs: Array = []) -> void:
 	_events = norm_events(raw)
 	_dialogs = _load_json_table(DIALOGS_PATH)
 	_fx_defs = _load_json_table(FX_PATH)
-	var errs := validate_events(_events, unit_refs, _dialogs.keys())
+	var errs := validate_events(_events, unit_refs, _dialogs.keys(), _fx_defs.keys())
 	for e: String in errs:
 		push_warning("关卡事件配置: " + e)
 
@@ -298,7 +343,11 @@ func _execute(ev: Dictionary) -> void:
 	event_finished.emit(str(ev.get("id", "")))
 
 
-## ---- 动作执行（一期：move/face/dialog/fx/retreat；summon/replace 二期） ----
+## ---- 动作执行（一期：move/face/dialog/fx/retreat；二期：summon/replace/到格触发） ----
+
+const REPLACE_INHERIT_ALL := ["hp_ratio", "mp", "buffs", "cooldowns", "action_marks"]
+const FACING_TO_DIR := {Unit.Facing.UP: "up", Unit.Facing.DOWN: "down",
+	Unit.Facing.LEFT: "left", Unit.Facing.RIGHT: "right"}
 
 func _run_action(a: Dictionary) -> void:
 	var delay := float(a.get("delay", 0.0))
@@ -315,8 +364,10 @@ func _run_action(a: Dictionary) -> void:
 			await _act_fx(a)
 		"retreat":
 			_act_retreat(a)
-		"summon", "replace":
-			push_warning("事件动作 '%s' 为二期内容，已跳过" % str(a.get("type", "")))
+		"summon":
+			_act_summon(a)
+		"replace":
+			_act_replace(a)
 		_:
 			push_warning("事件动作未知类型，已跳过: %s" % str(a))
 
@@ -389,16 +440,21 @@ func _act_dialog(a: Dictionary) -> void:
 
 ## 特效（方案 §4.5：fx.json 注册表；kind=scene 实例化场景，kind=proc 调 BattleVFX 程序化函数）
 func _act_fx(a: Dictionary) -> void:
-	var fid := str(a.get("fx", ""))
-	var def: Variant = _fx_defs.get(fid, null)
-	if def == null or typeof(def) != TYPE_DICTIONARY:
-		push_warning("事件 fx 未知特效 id '%s'，跳过" % fid)
-		return
 	var cells := _norm_cells([a.get("cell", [])])
 	if cells.is_empty():
 		push_warning("事件 fx 缺合法 cell，跳过")
 		return
-	var pos: Vector2 = main.board.grid_to_world(cells[0])
+	await _play_fx(str(a.get("fx", "")), cells[0], float(a.get("scale", 1.0)),
+		bool(a.get("wait", false)), float(a.get("duration", 1.0)))
+
+
+## 特效播放公共口（_act_fx 与 summon 出生烟团共用；未知 id/坏场景告警跳过，不中断队列）
+func _play_fx(fx_id: String, cell: Vector2i, scale := 1.0, wait := false, duration := 1.0) -> void:
+	var def: Variant = _fx_defs.get(fx_id, null)
+	if def == null or typeof(def) != TYPE_DICTIONARY:
+		push_warning("事件 fx 未知特效 id '%s'，跳过" % fx_id)
+		return
+	var pos: Vector2 = main.board.grid_to_world(cell)
 	var d: Dictionary = def as Dictionary
 	match str(d.get("kind", "scene")):
 		"scene":
@@ -409,15 +465,113 @@ func _act_fx(a: Dictionary) -> void:
 			var node: Node2D = scene.instantiate()
 			main.add_child(node)
 			node.global_position = pos
-			node.scale = Vector2.ONE * float(a.get("scale", 1.0))
-			if bool(a.get("wait", false)):
-				await get_tree().create_timer(float(a.get("duration", 1.0))).timeout
+			node.scale = Vector2.ONE * scale
+			if wait:
+				await get_tree().create_timer(duration).timeout
 		"proc":
 			var fn := str(d.get("proc", ""))
 			if main.vfx != null and main.vfx.has_method(fn):
 				Callable(main.vfx, fn).call(pos)
 			else:
 				push_warning("事件 fx 程序化函数不可用 '%s'" % fn)
+
+
+## 召唤（方案 §4.4：units[] 条目 = 开局 units[] schema 子集，_spawn_unit/UnitFactory.spawn 原样消费；
+## 出生校验复用（界内/可通过/无占用），非法落点跳过该条目不中断队列；fx 缺省 death_smoke 出生烟团，"" 关闭）
+func _act_summon(a: Dictionary) -> void:
+	var raw: Variant = a.get("units", [])
+	var entries: Array = raw if typeof(raw) == TYPE_ARRAY else []
+	if entries.is_empty():
+		push_warning("事件 summon units 为空，跳过")
+		return
+	var spawned: Array[Unit] = []
+	for item: Variant in entries:
+		if typeof(item) != TYPE_DICTIONARY:
+			push_warning("事件 summon 条目非字典，跳过: %s" % str(item))
+			continue
+		var udata: Dictionary = (item as Dictionary).duplicate()
+		var ref := str(udata.get("ref", ""))
+		if ref != "" and _find_unit(ref) != null:
+			push_warning("事件 summon ref '%s' 与场上单位重名，跳过该条目" % ref)
+			continue
+		var u: Unit = main._spawn_unit(udata, false)
+		if u == null:
+			push_warning("事件 summon 出生点非法，跳过该条目: %s" % str(udata))
+			continue
+		spawned.append(u)
+	var fx_id := str(a.get("fx", "death_smoke"))
+	if fx_id != "":
+		for su: Unit in spawned:
+			_play_fx(fx_id, su.anchor_cell())
+
+
+## 替换（方案 §4.7：with 建新单位（落点/朝向/阵营缺省继承原位，显式给则覆盖）→ inherit 拷贝状态 →
+## units 数组原位换引用保序 → 旧单位出列。出生占位：先摘旧单位再 spawn（同格出生校验），失败还原摘除）
+func _act_replace(a: Dictionary) -> void:
+	var old := _resolve_unit(str(a.get("ref", "")))
+	if old == null:
+		return
+	var with_raw: Variant = a.get("with", {})
+	if typeof(with_raw) != TYPE_DICTIONARY or (with_raw as Dictionary).is_empty():
+		push_warning("事件 replace 缺 with 新单位条目，跳过")
+		return
+	var idx := main.units.find(old)
+	if idx < 0:
+		push_warning("事件 replace：ref 单位不在 main.units，跳过")
+		return
+	var udata: Dictionary = (with_raw as Dictionary).duplicate()
+	var anchor := old.anchor_cell()
+	if not udata.has("x"):
+		udata["x"] = anchor.x
+	if not udata.has("y"):
+		udata["y"] = anchor.y
+	if not udata.has("dir"):
+		udata["dir"] = str(FACING_TO_DIR.get(old.facing, "down"))
+	if not udata.has("team"):
+		udata["team"] = old.team
+	main.units.erase(old)  # 释放同格占位（出生校验），spawn 成功后原位插回保序
+	var new_u := main._spawn_unit(udata, false)
+	if new_u == null:
+		main.units.insert(idx, old)  # 出生非法：还原摘除，事件继续
+		push_warning("事件 replace 新单位出生非法，已还原旧单位，跳过")
+		return
+	main.units.erase(new_u)
+	main.units.insert(idx, new_u)
+	_inherit_state(old, new_u, a.get("inherit", REPLACE_INHERIT_ALL))
+	old.queue_free()
+	if main.threat_zone_on:
+		main._update_threat_cells()  # 单位面板变了威胁区重铺（同 _retreat_unit 口径）
+
+
+## 替换状态继承（方案 §4.7 inherit 五键；缺省全继承，[] = 全新状态；buff 定义失效的自动清）
+func _inherit_state(old: Unit, new_u: Unit, raw_inherit: Variant) -> void:
+	var keys: Array = REPLACE_INHERIT_ALL if typeof(raw_inherit) != TYPE_ARRAY else raw_inherit
+	for k: Variant in keys:
+		match str(k):
+			"hp_ratio":  # 比例继承：换职业后血量体验连续（clamp 1..新上限——替换不落死单位）
+				var ratio := float(old.hp) / float(maxi(1, old.max_hp))
+				new_u.hp = clampi(int(round(ratio * new_u.max_hp)), 1, new_u.max_hp)
+				new_u._refresh_hp_bar()
+			"mp":
+				new_u.mp = clampi(old.mp, 0, new_u.max_mp)
+				new_u._refresh_mp_bar()
+			"buffs":
+				var kept: Array = []
+				for b: Variant in old.buffs:
+					var bid := str(b.get("id", "")) if typeof(b) == TYPE_DICTIONARY else str(b.id)
+					if main.buff_defs.has(bid):
+						kept.append(b)  # 旧单位随后出列，实例直接迁移（BattleBuff 无单位回指）
+				new_u.buffs = kept
+				new_u.refresh_buff_marks()
+				new_u.buffs_changed.emit(new_u)
+			"cooldowns":
+				new_u.cooldowns = old.cooldowns.duplicate()
+			"action_marks":  # moved/moved_cells/突击移动态/奇袭待授予（方案 §4.7 口径）
+				new_u.moved = old.moved
+				new_u.moved_cells = old.moved_cells
+				new_u.canto = old.canto
+				new_u.raid_grant_pending = old.raid_grant_pending
+				new_u.refresh_tint()
 
 
 ## 撤退（方案 §4.6：演出性离场，判负口径 = 阵亡，副作用 ≠ 阵亡——本体在 main._retreat_unit）
@@ -432,8 +586,17 @@ func _resolve_unit(ref: String) -> Unit:
 	if ref == "":
 		push_warning("事件动作缺 ref，跳过")
 		return null
+	var u := _find_unit(ref)
+	if u == null:
+		push_warning("事件动作找不到单位 ref '%s'，跳过" % ref)
+	return u
+
+
+## 安静查找（summon 重名检查等"存在性判断"用——_resolve_unit 缺参会告警，不适合当纯查询）
+func _find_unit(ref: String) -> Unit:
+	if ref == "":
+		return null
 	for u: Unit in main.units:
 		if is_instance_valid(u) and u.ref_id == ref:
 			return u
-	push_warning("事件动作找不到单位 ref '%s'，跳过" % ref)
 	return null

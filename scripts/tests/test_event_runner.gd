@@ -6,6 +6,8 @@ extends SceneTree
 ##   场景② 运行时集成（Map1001 真实开局）：move/face/fx/retreat 动作执行 + busy 自管；
 ##          once 落账；unit_died 入队→drain 播出；dialog auto 模式不挂起
 ##   场景③ 存档/悔棋（拍板 ⑤）：events_fired 进序列化出口；apply 旧快照后 fired 回滚、事件可重触发
+##   场景④ 二期：summon（合法出生/占用跳过/出生烟团）/ replace（落点朝向继承/hp_ratio/
+##          action_marks/数组保序/inherit []）/ unit_reached_cell（不入格拒绝/落格入队播出）
 ##
 ## 运行：
 ##   D:\Godot_v4.7.2-stable_win64_console.exe --headless --path D:\game-01 -s res://scripts/tests/test_event_runner.gd
@@ -33,6 +35,7 @@ func _run() -> void:
 	_test_static_layer()
 	await _test_runtime_actions()
 	await _test_save_undo_semantics()
+	await _test_summon_replace_reach()
 	print("关卡事件测试：%s，%d 项通过" % ["全绿" if failures == 0 else "有失败", checks - failures])
 	quit(1 if failures > 0 else 0)
 
@@ -103,6 +106,54 @@ func _test_static_layer() -> void:
 		{"id": "ok", "trigger": {"type": "turn_start", "team": "player", "turn": 1},
 			"actions": [{"type": "dialog", "dialog": "dlg_ok"}, {"type": "retreat", "ref": "u1"}]},
 	], ["u1"], ["dlg_ok"]).is_empty(), "① 合法配置零错误")
+
+	# validate_events（二期）：summon / replace 结构校验 + fx 引用图谱
+	var errs2: Array[String] = EventRunner.validate_events([
+		{"id": "s1", "trigger": {"type": "level_start"}, "actions": [{"type": "summon"}]},
+		{"id": "s2", "trigger": {"type": "level_start"},
+			"actions": [{"type": "summon", "units": [{"class": "x"}]}]},
+		{"id": "s3", "trigger": {"type": "level_start"},
+			"actions": [{"type": "summon", "units": [{"x": 1, "y": 2}]}]},
+		{"id": "s4", "trigger": {"type": "level_start"},
+			"actions": [{"type": "summon", "units": [
+				{"x": 1, "y": 2, "class": "a", "ref": "dup"},
+				{"x": 3, "y": 4, "class": "b", "ref": "dup"}]}]},
+		{"id": "s5", "trigger": {"type": "level_start"},
+			"actions": [{"type": "summon", "units": [{"x": 1, "y": 2, "class": "a", "ref": "sumx"}],
+				"fx": "no_such_fx"}]},
+		{"id": "s6", "trigger": {"type": "level_start"},
+			"actions": [{"type": "summon", "units": [{"x": 1, "y": 2, "class": "a", "ref": "u1"}]}]},
+		{"id": "r1", "trigger": {"type": "level_start"},
+			"actions": [{"type": "replace", "with": {"class": "a"}}]},
+		{"id": "r2", "trigger": {"type": "level_start"},
+			"actions": [{"type": "replace", "ref": "ghost", "with": {"class": "a"}}]},
+		{"id": "r3", "trigger": {"type": "level_start"},
+			"actions": [{"type": "replace", "ref": "u1"}]},
+		{"id": "r4", "trigger": {"type": "level_start"},
+			"actions": [{"type": "replace", "ref": "u1", "with": {"level": 3}}]},
+		{"id": "r5", "trigger": {"type": "level_start"},
+			"actions": [{"type": "replace", "ref": "u1", "with": {"class": "a"},
+				"inherit": ["hp_ratio", "nope"]}]},
+	], ["u1"], [], ["smoke_ok"])
+	_check(errs2.size() == 11, "① summon/replace 校验命中 11 处（实际 %d）" % errs2.size())
+	var joined2 := "; ".join(errs2)
+	_check(joined2.contains("summon 需要非空 units"), "① 校验含 summon 空列表")
+	_check(joined2.contains("缺合法 x/y"), "① 校验含 summon 条目缺坐标")
+	_check(joined2.contains("需要 character 或 class"), "① 校验含 summon/replace 条目缺单位来源")
+	_check(joined2.contains("与同动作内 ref 'dup' 重名"), "① 校验含 summon 动作内重名")
+	_check(joined2.contains("特效表无此 id 'no_such_fx'"), "① 校验含 summon fx 未知")
+	_check(joined2.contains("与关卡单位重名"), "① 校验含 summon ref 撞关卡单位")
+	_check(joined2.contains("replace 需要 ref"), "① 校验含 replace 缺 ref")
+	_check(joined2.contains("替换 ref 'ghost' 未在关卡单位中定义"), "① 校验含 replace ref 未知")
+	_check(joined2.contains("replace 需要非空 with"), "① 校验含 replace 缺 with")
+	_check(joined2.contains("inherit 未知键 'nope'"), "① 校验含 inherit 未知键")
+	_check(EventRunner.validate_events([
+		{"id": "ok2", "trigger": {"type": "unit_reached_cell", "cells": [[1, 2]]},
+			"actions": [
+				{"type": "summon", "units": [{"x": 1, "y": 2, "class": "a", "ref": "newbie"}]},
+				{"type": "replace", "ref": "u1", "with": {"class": "b"}},
+			]},
+	], ["u1"], [], ["death_smoke"]).is_empty(), "① summon/replace 合法配置零错误")
 
 	# norm_dialog_lines：side 清洗 / show_portrait 缺省
 	var lines: Array = EventRunner.norm_dialog_lines([
@@ -286,3 +337,101 @@ func _test_save_undo_semantics() -> void:
 	_check(m.event_runner.fired_list().size() == 2, "③ restore_fired 读档还原")
 	m.event_runner.restore_fired([])
 	_check(m.event_runner.fired_list().is_empty(), "③ restore_fired 清空")
+
+
+# ============================================================================
+# 场景④ 二期：summon / replace / unit_reached_cell（2026-11-28）
+# ============================================================================
+
+func _find_free_cell() -> Vector2i:
+	for y in range(m.board.grid_height):
+		for x in range(m.board.grid_width):
+			var c := Vector2i(x, y)
+			if Rules.birth_valid(c, 1, m.board, m.units):
+				return c
+	return Vector2i(-1, -1)
+
+
+func _test_summon_replace_reach() -> void:
+	var cell := _find_free_cell()
+	_check(cell.x >= 0, "④ 召唤目标空格存在 %s" % cell)
+	var actor: Unit = null
+	for u: Unit in m.units:
+		if is_instance_valid(u) and u.team == "enemy" and u.hp > 0 and not u.dying:
+			actor = u
+			break
+	_check(actor != null, "④ 敌方演员就位")
+	if cell.x < 0 or actor == null:
+		return
+	actor.ref_id = "actor_s"
+	var occupied: Vector2i = actor.anchor_cell()
+	var kids: int = _count_fx_at(cell)
+	var n_units: int = m.units.size()
+
+	# unit_reached_cell：不在格不入队；落格（位移口径）后入队 → drain 播出
+	m.event_runner.setup_events([
+		{"id": "evt_reach", "trigger": {"type": "unit_reached_cell", "cells": [[cell.x, cell.y]]},
+			"actions": [{"type": "face", "ref": "actor_s", "dir": "up"}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_unit_settled(actor)
+	_check(m.event_runner.is_idle(), "④ 未入格不触发")
+	actor.position = m.board.grid_to_world(cell)
+	m.event_runner.notify_unit_settled(actor)
+	_check(not m.event_runner.is_idle(), "④ 到格入队")
+	await m.event_runner.drain()
+	_check(actor.facing == Unit.Facing.UP, "④ reached_cell 触发 face 动作")
+	_check(m.event_runner.fired_list().has("evt_reach"), "④ once 落账 evt_reach")
+	actor.position = m.board.grid_to_world(occupied)  # 挪回，腾出召唤格
+
+	# summon：合法条目出生（ActorID 命名 + 出生烟团），占用落点条目跳过不中断队列
+	# （setup_events 整表替换，分阶段注入——同触发器的多个事件一次 notify 会全部入队）
+	m.event_runner.setup_events([
+		{"id": "evt_sum", "trigger": {"type": "turn_end", "team": "player"},
+			"actions": [{"type": "summon", "units": [
+				{"class": "sword_warden", "team": "enemy", "x": cell.x, "y": cell.y, "ref": "sum_a"},
+				{"class": "sword_warden", "team": "enemy", "x": occupied.x, "y": occupied.y, "ref": "sum_b"}]}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_turn("player", "end")
+	await m.event_runner.drain()
+	_check(m.units.size() == n_units + 1, "④ summon 只入列合法条目（+1）")
+	var sum_a := _by_ref("sum_a")
+	_check(sum_a != null, "④ sum_a 出生且 ref 命名")
+	_check(_by_ref("sum_b") == null, "④ sum_b 占用落点跳过")
+	_check(_count_fx_at(cell) == kids + 1, "④ 出生烟团（fx 缺省 death_smoke）")
+
+	# replace 缺省全继承：落点/朝向继承原位 + hp 比例 + action_marks + 数组原位保序
+	sum_a.hp = maxi(1, sum_a.max_hp * 3 / 10)
+	sum_a.moved = true
+	var idx_a: int = m.units.find(sum_a)
+	var ratio := float(sum_a.hp) / float(sum_a.max_hp)
+	m.event_runner.setup_events([
+		{"id": "evt_rep", "trigger": {"type": "turn_end", "team": "player"},
+			"actions": [{"type": "replace", "ref": "sum_a",
+				"with": {"class": "sword_warden", "ref": "rep_a"}}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_turn("player", "end")
+	await m.event_runner.drain()
+	var rep_a := _by_ref("rep_a")
+	_check(rep_a != null and _by_ref("sum_a") == null, "④ replace：新 ref 生效旧 ref 失效")
+	_check(m.board.world_to_grid(rep_a.position) == cell, "④ replace：落点继承原位")
+	_check(m.units.find(rep_a) == idx_a, "④ replace：units 数组原位保序")
+	_check(absf(float(rep_a.hp) / float(rep_a.max_hp) - ratio) < 0.05, "④ replace：hp_ratio 比例继承")
+	_check(rep_a.moved, "④ replace：action_marks 继承 moved")
+
+	# replace inherit [] = 全新状态（同链二次替换：rep_a → rep_b）
+	m.event_runner.setup_events([
+		{"id": "evt_rep2", "trigger": {"type": "turn_end", "team": "player"},
+			"actions": [{"type": "replace", "ref": "rep_a",
+				"with": {"class": "sword_warden", "ref": "rep_b"}, "inherit": []}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_turn("player", "end")
+	await m.event_runner.drain()
+	var rep_b := _by_ref("rep_b")
+	_check(rep_b != null and _by_ref("rep_a") == null, "④ inherit []：二次替换生效")
+	_check(rep_b.hp == rep_b.max_hp and not rep_b.moved,
+		"④ replace inherit [] = 全新状态")
+	_check(not m.busy, "④ 全链 drain 后 busy 还原 false")
