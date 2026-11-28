@@ -18,7 +18,7 @@ const DIALOGS_PATH := "res://data/dialogs.json"
 const FX_PATH := "res://data/fx.json"
 
 const TRIGGER_TYPES := ["level_start", "turn_start", "turn_end", "unit_died", "unit_reached_cell"]
-const ACTION_TYPES := ["move", "dialog", "face", "summon", "fx", "retreat", "replace"]
+const ACTION_TYPES := ["move", "dialog", "face", "summon", "fx", "retreat", "replace", "camera"]
 const DIR_VECTORS := {"left": Vector2i(-1, 0), "right": Vector2i(1, 0),
 	"up": Vector2i(0, -1), "down": Vector2i(0, 1)}
 
@@ -29,6 +29,7 @@ var _fired: Dictionary = {}        # 已触发事件 id -> true（once 落账；
 var _pending: Array = []           # 待执行事件队列（FIFO；同帧多个按声明顺序）
 var _dialogs: Dictionary = {}      # 对话表 data/dialogs.json（id -> {"lines": [...]}）
 var _fx_defs: Dictionary = {}       # 特效注册表 data/fx.json（id -> 定义）
+var _cam_baseline: Dictionary = {}  # 事件内首个镜头动作的机位基线（camera restore 回位用，_execute 开头清空）
 
 signal event_finished(id: String)
 
@@ -217,6 +218,15 @@ static func validate_events(events: Array, unit_refs: Array = [], dialog_ids: Ar
 						errs.append("%s: retreat 需要 ref" % atag)
 					elif not known_refs.is_empty() and not known_refs.has(rr):
 						errs.append("%s: 撤退 ref '%s' 未在关卡单位中定义" % [atag, rr])
+				"camera":
+					var cd: Dictionary = a as Dictionary
+					if not bool(cd.get("restore", false)) \
+							and _norm_cells([cd.get("cell", [])]).is_empty():
+						errs.append("%s: camera 需要 cell=[x,y]（restore 回位除外）" % atag)
+					elif float(cd.get("zoom", 0.0)) < 0.0:
+						errs.append("%s: camera zoom 不能为负（0/省略 = 保持缩放）" % atag)
+					elif float(cd.get("duration", 0.5)) < 0.0:
+						errs.append("%s: camera duration 不能为负" % atag)
 	return errs
 
 
@@ -333,6 +343,7 @@ func drain() -> void:
 func _execute(ev: Dictionary) -> void:
 	var prev_busy := main.busy
 	main.busy = true
+	_cam_baseline = {}  # 镜头基线按事件重置：跨事件的 restore 不串机位
 	for a: Variant in ev.get("actions", []):
 		if typeof(a) != TYPE_DICTIONARY:
 			continue
@@ -368,6 +379,8 @@ func _run_action(a: Dictionary) -> void:
 			_act_summon(a)
 		"replace":
 			_act_replace(a)
+		"camera":
+			await _act_camera(a)
 		_:
 			push_warning("事件动作未知类型，已跳过: %s" % str(a))
 
@@ -580,6 +593,60 @@ func _act_retreat(a: Dictionary) -> void:
 	if u == null:
 		return
 	main._retreat_unit(u, str(a.get("fx", "")))
+
+
+## 镜头移动（对话演出用：cell 目标格居中 + 可选 zoom 绝对缩放 + duration 补间秒数（缺省 0.5）；
+## restore: true = 回到本事件首次镜头动作前的机位/缩放——speaker A → speaker B → 回位剧本，无基线跳过）。
+## 机位口径照抄 main._camera_push_toward：锚定目标点屏幕位置变焦不变 + 目标缩放口径钳硬边距 +
+## 落点保持（_camera_hold，弹回不拖走）。busy 期输入冻结，无手动接管竞争；既有聚焦/推镜补间先杀防双补间
+func _act_camera(a: Dictionary) -> void:
+	if main.camera == null or main.board == null:
+		push_warning("事件 camera：镜头/棋盘不可用，跳过")
+		return
+	var duration := maxf(float(a.get("duration", 0.5)), 0.0)
+	var wait := bool(a.get("wait", true))
+	if bool(a.get("restore", false)):
+		if _cam_baseline.is_empty():
+			push_warning("事件 camera restore：本事件无镜头基线，跳过")
+			return
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(main.camera, "position", _cam_baseline["pos"], duration) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(main.camera, "zoom", _cam_baseline["zoom"], duration) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if wait:
+			await tw.finished
+		return
+	if _cam_baseline.is_empty():  # 每事件首次镜头动作采集基线（跨事件不串）
+		_cam_baseline = {"pos": main.camera.position, "zoom": main.camera.zoom}
+	var cells := _norm_cells([a.get("cell", [])])
+	if cells.is_empty():
+		push_warning("事件 camera 缺合法 cell，跳过")
+		return
+	var world: Vector2 = main.board.grid_to_world(cells[0])
+	var vp := main.get_viewport_rect().size
+	var target_zoom: Vector2 = main.camera.zoom
+	var zv := float(a.get("zoom", 0.0))
+	if zv > 0.0:
+		var zc := clampf(zv, Main.ZOOM_MIN, Main.ZOOM_MAX)
+		target_zoom = Vector2(zc, zc)
+	var screen := (world - main.camera.position) * main.camera.zoom + vp / 2.0
+	var target_pos := world - (screen - vp / 2.0) / target_zoom  # 锚定目标格：变焦时其屏幕位置不变
+	var hard: Array = main._camera_edge_limits(
+		Vector2(Main.CAMERA_EDGE_HARD_PX, Main.CAMERA_EDGE_HARD_PX) / target_zoom, target_zoom)
+	target_pos = target_pos.clamp(hard[0], hard[1])
+	main._kill_focus_tween()  # 杀掉进行中的聚焦/推镜补间（预告落点保持等），防双补间打架
+	main._camera_hold = true
+	var tw2 := create_tween()
+	tw2.set_parallel(true)
+	tw2.tween_property(main.camera, "position", target_pos, duration) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if not target_zoom.is_equal_approx(main.camera.zoom):
+		tw2.tween_property(main.camera, "zoom", target_zoom, duration) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if wait:
+		await tw2.finished
 
 
 func _resolve_unit(ref: String) -> Unit:

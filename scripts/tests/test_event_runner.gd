@@ -36,6 +36,7 @@ func _run() -> void:
 	await _test_runtime_actions()
 	await _test_save_undo_semantics()
 	await _test_summon_replace_reach()
+	await _test_camera_action()
 	print("关卡事件测试：%s，%d 项通过" % ["全绿" if failures == 0 else "有失败", checks - failures])
 	quit(1 if failures > 0 else 0)
 
@@ -435,3 +436,72 @@ func _test_summon_replace_reach() -> void:
 	_check(rep_b.hp == rep_b.max_hp and not rep_b.moved,
 		"④ replace inherit [] = 全新状态")
 	_check(not m.busy, "④ 全链 drain 后 busy 还原 false")
+
+
+# ============================================================================
+# 场景⑤ 镜头动作 camera（2026-11-28 对话演出：cell 居中 + zoom + restore 回位）
+# 基线口径 = 每事件首次镜头动作前采集（_execute 开头清空），restore 只还原本事件内的镜头移动
+# ============================================================================
+
+func _test_camera_action() -> void:
+	# 静态校验：camera 分支（cell 必填/zoom 非负/duration 非负，restore 免 cell）
+	var verrs: Array = EventRunner.validate_events(
+		[{"id": "e1", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera"}]}])
+	_check(verrs.size() == 1 and str(verrs[0]).contains("cell"), "⑤ 校验：camera 缺 cell 报错")
+	verrs = EventRunner.validate_events(
+		[{"id": "e2", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "cell": [1, 1], "zoom": -1.0}]}])
+	_check(verrs.size() == 1 and str(verrs[0]).contains("zoom"), "⑤ 校验：zoom 负数报错")
+	verrs = EventRunner.validate_events(
+		[{"id": "e3", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "cell": [1, 1], "duration": -0.5}]}])
+	_check(verrs.size() == 1 and str(verrs[0]).contains("duration"), "⑤ 校验：duration 负数报错")
+	verrs = EventRunner.validate_events(
+		[{"id": "e4", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "restore": true}]}])
+	_check(verrs.is_empty(), "⑤ 校验：restore 免 cell 通过")
+	if m == null or not is_instance_valid(m) or m.camera == null:
+		_check(false, "⑤ 复用主场景存在")
+		return
+	# 地图横向中段两格（远离边缘钳制区，锚定数学可精确断言）
+	var c1 := Vector2i(m.board.grid_width / 2 - 2, m.board.grid_height / 2)
+	var c2 := Vector2i(m.board.grid_width / 2 + 2, m.board.grid_height / 2)
+	var base_pos: Vector2 = m.camera.position
+	var zoom0: Vector2 = m.camera.zoom  # 动作启动时缩放（断言公式须用此刻值，drain 后已被补间改写）
+	var vp: Vector2 = m.get_viewport_rect().size
+	# 轮1：单事件推近 c1（zoom 1.5，wait 等补间播完）
+	m.event_runner.setup_events([
+		{"id": "evt_cam1", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "cell": [c1.x, c1.y], "zoom": 1.5, "duration": 0.02}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_level_start()
+	await m.event_runner.drain()
+	_check(is_equal_approx(m.camera.zoom.x, 1.5), "⑤ camera zoom=1.5 生效")
+	# 期望落点 = 锚定目标格 + 硬边距钳制（与执行器同一套公式，含 x 轴坍缩锁中的口径）
+	var world1: Vector2 = m.board.grid_to_world(c1)
+	var zt := Vector2(1.5, 1.5)
+	var scr: Vector2 = (world1 - base_pos) * zoom0 + vp / 2.0
+	var exp_pos: Vector2 = world1 - (scr - vp / 2.0) / zt
+	var hard: Array = m._camera_edge_limits(
+		Vector2(Main.CAMERA_EDGE_HARD_PX, Main.CAMERA_EDGE_HARD_PX) / zt, zt)
+	exp_pos = exp_pos.clamp(hard[0], hard[1])
+	_check(m.camera.position.distance_to(exp_pos) < 1.0, "⑤ camera c1 落点 = 锚定+钳制口径")
+	_check(m.camera.position.distance_to(base_pos) > 1.0, "⑤ camera 机位已离开原位置")
+	_check(m.event_runner.fired_list().has("evt_cam1"), "⑤ once 落账 evt_cam1")
+	var pos1: Vector2 = m.camera.position
+	# 轮2：同事件内 平移 c2（zoom 省略 = 保持）→ restore 回位（基线 = 本事件首个动作前 = pos1）
+	m.event_runner.setup_events([
+		{"id": "evt_cam2", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "cell": [c2.x, c2.y], "duration": 0.02},
+						{"type": "camera", "restore": true, "duration": 0.02}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_level_start()
+	await m.event_runner.drain()
+	_check(m.camera.position.distance_to(pos1) < 1.0,
+		"⑤ restore 回位 = 本事件首次镜头前机位（非跨事件基线）")
+	_check(is_equal_approx(m.camera.zoom.x, 1.5), "⑤ restore 不动缩放（基线 zoom 沿用轮1 后值）")
+	_check(not m.busy, "⑤ 镜头链 drain 后 busy 还原 false")
+

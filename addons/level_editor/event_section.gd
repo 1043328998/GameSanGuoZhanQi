@@ -13,7 +13,7 @@ const EventData = preload("res://addons/level_editor/event_data.gd")
 const TRIGGER_SPECS := [["level_start", "开局"], ["turn_start", "回合开始"],
 	["turn_end", "回合结束"], ["unit_died", "单位阵亡"], ["unit_reached_cell", "抵达格子"]]
 const ACTION_SPECS := [["move", "移动"], ["face", "转向"], ["dialog", "对话"],
-	["summon", "召唤"], ["fx", "特效"], ["retreat", "撤退"], ["replace", "替换"]]
+	["summon", "召唤"], ["fx", "特效"], ["retreat", "撤退"], ["replace", "替换"], ["camera", "镜头"]]
 const DIR_SPECS := [["down", "下"], ["up", "上"], ["left", "左"], ["right", "右"]]
 const INHERIT_KEYS := [["hp_ratio", "血量比例"], ["mp", "法力"], ["buffs", "增益"],
 	["cooldowns", "冷却"], ["action_marks", "行动标记"]]
@@ -481,6 +481,10 @@ func _act_brief(a: Dictionary) -> String:
 			return str(a.get("ref", ""))
 		"replace":
 			return "%s→新单位" % str(a.get("ref", ""))
+		"camera":
+			if bool(a.get("restore", false)):
+				return "回位"
+			return "%s z%s" % [str(a.get("cell", [])), str(a.get("zoom", 0))]
 	return ""
 
 
@@ -508,6 +512,10 @@ func _on_add_action(ev: Dictionary, atype: String) -> void:
 		"replace":
 			a["ref"] = _first_unit_ref()
 			a["with"] = _default_with_entry()
+		"camera":
+			a["cell"] = [0, 0]
+			a["duration"] = 0.5
+			a["wait"] = true
 	acts.append(a)
 	_act_i = acts.size() - 1
 	_sum_i = 0
@@ -592,6 +600,21 @@ func _rebuild_action_form() -> void:
 			_act_form.add_child(_ref_row("原单位", a, "ref"))
 			_act_form.add_child(_with_row(a))
 			_act_form.add_child(_inherit_row(a))
+		"camera":
+			var cell_row := _cell_row("目标格", a, "cell")
+			var zoom_row := _num_row("缩放(0=不变)", a, "zoom", 0.0, 2.5, 0.05)
+			var restoring := bool(a.get("restore", false))
+			cell_row.visible = not restoring
+			zoom_row.visible = not restoring
+			_act_form.add_child(cell_row)
+			_act_form.add_child(zoom_row)
+			_act_form.add_child(_num_row("补间秒", a, "duration", 0.0, 10.0, 0.05))
+			_act_form.add_child(_bool_row("等待播完", a, "wait"))
+			var restore := _bool_row("回位(还原本事件首次镜头前机位)", a, "restore")
+			restore.toggled.connect(func(on: bool) -> void:
+				cell_row.visible = not on
+				zoom_row.visible = not on)
+			_act_form.add_child(restore)
 	_updating = false
 
 

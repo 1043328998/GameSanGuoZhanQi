@@ -26,10 +26,12 @@
         { "type": "dialog", "dialog": "dlg_ch1_ambush" },
         { "type": "move", "ref": "boss_zhangqi", "to": [8, 3] },
         { "type": "face", "ref": "boss_zhangqi", "dir": "left" },
+        { "type": "camera", "cell": [8, 3], "zoom": 1.4, "duration": 0.5 },
         { "type": "dialog", "lines": [
             { "side": "right", "speaker": "张奇", "portrait": "大将军·张奇", "text": "哼，来得正好。" },
             { "side": "left", "speaker": "胡敌", "portrait": "左将军·胡敌", "text": "全军，准备迎战！" }
-        ] }
+        ] },
+        { "type": "camera", "restore": true, "duration": 0.5 }
       ]
     },
     {
