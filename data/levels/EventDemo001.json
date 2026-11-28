@@ -1,0 +1,59 @@
+{
+  "name": "事件演出演示",
+  "scenes": [
+    "res://assets/scenes/BattleSence0001_scene.json"
+  ],
+  "objectives": {
+    "victory": "objective.eliminate_all",
+    "defeat": "objective.all_wiped",
+    "turn_limit": 0,
+    "must_survive": [],
+    "win": { "type": "eliminate_all" },
+    "lose": { "type": "all_wiped" }
+  },
+  "units": [
+    { "character": "chr_hudi", "team": "player", "x": 3, "y": 5, "dir": "right", "size": 1, "ref": "hero_hudi" },
+    { "character": "chr_zhangqi", "team": "enemy", "x": 10, "y": 2, "dir": "left", "size": 1, "ref": "boss_zhangqi" },
+    { "character": "chr_bow_soldier", "team": "enemy", "x": 12, "y": 5, "dir": "left", "size": 1, "ref": "guard_bow" },
+    { "character": "chr_heavy_guard", "team": "enemy", "x": 12, "y": 7, "dir": "left", "size": 1, "ref": "guard_heavy" }
+  ],
+  "events": [
+    {
+      "id": "evt_demo_opening",
+      "trigger": { "type": "level_start" },
+      "once": true,
+      "actions": [
+        { "type": "dialog", "dialog": "dlg_ch1_ambush" },
+        { "type": "move", "ref": "boss_zhangqi", "to": [8, 3] },
+        { "type": "face", "ref": "boss_zhangqi", "dir": "left" },
+        { "type": "dialog", "lines": [
+            { "side": "right", "speaker": "张奇", "portrait": "大将军·张奇", "text": "哼，来得正好。" },
+            { "side": "left", "speaker": "胡敌", "portrait": "左将军·胡敌", "text": "全军，准备迎战！" }
+        ] }
+      ]
+    },
+    {
+      "id": "evt_demo_boss_down",
+      "trigger": { "type": "unit_died", "ref": "boss_zhangqi" },
+      "once": true,
+      "actions": [
+        { "type": "fx", "fx": "death_smoke", "cell": [12, 5] },
+        { "type": "dialog", "auto": 1.2, "lines": [
+            { "speaker": "", "text": "（张郃倒下，敌阵大乱……）" },
+            { "side": "left", "speaker": "胡敌", "portrait": "左将军·胡敌", "text": "趁现在，一鼓作气！" }
+        ] }
+      ]
+    },
+    {
+      "id": "evt_demo_cleanup",
+      "trigger": { "type": "turn_start", "team": "player", "turn": 2 },
+      "once": true,
+      "actions": [
+        { "type": "retreat", "ref": "guard_bow", "fx": "death_smoke" },
+        { "type": "dialog", "auto": 1.2, "lines": [
+            { "text": "（残余弓兵见势不妙，撤退了。）" }
+        ] }
+      ]
+    }
+  ]
+}

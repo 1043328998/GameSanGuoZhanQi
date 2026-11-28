@@ -1,0 +1,13 @@
+{
+  "dlg_ch1_ambush": {
+    "lines": [
+      { "side": "left", "speaker": "胡敌", "portrait": "左将军·胡敌",
+        "text": "前方有埋伏，小心推进。" },
+      { "side": "right", "speaker": "张奇", "portrait": "大将军·张奇",
+        "text": "全军止步，弓手上前探查。" },
+      { "text": "（山谷中传来一阵异响……）" },
+      { "side": "left", "speaker": "胡敌", "show_portrait": false,
+        "text": "（胡敌抬手示意停步）" }
+    ]
+  }
+}

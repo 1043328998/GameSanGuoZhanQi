@@ -1,0 +1,3 @@
+{
+  "death_smoke": { "kind": "scene", "scene": "res://scenes/death_fx.tscn" }
+}
