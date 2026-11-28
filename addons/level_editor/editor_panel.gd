@@ -74,6 +74,7 @@ var _obj_win_all: OptionButton    # reach_cell：全部占据 / 任一抵达
 # 战役行（2026-11-21 批次）：登记到 campaign.json（末章，幂等）+ 本关奖励角色编辑（直写 campaign.json）
 var _campaign_row: HBoxContainer
 var _campaign_register_btn: Button
+var _campaign_unregister_btn: Button  # 取消登记：从 campaign.json 移除本关（幂等）
 var _campaign_state: Label
 var _auto_register_check: CheckButton  # 「保存时自动登记」开关：勾选后保存成功即登记（幂等），状态存 EditorSettings
 var _reward_first: LineEdit       # 首通奖励：角色 id，逗号分隔
@@ -149,6 +150,8 @@ var _resize_dlg: ConfirmationDialog
 var _resize_label: Label
 var _remove_scene_dlg: ConfirmationDialog
 var _remove_scene_label: Label
+var _unregister_dlg: ConfirmationDialog  # 取消登记确认（防误点把正式关移出战役）
+var _unregister_label: Label
 var _pending_scene_remove := -1
 var _back_confirmed := false       # 场景页→关卡页切换的保存确认状态
 
@@ -407,6 +410,11 @@ func _build_ui() -> void:
 	_campaign_register_btn.tooltip_text = "把关卡路径追加到 campaign.json 末章（幂等；v1 旧格式自动升级 v2）"
 	_campaign_register_btn.pressed.connect(_on_campaign_register)
 	_campaign_row.add_child(_campaign_register_btn)
+	_campaign_unregister_btn = Button.new()
+	_campaign_unregister_btn.text = "取消登记"
+	_campaign_unregister_btn.tooltip_text = "从 campaign.json 移除本关（末章/extras 内的本关节点，幂等；测试关用完即删）。奖励随节点一并移除"
+	_campaign_unregister_btn.pressed.connect(_on_campaign_unregister)
+	_campaign_row.add_child(_campaign_unregister_btn)
 	_campaign_state = Label.new()
 	_campaign_row.add_child(_campaign_state)
 	_auto_register_check = CheckButton.new()
@@ -621,6 +629,12 @@ func _build_ui() -> void:
 	_remove_scene_dlg.add_child(_remove_scene_label)
 	_remove_scene_dlg.confirmed.connect(_on_scene_remove_confirmed)
 	add_child(_remove_scene_dlg)
+	_unregister_dlg = ConfirmationDialog.new()
+	_unregister_dlg.title = "取消登记"
+	_unregister_label = Label.new()
+	_unregister_dlg.add_child(_unregister_label)
+	_unregister_dlg.confirmed.connect(_on_campaign_unregister_confirmed)
+	add_child(_unregister_dlg)
 	# 初始页签态
 	_rebuild_mode_opt()
 	_apply_doc_type_ui()
@@ -927,8 +941,8 @@ func _on_dialog_table_pressed() -> void:
 		_dlg_window.size = Vector2i(560, 540)
 		_dlg_window.close_requested.connect(func() -> void: _dlg_window.hide())
 		var sc := ScrollContainer.new()
-		sc.size_flags_horizontal = SIZE_EXPAND_FILL
-		sc.size_flags_vertical = SIZE_EXPAND_FILL
+		# Window 不做容器排布：锚点必须显式拉满，否则内容 0×0 = 弹窗空白
+		sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_dlg_section = DialogSection.new()
 		_dlg_section.size_flags_horizontal = SIZE_EXPAND_FILL
 		sc.add_child(_dlg_section)
@@ -2170,11 +2184,13 @@ func _refresh_campaign_ui() -> void:
 	if level_path == "":
 		_campaign_state.text = "未保存"
 		_campaign_register_btn.disabled = true
+		_campaign_unregister_btn.disabled = true
 		_reward_first.editable = false
 		_reward_repeat.editable = false
 		return
 	var registered: bool = LevelData._campaign_registered_in(LevelData.campaign_read_raw(), level_path)
 	_campaign_register_btn.disabled = registered
+	_campaign_unregister_btn.disabled = not registered
 	_campaign_state.text = "已登记✓" if registered else "未登记"
 	var rw := LevelData.campaign_node_rewards(level_path)
 	_updating = true
@@ -2190,6 +2206,22 @@ func _on_campaign_register() -> void:
 		return
 	var err := LevelData.campaign_register_level(level_path)
 	_set_msg("⚠ " + err if err != "" else "已登记到战役末章（campaign.json）")
+	_refresh_campaign_ui()
+
+
+func _on_campaign_unregister() -> void:
+	if level_path == "":
+		return
+	_unregister_label.text = "确定从 campaign.json 移除本关？\n" + level_path \
+		+ "\n\n节点上的奖励配置将随节点一并移除（幂等，可重新登记）。"
+	_unregister_dlg.popup_centered()
+
+
+func _on_campaign_unregister_confirmed() -> void:
+	if level_path == "":
+		return
+	var err := LevelData.campaign_unregister_level(level_path)
+	_set_msg("⚠ " + err if err != "" else "已从 campaign.json 取消登记")
 	_refresh_campaign_ui()
 
 

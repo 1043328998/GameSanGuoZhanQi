@@ -39,7 +39,7 @@ func _run() -> void:
 	talent_defs = catalog.load_talents()
 	var growth: Dictionary = catalog.load_growth()
 	var chars: Dictionary = catalog.load_characters()
-	_check(talent_defs.size() == 10, "ability-db 加载 %d 条天赋（2026-11-21 名将落地：10）" % talent_defs.size())
+	_check(talent_defs.size() == 11, "ability-db 加载 %d 条天赋（2026-11-21 名将落地：10；+1 久经沙场 v7）" % talent_defs.size())
 	_check(growth.has("line_xiandeng") and (growth["line_xiandeng"].get("tiers", []) as Array).size() == 3,
 		"growth.json 先登虎贲示例线 3 档（弓兵线已随旧技能移除）")
 	_check(chars.has("chr_bow_soldier"), "characters.json 每职业角色：chr_bow_soldier 存在")

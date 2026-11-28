@@ -250,7 +250,7 @@ func _test_campaign_model() -> void:
 	var bad_path := _write_fx("bad.json", "{not json")
 	var catalog4 := CatalogDB.new()
 	var flat_bad := catalog4.load_campaign(bad_path)
-	_check(flat_bad == ["res://data/levels/Map1001.json"], "坏配置：回退保底单关")
+	_check(flat_bad == ["res://data/levels/Battle0001.json"], "坏配置：回退保底单关")
 	# 真实 campaign.json 冒烟：当前为 v2，主线非空
 	var catalog5 := CatalogDB.new()
 	var real_model := catalog5.load_campaign_model()
@@ -413,3 +413,34 @@ func _test_editor_campaign_ops() -> void:
 		"奖励清空：无非 character 条目时 rewards 键删除")
 	_check((LevelData.campaign_node_rewards("res://data/levels/A.json", fx2) as Dictionary).get("first_clear", []) == [],
 		"奖励清空：回读两档空")
+	# 取消登记：字符串节点移除（保留其余节点），查重口径同步消失
+	_check(LevelData.campaign_unregister_level("res://data/levels/B.json", fx) == "",
+		"取消登记：移除末章追加关成功")
+	var raw7: Dictionary = LevelData.campaign_read_raw(fx)
+	_check((((raw7.get("chapters", []) as Array)[0] as Dictionary).get("levels", []) as Array) == ["res://data/levels/A.json"],
+		"取消登记：其余关卡保留、目标移除")
+	_check(not LevelData._campaign_registered_in(raw7, "res://data/levels/B.json"),
+		"取消登记：查重口径已不在登记")
+	# 幂等：未登记再取消 = 空返回且文件不动
+	_check(LevelData.campaign_unregister_level("res://data/levels/B.json", fx) == "",
+		"取消登记：幂等（未登记再取消 = 空返回）")
+	_check(LevelData.campaign_unregister_level("res://data/levels/X.json", FX_DIR + "not_exist.json") != "",
+		"取消登记：campaign 缺失返回错误信息")
+	# 章内字典节点 + extras 节点移除
+	var fx3 := _write_fx("ec_unreg.json", JSON.stringify({
+		"version": 2,
+		"chapters": [{"id": "ch1", "name_key": "", "levels": ["res://data/levels/A.json",
+			{"path": "res://data/levels/C.json", "rewards": {"first_clear": [{"type": "character", "id": "chr_c"}]}}]}],
+		"extras": [{"path": "res://data/levels/D.json", "unlock": {}}], "variants": {}}))
+	_check(LevelData.campaign_unregister_level("res://data/levels/C.json", fx3) == "",
+		"取消登记：章内字典节点（带奖励）移除成功")
+	_check(LevelData.campaign_unregister_level("res://data/levels/D.json", fx3) == "",
+		"取消登记：extras 节点移除成功")
+	var raw8: Dictionary = LevelData.campaign_read_raw(fx3)
+	_check((((raw8.get("chapters", []) as Array)[0] as Dictionary).get("levels", []) as Array) == ["res://data/levels/A.json"],
+		"取消登记：章内仅余未命中关")
+	_check((raw8.get("extras", []) as Array).is_empty(),
+		"取消登记：extras 清空")
+	_check((LevelData.campaign_node_rewards("res://data/levels/C.json", fx3) as Dictionary).get("first_clear", []) == []
+		and (LevelData.campaign_node_rewards("res://data/levels/C.json", fx3) as Dictionary).get("repeat", []) == [],
+		"取消登记：被移除关的奖励查询返回空（不再命中）")

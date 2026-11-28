@@ -1,0 +1,2 @@
+[2026-11-21T12:21:37+08:00] pending: C:\Users\10433\AppData\Local\Temp\image_generation-job-ke2a2t_n\worker.log (checking again in 30 seconds)
+done: D:\game-01\_gen_talent_icons\followup_lowest_raw.png

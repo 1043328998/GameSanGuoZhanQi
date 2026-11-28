@@ -3,7 +3,7 @@ extends SceneTree
 ## 用法：D:\Godot_v4.7.2-stable_win64_console.exe --path D:\game-01 -s res://tools/diag_deploy_layout.gd
 ## 出：stdout 布局数据 + D:/game-01/_diag_deploy_layout.png（需窗口模式渲染，非 --headless）。
 
-const LEVEL := "res://data/levels/Map1001.json"
+const LEVEL := "res://data/levels/Battle0004.json"  # 在役唯一带布阵段关卡（2026-11-28 自 Map1001 改钉）
 const SHOT := "D:/game-01/_diag_deploy_layout.png"
 
 

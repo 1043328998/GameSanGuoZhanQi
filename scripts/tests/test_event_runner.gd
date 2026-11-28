@@ -3,7 +3,7 @@ extends SceneTree
 ## 锁逻辑不变量（headless 不见演出）：
 ##   场景① 静态层：norm_events 缺省/清洗、match_trigger 五种触发器、validate_events 错误集、
 ##          norm_dialog_lines（side/show_portrait 归一）
-##   场景② 运行时集成（Map1001 真实开局）：move/face/fx/retreat 动作执行 + busy 自管；
+##   场景② 运行时集成（Battle0001 真实开局）：move/face/fx/retreat 动作执行 + busy 自管；
 ##          once 落账；unit_died 入队→drain 播出；dialog auto 模式不挂起
 ##   场景③ 存档/悔棋（拍板 ⑤）：events_fired 进序列化出口；apply 旧快照后 fired 回滚、事件可重触发
 ##   场景④ 二期：summon（合法出生/占用跳过/出生烟团）/ replace（落点朝向继承/hp_ratio/
@@ -168,7 +168,7 @@ func _test_static_layer() -> void:
 
 
 # ============================================================================
-# 场景② 运行时集成（真实 Main + Map1001）
+# 场景② 运行时集成（真实 Main + Battle0001）
 # ============================================================================
 
 func _by_ref(ref: String) -> Unit:
@@ -200,7 +200,7 @@ func _free_reach(u: Unit) -> Vector2i:
 
 
 func _test_runtime_actions() -> void:
-	Main.pending_level_path = "res://data/levels/Map1001.json"
+	Main.pending_level_path = "res://data/levels/Battle0001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame

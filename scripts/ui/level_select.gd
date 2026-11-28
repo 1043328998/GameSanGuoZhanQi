@@ -427,7 +427,9 @@ func _show_popup(node: Dictionary, unlocked: bool) -> void:
 
 func _on_enter(path: String) -> void:
 	Main.pending_level_path = path
-	get_tree().change_scene_to_file(MAIN_SCENE)
+	# 延迟一帧再换场景：按钮 pressed 事件仍在分派中，立即换场景会在事件尾段
+	# 报 "!is_inside_tree()"（与读档两处同因）
+	get_tree().change_scene_to_file.call_deferred(MAIN_SCENE)
 
 
 ## 目标文本解析：objective.* key → TextDB 文案；非 key（直存中文等）原样显示（同 objective_hud 口径）
@@ -477,4 +479,6 @@ func _on_gm_jump() -> void:
 	if _gm_paths.is_empty() or _gm_option.selected < 0:
 		return
 	Main.pending_level_path = _gm_paths[_gm_option.selected]
-	get_tree().change_scene_to_file(MAIN_SCENE)
+	# 延迟一帧再换场景：按钮 pressed 事件仍在分派中，立即换场景会在事件尾段
+	# 报 "!is_inside_tree()"（与读档两处同因）
+	get_tree().change_scene_to_file.call_deferred(MAIN_SCENE)

@@ -1,61 +1,174 @@
 {
+  "events": [
+    {
+      "actions": [
+        {
+          "dialog": "dlg_ch1_ambush",
+          "type": "dialog"
+        },
+        {
+          "ref": "boss_zhangqi",
+          "to": [
+            8.0,
+            3.0
+          ],
+          "type": "move"
+        },
+        {
+          "dir": "left",
+          "ref": "boss_zhangqi",
+          "type": "face"
+        },
+        {
+          "cell": [
+            9,
+            2
+          ],
+          "duration": 0.5,
+          "type": "camera",
+          "zoom": 1.4
+        },
+        {
+          "lines": [
+            {
+              "portrait": "大将军·张奇",
+              "side": "right",
+              "speaker": "张奇",
+              "text": "哼，来得正好。"
+            },
+            {
+              "portrait": "左将军·胡敌",
+              "side": "left",
+              "speaker": "胡敌",
+              "text": "全军，准备迎战！"
+            }
+          ],
+          "type": "dialog"
+        },
+        {
+          "duration": 0.5,
+          "restore": true,
+          "type": "camera"
+        }
+      ],
+      "id": "evt_demo_opening",
+      "once": true,
+      "trigger": {
+        "type": "level_start"
+      }
+    },
+    {
+      "actions": [
+        {
+          "cell": [
+            12.0,
+            5.0
+          ],
+          "fx": "death_smoke",
+          "type": "fx"
+        },
+        {
+          "auto": 1.2,
+          "lines": [
+            {
+              "speaker": "",
+              "text": "（张郃倒下，敌阵大乱……）"
+            },
+            {
+              "portrait": "左将军·胡敌",
+              "side": "left",
+              "speaker": "胡敌",
+              "text": "趁现在，一鼓作气！"
+            }
+          ],
+          "type": "dialog"
+        }
+      ],
+      "id": "evt_demo_boss_down",
+      "once": true,
+      "trigger": {
+        "ref": "boss_zhangqi",
+        "type": "unit_died"
+      }
+    },
+    {
+      "actions": [
+        {
+          "fx": "death_smoke",
+          "ref": "guard_bow",
+          "type": "retreat"
+        },
+        {
+          "auto": 1.2,
+          "lines": [
+            {
+              "text": "（残余弓兵见势不妙，撤退了。）"
+            }
+          ],
+          "type": "dialog"
+        }
+      ],
+      "id": "evt_demo_cleanup",
+      "once": true,
+      "trigger": {
+        "team": "player",
+        "turn": 2.0,
+        "type": "turn_start"
+      }
+    }
+  ],
   "name": "事件演出演示",
+  "objectives": {
+    "defeat": "objective.all_wiped",
+    "lose": {
+      "type": "all_wiped"
+    },
+    "must_survive": [],
+    "turn_limit": 0,
+    "victory": "objective.eliminate_all",
+    "win": {
+      "type": "eliminate_all"
+    }
+  },
   "scenes": [
     "res://assets/scenes/BattleSence0001_scene.json"
   ],
-  "objectives": {
-    "victory": "objective.eliminate_all",
-    "defeat": "objective.all_wiped",
-    "turn_limit": 0,
-    "must_survive": [],
-    "win": { "type": "eliminate_all" },
-    "lose": { "type": "all_wiped" }
-  },
   "units": [
-    { "character": "chr_hudi", "team": "player", "x": 3, "y": 5, "dir": "right", "size": 1, "ref": "hero_hudi" },
-    { "character": "chr_zhangqi", "team": "enemy", "x": 10, "y": 2, "dir": "left", "size": 1, "ref": "boss_zhangqi" },
-    { "character": "chr_bow_soldier", "team": "enemy", "x": 12, "y": 5, "dir": "left", "size": 1, "ref": "guard_bow" },
-    { "character": "chr_heavy_guard", "team": "enemy", "x": 12, "y": 7, "dir": "left", "size": 1, "ref": "guard_heavy" }
-  ],
-  "events": [
     {
-      "id": "evt_demo_opening",
-      "trigger": { "type": "level_start" },
-      "once": true,
-      "actions": [
-        { "type": "dialog", "dialog": "dlg_ch1_ambush" },
-        { "type": "move", "ref": "boss_zhangqi", "to": [8, 3] },
-        { "type": "face", "ref": "boss_zhangqi", "dir": "left" },
-        { "type": "camera", "cell": [8, 3], "zoom": 1.4, "duration": 0.5 },
-        { "type": "dialog", "lines": [
-            { "side": "right", "speaker": "张奇", "portrait": "大将军·张奇", "text": "哼，来得正好。" },
-            { "side": "left", "speaker": "胡敌", "portrait": "左将军·胡敌", "text": "全军，准备迎战！" }
-        ] },
-        { "type": "camera", "restore": true, "duration": 0.5 }
-      ]
+      "character": "chr_hudi",
+      "dir": "right",
+      "ref": "hero_hudi",
+      "size": 1.0,
+      "team": "player",
+      "x": 3.0,
+      "y": 5.0
     },
     {
-      "id": "evt_demo_boss_down",
-      "trigger": { "type": "unit_died", "ref": "boss_zhangqi" },
-      "once": true,
-      "actions": [
-        { "type": "fx", "fx": "death_smoke", "cell": [12, 5] },
-        { "type": "dialog", "auto": 1.2, "lines": [
-            { "speaker": "", "text": "（张郃倒下，敌阵大乱……）" },
-            { "side": "left", "speaker": "胡敌", "portrait": "左将军·胡敌", "text": "趁现在，一鼓作气！" }
-        ] }
-      ]
+      "character": "chr_zhangqi",
+      "dir": "left",
+      "ref": "boss_zhangqi",
+      "size": 1.0,
+      "team": "enemy",
+      "x": 10.0,
+      "y": 2.0
     },
     {
-      "id": "evt_demo_cleanup",
-      "trigger": { "type": "turn_start", "team": "player", "turn": 2 },
-      "once": true,
-      "actions": [
-        { "type": "retreat", "ref": "guard_bow", "fx": "death_smoke" },
-        { "type": "dialog", "auto": 1.2, "lines": [
-            { "text": "（残余弓兵见势不妙，撤退了。）" }
-        ] }
-      ]
+      "character": "chr_bow_soldier",
+      "dir": "left",
+      "ref": "guard_bow",
+      "size": 1.0,
+      "team": "enemy",
+      "x": 12.0,
+      "y": 5.0
+    },
+    {
+      "character": "chr_heavy_guard",
+      "dir": "left",
+      "ref": "guard_heavy",
+      "size": 1.0,
+      "team": "enemy",
+      "x": 12.0,
+      "y": 7.0
     }
   ]
 }

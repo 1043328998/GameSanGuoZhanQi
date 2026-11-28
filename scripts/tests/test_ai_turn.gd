@@ -41,24 +41,25 @@ func _mk(team: String, name: String, anchor: Vector2i, sz: int) -> Unit:
 
 
 func _run() -> void:
-	# 关卡钉死 Map1001：战役选关依赖本机通关进度（cleared_levels 全通关回第一关），
-	# 不钉住则环境一换选中别的关（2026-11-01 level_04 入役曾致本测试 4 项全红，台账 #29）
-	Main.pending_level_path = "res://data/levels/Map1001.json"
+	# 关卡钉死 Battle0001（Map1001/level02 已下线 2026-11-28）：战役选关依赖本机通关进度
+	#（cleared_levels 全通关回第一关），不钉住则环境一换选中别的关（台账 #29）
+	Main.pending_level_path = "res://data/levels/Battle0001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
 	await process_frame
 	# ---- ①② 自包含合成场景：清空棋盘障碍，造 3×3 泰坦 vs 远处玩家目标 ----
-	# 泰坦 (25,8)（footprint y8-10，move=2）→ 玩家 (25,13)：移动 2 步贴身（anchor (25,10)，
-	# footprint 至 y12）后射程 1 内必有目标——一回合内必须既移动又造成伤害
+	# （坐标按 Battle0001 的 16×10 棋盘重定基 2026-11-28，原 25,x 系 Map1001 36×22 坐标）
+	# 泰坦 (11,2)（footprint x11-13/y2-4，move=2）→ 玩家 (11,7)：移动 2 步贴身（anchor (11,4)，
+	# footprint 至 y6）后射程 1 内必有目标——一回合内必须既移动又造成伤害
 	m.board.terrains.clear()
 	m.board.heights.clear()
 	m.board.overrides.clear()
-	var titan := _mk("enemy", "泰坦", Vector2i(25, 8), 3)
+	var titan := _mk("enemy", "泰坦", Vector2i(11, 2), 3)
 	titan.move = 2
 	titan.range = 1
 	titan.atk = 10
-	var prey12 := _mk("player", "目标", Vector2i(25, 13), 1)
+	var prey12 := _mk("player", "目标", Vector2i(11, 7), 1)
 	prey12.hp = 30
 	prey12.max_hp = 30
 	for u: Unit in [titan, prey12]:
@@ -68,7 +69,7 @@ func _run() -> void:
 	m.abilities.units = roster12  # guard_for 等扫注入引用（同 ③ 口径）
 	m.game_manager.objectives["must_survive"] = []  # 场景 roster 无「主角」，防误判终局
 	await m._run_enemy_turn()
-	_check(titan.anchor_cell() != Vector2i(25, 8), "3×3 泰坦必须向玩家移动（冻结 bug 回归）")
+	_check(titan.anchor_cell() != Vector2i(11, 2), "3×3 泰坦必须向玩家移动（冻结 bug 回归）")
 	_check(prey12.hp < 30, "敌人回合必须有攻击结算（目标 hp=%d/30）" % prey12.hp)
 	# ---- ③ 障碍迷宫追击（Map1001 回归）：绕路地形不得原地冻结，必须沿真最短路逼近并造成伤害 ----
 	# 陷阱地形（Map1001 实发区域平移 -4,-7；F=森林 #=障碍 .=平原）：追击者 (5,4) 与目标 (2,5)

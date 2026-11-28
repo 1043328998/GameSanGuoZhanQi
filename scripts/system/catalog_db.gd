@@ -224,8 +224,8 @@ func _resolve_scenes(data: Dictionary, level_path: String) -> Dictionary:
 	return {"data": data}
 
 
-# 战役配置缺失/损坏/空主线时的保底单关（行为自阶段 5a 起逐字不变）
-const FALLBACK_LEVELS: Array = ["res://data/levels/Map1001.json"]
+# 战役配置缺失/损坏/空主线时的保底单关（Map1001/level02 已下线 2026-11-28，改钉 Battle0001）
+const FALLBACK_LEVELS: Array = ["res://data/levels/Battle0001.json"]
 
 
 ## 读取战役配置并展平为主线关卡路径有序列表（阶段 5a 语义；v2 章节化 2026-11-21 兼容）：

@@ -797,6 +797,45 @@ static func campaign_register_level(level_path: String, path := CAMPAIGN_PATH) -
 	return "" if _campaign_write_raw(raw, path) else "campaign.json 写入失败: " + path
 
 
+## 取消登记：从 chapters[].levels 与 extras 中移除该关节点（字符串或 {path} 对象两种形态都命中；
+## 测试关登记试用完即删的入口）。幂等——本就不在登记里返回 ""（目标态即达成，不报错）；
+## 章结构保留（空章不自动删，避免误删带 name_key 的章）；variants 键（变体依附主关，
+## 手改数据）不在此触碰。返回 "" = 成功，否则错误信息
+static func campaign_unregister_level(level_path: String, path := CAMPAIGN_PATH) -> String:
+	if level_path == "":
+		return "关卡路径为空"
+	var raw := campaign_read_raw(path)
+	if raw.is_empty():
+		return "campaign.json 缺失或损坏，请手工检查 " + path
+	_campaign_upgrade_v1(raw)
+	var removed := false
+	for ch: Variant in raw.get("chapters", []):
+		if typeof(ch) != TYPE_DICTIONARY:
+			continue
+		var levels: Array = (ch as Dictionary).get("levels", [])
+		var kept: Array = []
+		for e: Variant in levels:
+			var p := str(e) if typeof(e) == TYPE_STRING else str((e as Dictionary).get("path", ""))
+			if p == level_path:
+				removed = true
+			else:
+				kept.append(e)
+		(ch as Dictionary)["levels"] = kept
+	var kept_extras: Array = []
+	for e: Variant in raw.get("extras", []):
+		var hit := typeof(e) == TYPE_DICTIONARY and str((e as Dictionary).get("path", "")) == level_path
+		if hit:
+			removed = true
+		else:
+			kept_extras.append(e)
+	raw["extras"] = kept_extras
+	if not removed:
+		return ""  # 幂等：未登记 = 目标态，不写盘
+	if not raw.has("variants"):
+		raw["variants"] = {}
+	return "" if _campaign_write_raw(raw, path) else "campaign.json 写入失败: " + path
+
+
 ## 写 campaign.json（.tmp + 原子替换，与关卡保存同纪律）
 static func _campaign_write_raw(raw: Dictionary, path: String) -> bool:
 	var text := JSON.stringify(raw, "  ")

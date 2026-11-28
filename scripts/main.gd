@@ -3116,6 +3116,9 @@ func _do_end_turn() -> void:
 		await event_runner.drain()
 		if game_manager.game_over:
 			return
+	# 收起辎重抽屉（用户口径：回合结束自动收起；直接结束与确认弹窗两条路径同出口）
+	if supply_panel != null and supply_panel.is_open():
+		supply_panel.close()
 	# 关闭可能存在的指令菜单/选中状态再进入敌人回合
 	_reset_interaction()
 	_run_enemy_turn()
@@ -3301,7 +3304,10 @@ func return_to_level_select() -> void:
 	Main.pending_load = false
 	Main.pending_load_path = ""
 	Main.pending_level_path = ""
-	get_tree().change_scene_to_file(LEVEL_SELECT_SCENE)
+	# 延迟一帧再换场景：本函数由按钮 pressed/弹窗 confirmed 触发，事件仍在分派中，
+	# 立即换场景会拆掉整棵树，事件尾段进入 _unhandled_input 阶段时视口已不在树内，
+	# 引擎报 "Condition '!is_inside_tree()' is true"（与读档两处同因同修）
+	get_tree().change_scene_to_file.call_deferred(LEVEL_SELECT_SCENE)
 
 
 ## ⚙ 菜单「返回选关」请求入口（2026-11-28：中局退出唯一出口，补终局之外无返回路径的缺口）：

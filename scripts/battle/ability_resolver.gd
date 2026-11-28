@@ -376,8 +376,9 @@ func counter_bonus(defender: Unit, striker: Unit) -> int:
 ## 协防防御加成（ally_defense，大将军·张奇）：菱形1格内每有一个其他存活友方防御 +bonus×rank
 ##（cap 封顶）；被攻击/技能/反击结算统一经此读取（combat_resolver 三处），预估=结算同口径。
 ## "周围"口径 = 菱形1格（曼哈顿距离 ≤ 1，不含自身）；大单位以 anchor 判定
-## 2026-11-28 v7 修订：同名效果的多条天赋（协防 + 久经沙场）各自独立计数、独立封顶后相加——
-## 张奇同时带两条时合计最高 +4；单条口径不变
+## 2026-11-28 v7 修订：同名效果的多条天赋各自独立计数、独立封顶后相加（遍历全部 ally_defense 条目）——
+## 注意：协防（ally_defense id）效果已替换为召唤（gameplay.type=summon_full_mp），不再贡献防御加成；
+## 当前唯一 ally_defense 条目 = 久经沙场（veteran_presence），张奇最高 +2（cap）
 func ally_def_bonus(u: Unit) -> int:
 	if u == null or not is_instance_valid(u) or u.class_id == "":
 		return 0

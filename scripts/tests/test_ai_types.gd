@@ -51,7 +51,7 @@ func _scene(roster: Array[Unit]) -> void:
 
 
 func _run() -> void:
-	Main.pending_level_path = "res://data/levels/Map1001.json"
+	Main.pending_level_path = "res://data/levels/Battle0001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
@@ -72,7 +72,7 @@ func _run() -> void:
 	_check(turret.anchor_cell() == Vector2i(10, 4), "炮台：原地攻击，站位不变（%s）" % turret.anchor_cell())
 	_check(target.hp < 30, "炮台：射程内目标掉血（hp=%d/30）" % target.hp)
 	# 射程外：原地待机，不动不打
-	var far_target := _mk("player", "远靶", Vector2i(10, 10), 1)
+	var far_target := _mk("player", "远靶", Vector2i(10, 9), 1)
 	far_target.hp = 30
 	far_target.max_hp = 30
 	m.add_child(far_target)
@@ -109,13 +109,13 @@ func _run() -> void:
 	_check(holder.anchor_cell() == Vector2i(12, 4), "坚守：到位驻防不挪窝（%s）" % holder.anchor_cell())
 	_check(raider.hp < 30, "坚守：到位后原地反击（来犯 hp=%d/30）" % raider.hp)
 	# ---- ③ 前进：推进 + 沿途攻击一回合内同时发生 ----
-	# 进军 (5,4) 目标点 (20,4)，玩家 (9,4) 在沿途——移动后射程内必须既推进又出手
+	# 进军 (5,4) 目标点 (14,4)，玩家 (9,4) 在沿途——移动后射程内必须既推进又出手
 	var marcher := _mk("enemy", "进军", Vector2i(5, 4), 1)
 	marcher.move = 3
 	marcher.range = 1
 	marcher.atk = 10
 	marcher.ai_type = "advance"
-	marcher.ai_point = Vector2i(20, 4)
+	marcher.ai_point = Vector2i(14, 4)
 	var blocker := _mk("player", "沿途敌", Vector2i(9, 4), 1)
 	blocker.hp = 30
 	blocker.max_hp = 30
@@ -123,16 +123,17 @@ func _run() -> void:
 		m.add_child(u)
 	_scene([marcher, blocker])
 	await m.ai.enemy_act(marcher)
-	_check(marcher.anchor_cell().x > 5, "前进：向目标点推进（停在 %s，目标 (20,4)）" % marcher.anchor_cell())
+	_check(marcher.anchor_cell().x > 5, "前进：向目标点推进（停在 %s，目标 (14,4)）" % marcher.anchor_cell())
 	_check(blocker.hp < 30, "前进：沿途能打就打（沿途敌 hp=%d/30）" % blocker.hp)
 	# ---- ④ 警戒：警戒区 = 自身辐射范围（可达落点 ∪ 攻击覆盖，与危险区显示逐格同源） ----
-	# 哨兵 (15,8) 射程 2 / 移动力 3：辐射边缘 = 距离 5（移动 3 + 射程 2）
+	# 哨兵 (15,3) 射程 2 / 移动力 3：辐射边缘 = 距离 5（移动 3 + 射程 2）
+	#（2026-11-28 自 Map1001 36×22 重定基到 Battle0001 16×10：列 x=15 全程开阔，y≤9）
 	# 4a 距离 6（辐射区外）：潜伏不动、类型不变
-	var sentry := _mk("enemy", "哨兵", Vector2i(15, 8), 1)
+	var sentry := _mk("enemy", "哨兵", Vector2i(15, 3), 1)
 	sentry.range = 2
 	sentry.atk = 10
 	sentry.ai_type = "alert"
-	var wanderer := _mk("player", "徘徊者", Vector2i(15, 14), 1)  # 距离 6 > 5
+	var wanderer := _mk("player", "徘徊者", Vector2i(15, 9), 1)  # 距离 6 > 5
 	wanderer.hp = 30
 	wanderer.max_hp = 30
 	for u: Unit in [sentry, wanderer]:
@@ -140,18 +141,18 @@ func _run() -> void:
 	_scene([sentry, wanderer])
 	await m.ai.enemy_act(sentry)
 	_check(sentry.ai_type == "alert", "警戒：辐射区外（距离 6 > 移动3+射程2）潜伏（类型仍 alert）")
-	_check(sentry.anchor_cell() == Vector2i(15, 8), "警戒：潜伏不移动（%s）" % sentry.anchor_cell())
+	_check(sentry.anchor_cell() == Vector2i(15, 3), "警戒：潜伏不移动（%s）" % sentry.anchor_cell())
 	# 4b 距离 4（当前够不着：4 > 射程 2，但在辐射区内）：照样触发——辐射区 ≠ 当前够得着
-	wanderer.position = m.board.grid_to_world(Vector2i(15, 12))
+	wanderer.position = m.board.grid_to_world(Vector2i(15, 7))
 	_scene([sentry, wanderer])
 	await m.ai.enemy_act(sentry)
 	_check(sentry.ai_type == "default", "警戒：辐射区内但当前够不着（距离 4）也触发")
 	# 4c 距离 2（射程内）：触发并当回合出手（换新哨兵——前一个已永久转化）
-	var sentry2 := _mk("enemy", "哨兵乙", Vector2i(15, 8), 1)
+	var sentry2 := _mk("enemy", "哨兵乙", Vector2i(15, 3), 1)
 	sentry2.range = 2
 	sentry2.atk = 10
 	sentry2.ai_type = "alert"
-	var wanderer2 := _mk("player", "徘徊者乙", Vector2i(15, 10), 1)  # 距离 2，恰在射程边
+	var wanderer2 := _mk("player", "徘徊者乙", Vector2i(15, 5), 1)  # 距离 2，恰在射程边
 	wanderer2.hp = 30
 	wanderer2.max_hp = 30
 	for u: Unit in [sentry2, wanderer2]:
@@ -162,7 +163,7 @@ func _run() -> void:
 	_check(wanderer2.hp < 30, "警戒：触发当回合即出手（徘徊者乙 hp=%d/30）" % wanderer2.hp)
 	# 4d 受击惊醒（2026-11-27 设计裁定）：任何正伤害（普攻/技能/AoE/DoT/溅射全经 unit.take_damage）
 	# 即转 default；只改 AI 不补行动（玩家回合内无敌方行动窗口），生效于它自己下个回合
-	var sentry3 := _mk("enemy", "哨兵丙", Vector2i(20, 15), 1)
+	var sentry3 := _mk("enemy", "哨兵丙", Vector2i(10, 8), 1)
 	sentry3.range = 2
 	sentry3.ai_type = "alert"
 	sentry3.hp = 30
@@ -171,9 +172,9 @@ func _run() -> void:
 	_scene([sentry3, wanderer2])
 	sentry3.take_damage(1)  # 模拟远程擦到（DoT/AoE/普攻同口）
 	_check(sentry3.ai_type == "default", "警戒：受击惊醒（直接伤害转 default）")
-	_check(sentry3.anchor_cell() == Vector2i(20, 15), "警戒：受击只改 AI 不行动（站位不变）")
+	_check(sentry3.anchor_cell() == Vector2i(10, 8), "警戒：受击只改 AI 不行动（站位不变）")
 	# 护盾全额吸收也算被打中：照样惊醒
-	var sentry4 := _mk("enemy", "哨兵丁", Vector2i(22, 15), 1)
+	var sentry4 := _mk("enemy", "哨兵丁", Vector2i(12, 8), 1)
 	sentry4.range = 2
 	sentry4.ai_type = "alert"
 	sentry4.hp = 30
@@ -184,7 +185,7 @@ func _run() -> void:
 	sentry4.take_damage(3)  # 全额被盾吸收、HP 未掉
 	_check(sentry4.ai_type == "default" and sentry4.hp == 30, "警戒：盾全吸也算受击（hp 未掉仍惊醒）")
 	# 玩家侧不受此规则影响（AI 是敌方概念）
-	var hero := _mk("player", "我方哨兵", Vector2i(24, 15), 1)
+	var hero := _mk("player", "我方哨兵", Vector2i(14, 8), 1)
 	hero.ai_type = "alert"
 	hero.hp = 30
 	hero.max_hp = 30
@@ -194,13 +195,13 @@ func _run() -> void:
 	_check(hero.ai_type == "alert", "受击惊醒只作用敌方（玩家侧不变）")
 	# ---- ⑤ 到期降级：全局回合计数 ----
 	# 限时炮台 start=1 turns=2：turn_no=2 未到期（仍炮台），turn_no=3 越过 → 转 default
-	var limited := _mk("enemy", "限时炮台", Vector2i(20, 8), 1)
+	var limited := _mk("enemy", "限时炮台", Vector2i(10, 8), 1)
 	limited.range = 1
 	limited.atk = 10
 	limited.ai_type = "turret"
 	limited.ai_turns = 2
 	limited.ai_start_turn = 1
-	var away := _mk("player", "远处目标", Vector2i(25, 8), 1)  # 射程外：降级后 default 会移动逼近
+	var away := _mk("player", "远处目标", Vector2i(14, 8), 1)  # 射程外：降级后 default 会移动逼近
 	away.hp = 30
 	away.max_hp = 30
 	for u: Unit in [limited, away]:
@@ -212,10 +213,10 @@ func _run() -> void:
 	m.game_manager.turn_no = 3
 	await m.ai.enemy_act(limited)
 	_check(limited.ai_type == "default", "到期：turn_no=3 ≥ start+turns=3，自动转 default")
-	_check(limited.anchor_cell() != Vector2i(20, 8), "到期：default 接管后正常行动（炮台本不移动，停在 %s）" % limited.anchor_cell())
+	_check(limited.anchor_cell() != Vector2i(10, 8), "到期：default 接管后正常行动（炮台本不移动，停在 %s）" % limited.anchor_cell())
 	# ---- ⑤.5 回合开始统一降级（2026-11-28 实报修复）：expire_turn_limited 在敌方回合开始全场结算，
 	# 不等各单位轮到自己行动（旧实现把降级拖到该单位行动时机，显示"0回合后解除"的整轮仍滞留警戒）----
-	var sentry_t := _mk("enemy", "限时哨戒", Vector2i(21, 8), 1)
+	var sentry_t := _mk("enemy", "限时哨戒", Vector2i(11, 8), 1)
 	sentry_t.ai_type = "alert"
 	sentry_t.ai_turns = 2
 	sentry_t.ai_start_turn = 1

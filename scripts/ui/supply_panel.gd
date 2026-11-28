@@ -332,8 +332,9 @@ func _skill_tip(def: Dictionary, status := "") -> String:
 	return "\n".join(parts)
 
 
-## 透明四态按钮（卡片底座）：常态全透、悬停微亮；disabled 同透（置灰走 modulate）；
-## selected = 目标选择中的待决卡片：琥珀描边 + 淡底，给"选中要上阵阵"的反馈
+## 白底/灰底四态按钮（卡片底座）：满足条件 = 白底、不满足 = 灰底（用户口径：
+## 不满足置灰 + 红字、满足白底 + 绿字，状态一眼可辨）；selected = 目标选择中的待决
+## 卡片：琥珀描边 + 淡琥珀底，给"选中要上阵"的反馈
 func _transparent_button(disabled: bool, tooltip: String, on_press: Callable,
 		selected := false) -> Button:
 	var b := Button.new()
@@ -343,13 +344,14 @@ func _transparent_button(disabled: bool, tooltip: String, on_press: Callable,
 	if tooltip != "":
 		b.tooltip_text = tooltip
 	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.62, 0.64, 0.62, 1) if disabled else Color(1, 1, 1, 1)  # 不满足灰底 / 满足白底
 	if selected:
-		st.bg_color = Color(0.85, 0.62, 0.20, 0.14)
+		st.bg_color = Color(1.0, 0.95, 0.80, 1)  # 淡琥珀底 + 描边，与白底区分
 		st.border_color = UITheme.COLOR_PRIMARY
 		st.set_border_width_all(2)
 	st.set_corner_radius_all(UITheme.SPX(5))
 	var hover := StyleBoxFlat.new()
-	hover.bg_color = Color(1, 1, 1, 0.07)
+	hover.bg_color = Color(0.92, 0.92, 0.92, 1)  # 白底上的悬停反馈：浅灰压暗
 	hover.set_corner_radius_all(UITheme.SPX(5))
 	b.add_theme_stylebox_override("normal", st)
 	b.add_theme_stylebox_override("hover", hover)
@@ -364,6 +366,13 @@ func _transparent_button(disabled: bool, tooltip: String, on_press: Callable,
 ## 图标位：TextureRect（圆角羽化）或占位色块 + 首字兜底（同 icon_db 三级回退口径）
 func _icon_slot(parent: Control, tex: Texture2D, glyph: String, cat: String, key: String) -> void:
 	if tex != null:
+		# 纯色头像底板（用户口径：角色单位头像要有纯色背景，头像图带透明边不
+		# 能直接贴卡片底色）：整槽铺满，头像 KEEP_ASPECT 居中盖在上面
+		var plate := ColorRect.new()
+		plate.set_anchors_preset(Control.PRESET_FULL_RECT)
+		plate.color = Color(0.74, 0.77, 0.72, 1)
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(plate)
 		var tr := TextureRect.new()
 		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -470,13 +479,13 @@ func _card(tex: Texture2D, glyph: String, cat: String, key: String, cost: int,
 		ov.add_theme_stylebox_override("normal", ost)
 		ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		wrap.add_child(ov)
-	# 辎重消耗（琥珀数字；置灰/禁用时转暗）：竖排卡 = 头像正下方居中；
+	# 辎重消耗（满足 = 绿、不满足 = 红，白/灰底上都清晰）：竖排卡 = 头像正下方居中；
 	# 横排技能卡 = 名上耗下，纵向居中于头像
 	var cost_l := Label.new()
 	cost_l.text = str(cost)
 	cost_l.add_theme_font_size_override("font_size", UITheme.SPX(COST_FONT))
 	cost_l.add_theme_color_override("font_color",
-		UITheme.COLOR_TEXT_DIM if (grey or disabled) else UITheme.COLOR_PRIMARY)
+		UITheme.COLOR_STAT_DOWN if (grey or disabled) else UITheme.COLOR_STAT_UP)
 	cost_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if side_name == "":
 		cost_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -491,7 +500,7 @@ func _card(tex: Texture2D, glyph: String, cat: String, key: String, cost: int,
 		name_l.text = side_name
 		name_l.add_theme_font_size_override("font_size", UITheme.SPX(13))
 		name_l.add_theme_color_override("font_color",
-			UITheme.COLOR_TEXT_DIM if (grey or disabled) else UITheme.COLOR_TEXT)
+			Color(0.30, 0.30, 0.30) if (grey or disabled) else Color(0.20, 0.20, 0.20))
 		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		nv.add_child(name_l)
 		nv.add_child(cost_l)

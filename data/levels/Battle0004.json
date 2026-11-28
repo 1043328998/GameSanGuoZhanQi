@@ -74,12 +74,17 @@
     {
       "actions": [
         {
-          "dialog": "dlg_ch1_ambush",
-          "type": "dialog",
-          "typewriter": true
+          "cell": [
+            14,
+            1
+          ],
+          "duration": 0.5,
+          "type": "camera",
+          "wait": true,
+          "zoom": 1.0
         }
       ],
-      "id": "evt_001",
+      "id": "Evt_0004",
       "once": true,
       "trigger": {
         "type": "level_start"
@@ -416,27 +421,27 @@
     },
     {
       "character": "chr_light_cavalry",
-      "scene": 0,
-      "size": 1,
+      "scene": 0.0,
+      "size": 1.0,
       "team": "enemy",
-      "x": 6,
-      "y": 13
+      "x": 6.0,
+      "y": 13.0
     },
     {
       "character": "chr_sword_warden",
-      "scene": 0,
-      "size": 1,
+      "scene": 0.0,
+      "size": 1.0,
       "team": "enemy",
-      "x": 23,
-      "y": 12
+      "x": 23.0,
+      "y": 12.0
     },
     {
       "character": "chr_bow_soldier",
-      "scene": 0,
-      "size": 1,
+      "scene": 0.0,
+      "size": 1.0,
       "team": "enemy",
-      "x": 24,
-      "y": 12
+      "x": 24.0,
+      "y": 12.0
     }
   ]
 }

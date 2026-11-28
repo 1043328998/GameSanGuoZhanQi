@@ -31,7 +31,7 @@ func _check(cond: bool, label: String) -> void:
 func _run() -> void:
 	_test_format_parse()
 	_test_create_roundtrip()
-	_test_map1001_roundtrip()
+	_test_battle0001_roundtrip()
 	_test_scene_resolution()
 	_test_split_level_model()
 	_test_background()
@@ -94,21 +94,22 @@ func _test_create_roundtrip() -> void:
 		_check(str(r.get_terrain(4, 4)["type"]) == "plain", "擦除后恢复平地")
 
 
-## 现有 Map1001 原样往返（与运行时读取口径一致；分层后关卡 JSON 无内联场景字段，
+## 现有 Battle0001 原样往返（与运行时读取口径一致；分层后关卡 JSON 无内联场景字段，
 ## 地貌经绑定场景访问器读；roundtrip 比的是 level doc 本体）
-func _test_map1001_roundtrip() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://data/levels/Map1001.json")
-	_check(d != null, "Map1001 读入")
+##（2026-11-28 自 Map1001 改钉：Map1001/level02 下线，锚点在役关 Battle0001）
+func _test_battle0001_roundtrip() -> void:
+	var d: RefCounted = LevelData.load_from_file("res://data/levels/Battle0001.json")
+	_check(d != null, "Battle0001 读入")
 	if d == null:
 		return
-	_check(d.get_level_name() == "Map1001", "关卡名")
+	_check(d.get_level_name() == "冲锋", "关卡名")
 	_check(d.is_split() and (d.get_scene_paths() as Array).size() == 1, "分离格式：scenes 引用 1 项")
-	_check(d.get_grid_width() == 36 and d.get_grid_height() == 22, "棋盘尺寸（来自场景）")
-	_check(d.get_terrains_dict().size() == 469, "terrains 469 项（只记非平地，来自场景）")
-	_check(d.doc["units"].size() == 6, "units 6 个（2026-11-18 起 Map1001 = 在役布阵关；v6 起阵容 6 敌：重盾/弓手/轻骑/剑卫/重骑/火策士）")
-	_check(d.save_to_file(TMP), "Map1001 另存成功")
+	_check(d.get_grid_width() == 16 and d.get_grid_height() == 10, "棋盘尺寸（来自场景）")
+	_check(d.get_terrains_dict().size() == 33, "terrains 33 项（只记非平地，来自场景）")
+	_check(d.doc["units"].size() == 5, "units 5 个（冲锋：2 玩家 + 3 敌）")
+	_check(d.save_to_file(TMP), "Battle0001 另存成功")
 	var r: RefCounted = LevelData.load_from_file(TMP)
-	_check(r != null and r.doc == d.doc, "Map1001 roundtrip 语义相等")
+	_check(r != null and r.doc == d.doc, "Battle0001 roundtrip 语义相等")
 
 
 ## 场景/关卡分层（2026-11-15）：catalog.load_level 场景引用解析——
@@ -271,13 +272,13 @@ func _test_split_level_model() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p2))
 
 
-## 背景底图（美术资源）：Map1001 已挂整图底图（字符串格式）；字典/字符串两格式读写、set/clear roundtrip
+## 背景底图（美术资源）：Battle0001 挂字典格式底图（Map0003.png + 取景 region）；字典/字符串两格式读写、set/clear roundtrip
 func _test_background() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://data/levels/Map1001.json")
-	_check(d != null and d.get_background() == "res://assets/maps/level01_world.png",
-		"Map1001 底图字段读出")
-	_check(d != null and d.get_background_region() == Rect2i(),
-		"Map1001 字符串格式底图 = 整图（取景框空 Rect2i）")
+	var d: RefCounted = LevelData.load_from_file("res://data/levels/Battle0001.json")
+	_check(d != null and d.get_background() == "res://assets/maps/Map0003.png",
+		"Battle0001 底图字段读出")
+	_check(d != null and d.get_background_region() == Rect2i(0, 0, 5504, 3072),
+		"Battle0001 字典格式底图 = Map0003.png 取景 [0,0,5504,3072]")
 	var s: RefCounted = LevelData.create("无底图", 4, 4)
 	_check(s.get_background() == "" and not s.doc.has("background"), "无底图 = 无键")
 	_check(s.get_background_region() == Rect2i(), "无底图 = 取景框为空 Rect2i")
@@ -327,10 +328,10 @@ func _test_bounds_and_noop() -> void:
 		and r.doc["terrains"] == {} and r.doc["units"] == [], "残档缺省补齐（高/terrains/units）")
 
 
-## 出生校验（3A-2）：与运行时同源——Map1001 全部单位反向验证 + 各类非法用例
+## 出生校验（3A-2）：与运行时同源——Battle0001 全部单位反向验证 + 各类非法用例
 func _test_placement_valid() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://data/levels/Map1001.json")
-	_check(d != null, "校验：Map1001 读入")
+	var d: RefCounted = LevelData.load_from_file("res://data/levels/Battle0001.json")
+	_check(d != null, "校验：Battle0001 读入")
 	if d == null:
 		return
 	var units: Array = d.get_units()
@@ -339,15 +340,15 @@ func _test_placement_valid() -> void:
 		var anchor := Vector2i(int(u["x"]), int(u["y"]))
 		var usz := clampi(int(u.get("size", 1)), 1, 3)
 		_check(d.placement_valid(anchor, usz, i),
-			"反向验证：Map1001 单位 %d（%s %s）合法" % [i, u.get("team", "?"), u.get("name", "?")])
+			"反向验证：Battle0001 单位 %d（%s %s）合法" % [i, u.get("team", "?"), u.get("character", "?")])
 	# 非法用例：障碍格 / 与他单位重叠 / 越界（高度>体型用例见下方合成关）
 	_check(not d.placement_valid(Vector2i(3, 0), 1), "障碍格拒绝")
-	_check(not d.placement_valid(Vector2i(16, 12), 2), "2×2 footprint 与轻骑兵/弓兵重叠拒绝")
-	_check(not d.placement_valid(Vector2i(35, 21), 2), "footprint 伸出右边界拒绝")
+	_check(not d.placement_valid(Vector2i(4, 2), 2), "2×2 footprint 与重骑/轻骑重叠拒绝")
+	_check(not d.placement_valid(Vector2i(15, 9), 2), "footprint 伸出右边界拒绝")
 	_check(not d.placement_valid(Vector2i(-1, 0), 1), "负坐标拒绝")
-	# 单位格反查（与游戏点选口径一致；Map1001 全 1×1 阵容）
-	_check(d.unit_index_at(Vector2i(15, 11)) == 0, "重盾兵格反查 = 下标 0")
-	_check(d.unit_index_at(Vector2i(25, 15)) == -1, "空格反查 = -1")
+	# 单位格反查（与游戏点选口径一致；Battle0001 全 1×1 阵容）
+	_check(d.unit_index_at(Vector2i(5, 2)) == 0, "重骑兵格反查 = 下标 0")
+	_check(d.unit_index_at(Vector2i(13, 5)) == -1, "空格反查 = -1")
 	# 高度≤体型（合成关，隔离单位占用干扰）
 	var s: RefCounted = LevelData.create("高度关", 12, 10)
 	s.set_terrain(5, 5, "forest", 2)
@@ -599,11 +600,11 @@ func _test_ai_summary() -> void:
 
 ## 尺寸调整（3A-2）：裁剪计数 + 越界清除 + 放大无裁剪
 func _test_resize() -> void:
-	var d: RefCounted = LevelData.load_from_file("res://data/levels/Map1001.json")
+	var d: RefCounted = LevelData.load_from_file("res://data/levels/Battle0001.json")
 	var trim: Dictionary = d.resize(8, 8)
-	_check(trim == {"terrains": 422, "units": 6, "slots": 6},
-		"缩到 8×8：裁 422 地形格（x≥8 或 y≥8）、删全部 6 敌（锚点都在 ≥8 区）、6 布阵槽一并裁")
-	_check(d.get_terrains_dict().size() == 47 and d.get_units().is_empty(), "裁剪后数量正确")
+	_check(trim == {"terrains": 9, "units": 3, "slots": 0},
+		"缩到 8×8：裁 9 地形格（x≥8 区障碍带）、删 3 敌（锚点 x≥8）、无布阵段 slots=0")
+	_check(d.get_terrains_dict().size() == 24 and d.get_units().size() == 2, "裁剪后数量正确")
 	for key: String in d.get_terrains_dict():
 		var parts := key.split(",")
 		_check(int(parts[0]) < 8 and int(parts[1]) < 8, "残留地形全在界内: " + key)
@@ -745,10 +746,10 @@ func _test_deploy() -> void:
 	# 停用 = 整段删除
 	d.set_deploy_enabled(false)
 	_check(not d.deploy_enabled() and not d.doc.has("deploy"), "停用 = 整段删（不落 JSON）")
-	# 在役布阵关：Map1001 带 deploy 段（2026-11-18 起为在役布阵关：6 自由槽；v6 起 cap 4 = 4 玩家专属单位）
-	var m: RefCounted = LevelData.load_from_file("res://data/levels/Map1001.json")
-	_check(m != null and m.deploy_enabled() and m.get_free_slot_count() == 6
-		and m.effective_deploy_cap() == 4, "Map1001 带布阵段（6 自由槽，cap 4）")
+	# 在役布阵关：Battle0004 带 deploy 段（10 自由槽；cap 5）
+	var m: RefCounted = LevelData.load_from_file("res://data/levels/Battle0004.json")
+	_check(m != null and m.deploy_enabled() and m.get_free_slot_count() == 10
+		and m.effective_deploy_cap() == 5, "Battle0004 带布阵段（10 自由槽，cap 5）")
 	# catalog：camera 直通 + deploy.slots 按场景过滤（scene 1 槽位不进首场）
 	var f := FileAccess.open(TMP_SCENE, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"name": "s", "grid_width": 12, "grid_height": 10,
@@ -776,13 +777,11 @@ func _test_size_tiers() -> void:
 		and LevelData.SIZE_LARGE_MAX == Vector2i(30, 22), "尺寸三档上限常量（小/标准/大）")
 	_check(LevelData.DEFAULT_WIDTH <= LevelData.SIZE_SMALL_MAX.x
 		and LevelData.DEFAULT_HEIGHT <= LevelData.SIZE_SMALL_MAX.y, "缺省新建尺寸属小型档")
-	# Map1001/Map1002 均为超档历史地图（档位是编辑器软警告口径，不强制在役关）——钉死尺寸防漂移
-	var m2: RefCounted = LevelData.load_from_file("res://data/levels/level02.json")
-	_check(m2 != null and m2.get_grid_width() == 32 and m2.get_grid_height() == 24,
-		"Map1002 为 32×24 超档历史地图（钉死尺寸防漂移）")
-	var m1: RefCounted = LevelData.load_from_file("res://data/levels/Map1001.json")
-	_check(m1 != null and m1.get_grid_width() == 36 and m1.get_grid_height() == 22,
-		"Map1001 为 36×22 超档历史地图（钉死尺寸防漂移）")
+	# 在役锚点关尺寸钉（防漂移）：Battle0001 16×10 恰属小型档
+	# （原 Map1001 36×22 / Map1002 32×24 超档历史地图已于 2026-11-28 随文件下线一并移除）
+	var m1: RefCounted = LevelData.load_from_file("res://data/levels/Battle0001.json")
+	_check(m1 != null and m1.get_grid_width() == 16 and m1.get_grid_height() == 10,
+		"Battle0001 为 16×10（小型档内，钉死防漂移）")
 	# 新建立即处于档位语义内（create 只夹下限，档位由编辑器软警告把关）
 	var big: RefCounted = LevelData.create("大档关", 30, 22)
 	_check(big.get_grid_width() == 30 and big.get_grid_height() == 22, "30×22 大档上限可建")
@@ -822,24 +821,23 @@ func _test_class_catalog_sync() -> void:
 	_check(LevelData.class_stats_text({}) == "Lv1：", "空定义预览为空表")
 
 func _test_board_background() -> void:
-	var res: Dictionary = CatalogDB.new().load_level("res://data/levels/Map1001.json")
+	var res: Dictionary = CatalogDB.new().load_level("res://data/levels/Battle0001.json")
 	var d: Dictionary = res.get("data", {})
 	if d.is_empty():
-		_check(false, "运行时棋盘：Map1001 读入（含场景合并）")
+		_check(false, "运行时棋盘：Battle0001 读入（含场景合并）")
 		return
 	var board := GridBoard.new()
 	root.add_child(board)
 	board.setup(d)
 	_check(board._bg_sprite != null, "运行时棋盘：底图节点挂载（texture 可加载）")
 	_check(board._bg_sprite.region_enabled
-		and Rect2i(board._bg_sprite.region_rect) == Rect2i(0, 0, board._bg_sprite.texture.get_width(),
-			board._bg_sprite.texture.get_height()),
-		"运行时棋盘：整图底图 region = 全图（字符串格式缺省 region，grid_board 始终启用 region）")
-	_check(board.get_flags(Vector2i(25, 15))["pass"] == true
-		and board.can_stay(Vector2i(25, 15), 1), "运行时棋盘：平地格 flags.pass=true 可停留")
+		and Rect2i(board._bg_sprite.region_rect) == Rect2i(0, 0, 5504, 3072),
+		"运行时棋盘：字典底图 region = 取景框 [0,0,5504,3072]（Map0003 整图）")
+	_check(board.get_flags(Vector2i(13, 5))["pass"] == true
+		and board.can_stay(Vector2i(13, 5), 1), "运行时棋盘：平地格 flags.pass=true 可停留")
 	var obstacle_cell := Vector2i(3, 0)
 	if not str(d.get("terrains", {}).get("3,0", "")).begins_with("obstacle"):
-		obstacle_cell = Vector2i(0, 0)  # 防御：找不到障碍格时用左上角（Map1001 边界必为障碍）
+		obstacle_cell = Vector2i(0, 0)  # 防御：找不到障碍格时用左上角（Battle0001 边界亦为障碍）
 	_check(board.can_pass(obstacle_cell, 1) == false
 		and board.get_flags(obstacle_cell)["pass"] == false, "运行时棋盘：障碍格 flags.pass=false 不可通过")
 	board.queue_free()

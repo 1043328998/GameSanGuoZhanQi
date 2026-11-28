@@ -40,9 +40,9 @@ func _click_world(world: Vector2) -> void:
 
 
 func _run() -> void:
-	# 钉死启动关（同 test_ai_turn 口径）；Map1001 在役带布阵段 → 快速布阵并确认开战，
+	# 钉死启动关（同 test_ai_turn 口径，Battle0001 无布阵段，deploy 守卫直接跳过），
 	# 解除 busy 冻结（本套件用合成单位驱动交互，与关卡阵容无关）
-	Main.pending_level_path = "res://data/levels/Map1001.json"
+	Main.pending_level_path = "res://data/levels/Battle0001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
@@ -94,10 +94,13 @@ func _run() -> void:
 				break
 	_check(m._locked_target == null, "点地面：锁定已撤")
 	_check(not m.forecast.panel.visible, "点地面：预告已收起")
-	# 落位 = 施法者位置按软边界钳制：边缘保护（软边距弹回）下镜头不越界停歇，
-	# "回拉施法者"的语义 = 尽量贴近施法者（同 _process 弹回口径，避免角落单位被拽出边界）
-	var soft: Array = m._camera_edge_limits(Vector2(m.CAMERA_EDGE_SOFT_PX, m.CAMERA_EDGE_SOFT_PX) / m.camera.zoom)
-	var expect_cam: Vector2 = atk.position.clamp(soft[0], soft[1])
+	# 落位 = 施法者位置按硬边界钳制：撤锁走 _focus_camera_on_pos(force=true)，生产口径是
+	# 硬边距钳制 + _camera_hold（补间结束后软边距弹回不拖走镜头）——"回拉施法者"的语义 =
+	# 镜头明确回到施法者身上（仅硬边距兜底，避免角落单位被拽出边界）。
+	# 注：2026-11-28 锚点换 Battle0001（16×10）后旧软边距断言暴露口径差异——大地图缩放下
+	# 软/硬钳制对中腹单位恰好同落点，小地图才分叉；断言随生产口径改硬边距。
+	var hard: Array = m._camera_edge_limits(Vector2(m.CAMERA_EDGE_HARD_PX, m.CAMERA_EDGE_HARD_PX) / m.camera.zoom)
+	var expect_cam: Vector2 = atk.position.clamp(hard[0], hard[1])
 	_check(m.camera.position == expect_cam, "点地面：镜头回拉施法者并停稳（%s，期望 %s）" % [m.camera.position, expect_cam])
 	# 再次 click1 锁定，然后 click2 确认：推镜 + 结算
 	_click_world(tgt.position)

@@ -3,21 +3,46 @@
 	{
 	  "id": "ch1",
 	  "levels": [
-		{"path": "res://data/levels/Battle0001.json", "map_pos": [0.78, 0.34], "map_unit": "chr_yulin_heavy_cavalry"},
-		{"path": "res://data/levels/Battle0002.json", "map_pos": [0.60, 0.62], "map_unit": "chr_shenji_camp"},
-		{"path": "res://data/levels/Battle0003.json", "map_pos": [0.44, 0.40], "map_unit": "chr_imperial_guard"},
 		{
-			"path": "res://data/levels/Battle0004.json",
-			"map_pos": [0.18, 0.30],
-			"map_unit": "chr_zhangqi",
-			"unlock": {
-				"clear_all": [
-					"res://data/levels/Battle0001.json",
-					"res://data/levels/Battle0002.json",
-					"res://data/levels/Battle0003.json"
-				]
-			}
-		}
+		  "map_pos": [
+			0.78,
+			0.34
+		  ],
+		  "map_unit": "chr_yulin_heavy_cavalry",
+		  "path": "res://data/levels/Battle0001.json"
+		},
+		{
+		  "map_pos": [
+			0.6,
+			0.62
+		  ],
+		  "map_unit": "chr_shenji_camp",
+		  "path": "res://data/levels/Battle0002.json"
+		},
+		{
+		  "map_pos": [
+			0.44,
+			0.4
+		  ],
+		  "map_unit": "chr_imperial_guard",
+		  "path": "res://data/levels/Battle0003.json"
+		},
+		{
+		  "map_pos": [
+			0.18,
+			0.3
+		  ],
+		  "map_unit": "chr_zhangqi",
+		  "path": "res://data/levels/Battle0004.json",
+		  "unlock": {
+			"clear_all": [
+			  "res://data/levels/Battle0001.json",
+			  "res://data/levels/Battle0002.json",
+              "res://data/levels/Battle0003.json"
+			]
+		  }
+		},
+        "res://data/levels/EventDemo001.json"
 	  ],
 	  "name_key": "ui.campaign.ch1.name"
 	}

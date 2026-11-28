@@ -31,6 +31,12 @@
   #p-skills { display: flex; flex-wrap: wrap; gap: 4px 10px; }
   #p-skills label { display: inline-flex; align-items: center; width: auto; }   /* 覆盖 .prop-row label 的 62px 定宽，避免技能名被挤压 */
   #delete-unit { background: #c05046; color: #fff; border-color: #a03a31; margin-top: 6px; }
+  .right-col { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; }
+  #g-refs { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  #g-refs label { display: inline-flex; align-items: center; width: auto; }
+  #g-refs .missing { color: #c05046; }
+  #g-refs .empty-hint { color: #999; font-size: 12px; }
+  input.invalid { border-color: #c05046; background: #fdecea; }
   .footer-note { padding: 0 16px 14px; font-size: 12px; color: #777; }
 </style>
 </head>
@@ -41,8 +47,9 @@
   <div class="tip">
     操作说明：左侧选择工具后，在棋盘上<b>点击/拖动绘制地形</b>（地形笔刷可配高度 Ⅰ~Ⅳ，导出为 "forest#3" 格式）；
     选择“玩家单位/敌人单位”后先设<b>新单位体型</b>，在空格上<b>单击放置</b>（2×2/3×3 以点击格为左上角锚点向右下扩展，越界或与已有单位重叠会拒绝放置）；
-    <b>再次点击已放置的单位</b>可在右侧面板编辑名称/HP/移动力/攻击力/防御力/攻击距离/体型，或删除。
-    完成后点“导出 JSON”下载关卡文件，请将其保存到 Godot 项目的 <b>levels</b> 目录（如 levels/Map1001.json）。
+    <b>再次点击已放置的单位</b>可在右侧面板编辑名称/<b>锚点ID</b>/HP/移动力/攻击力/防御力/攻击距离/体型，或删除（锚点ID = 仅本关生效的定位标识，供胜利条件与事件引用，画布上以金字显示）；
+    右下「<b>胜利条件</b>」面板可配置胜利类型（全灭敌人 / 击杀锚点单位 / 坚守 N 回合）与胜利文案。
+    完成后点“导出 JSON”下载关卡文件，请将其保存到 Godot 项目的 <b>data/levels</b> 目录（如 data/levels/Battle0001.json）。
   </div>
 </header>
 
@@ -86,30 +93,47 @@
     <canvas id="canvas"></canvas>
   </div>
 
-  <div class="panel" id="prop-panel">
-    <h2>单位属性</h2>
-    <div id="prop-empty" class="empty">未选中单位。<br>点击棋盘上已放置的单位进行编辑。</div>
-    <div id="prop-form" style="display:none">
-      <div class="prop-row"><label>阵营</label><input id="p-team" disabled></div>
-      <div class="prop-row"><label>名称</label><input id="p-name"></div>
-      <div class="prop-row"><label>HP</label><input id="p-hp" type="number" min="1"></div>
-      <div class="prop-row"><label>MP</label><input id="p-mp" type="number" min="0" placeholder="留空=不配"></div>
-      <div class="prop-row"><label>移动力</label><input id="p-move" type="number" min="0"></div>
-      <div class="prop-row"><label>攻击力</label><input id="p-atk" type="number" min="0"></div>
-      <div class="prop-row"><label>防御力</label><input id="p-def" type="number" min="0"></div>
-      <div class="prop-row"><label>攻击距离</label><input id="p-range" type="number" min="1"></div>
-      <div class="prop-row"><label>技巧</label><input id="p-technique" type="number" min="0"></div>
-      <div class="prop-row"><label>职业</label><select id="p-class"></select></div>
-      <div class="prop-row" id="p-level-row" style="display:none"><label>等级</label><input id="p-level" type="number" min="1" value="1"></div>
-      <div class="prop-row"><label>体型</label>
-        <select id="p-size">
-          <option value="1">1×1</option>
-          <option value="2">2×2</option>
-          <option value="3">3×3</option>
+  <div class="right-col">
+    <div class="panel" id="prop-panel">
+      <h2>单位属性</h2>
+      <div id="prop-empty" class="empty">未选中单位。<br>点击棋盘上已放置的单位进行编辑。</div>
+      <div id="prop-form" style="display:none">
+        <div class="prop-row"><label>阵营</label><input id="p-team" disabled></div>
+        <div class="prop-row"><label>名称</label><input id="p-name"></div>
+        <div class="prop-row" title="仅本关生效的定位 ID（objectives v2）：供击杀目标等胜利条件引用；字母/数字/下划线，关卡内唯一，留空 = 普通单位"><label>锚点ID</label><input id="p-ref" placeholder="留空=无"></div>
+        <div class="prop-row"><label>HP</label><input id="p-hp" type="number" min="1"></div>
+        <div class="prop-row"><label>MP</label><input id="p-mp" type="number" min="0" placeholder="留空=不配"></div>
+        <div class="prop-row"><label>移动力</label><input id="p-move" type="number" min="0"></div>
+        <div class="prop-row"><label>攻击力</label><input id="p-atk" type="number" min="0"></div>
+        <div class="prop-row"><label>防御力</label><input id="p-def" type="number" min="0"></div>
+        <div class="prop-row"><label>攻击距离</label><input id="p-range" type="number" min="1"></div>
+        <div class="prop-row"><label>技巧</label><input id="p-technique" type="number" min="0"></div>
+        <div class="prop-row"><label>职业</label><select id="p-class"></select></div>
+        <div class="prop-row" id="p-level-row" style="display:none"><label>等级</label><input id="p-level" type="number" min="1" value="1"></div>
+        <div class="prop-row"><label>体型</label>
+          <select id="p-size">
+            <option value="1">1×1</option>
+            <option value="2">2×2</option>
+            <option value="3">3×3</option>
+          </select>
+        </div>
+        <div class="prop-row"><label>技能</label><span id="p-skills"></span></div>
+        <button id="delete-unit">删除该单位</button>
+      </div>
+    </div>
+
+    <div class="panel" id="goal-panel">
+      <h2>胜利条件</h2>
+      <div class="prop-row"><label>类型</label>
+        <select id="g-type">
+          <option value="eliminate_all">全灭敌人</option>
+          <option value="kill_units">击杀锚点单位</option>
+          <option value="survive_turns">坚守 N 回合</option>
         </select>
       </div>
-      <div class="prop-row"><label>技能</label><span id="p-skills"></span></div>
-      <button id="delete-unit">删除该单位</button>
+      <div class="prop-row" id="g-turns-row" style="display:none"><label>回合数</label><input id="g-turns" type="number" min="1" value="5"></div>
+      <div class="prop-row" id="g-refs-row" style="display:none"><label>目标单位</label><span id="g-refs"></span></div>
+      <div class="prop-row" title="开局横幅与目标窗口显示的胜利文案；留空 = 按类型自动填充。可直写中文，也可填 objective.* 文案键"><label>胜利文案</label><input id="g-vtext" placeholder="留空=按类型默认"></div>
     </div>
   </div>
 </div>
@@ -193,11 +217,15 @@
   // ---------- 状态 ----------
   var gridW = 12, gridH = 10;
   var terrains = {};           // "x,y" -> "obstacle"/"forest"/"forest#3"（只记录非平地或高度≠Ⅰ的格；Stage 2.6 支持 "#高度"）
-  var units = [];              // {id, team, name, x, y, size, hp, move, atk, def, range}（x,y = footprint 左上角锚点）
+  var units = [];              // {id, team, name, ref, x, y, size, hp, move, atk, def, range}（x,y = footprint 左上角锚点；ref = 锚点ID，空 = 无）
   var nextId = 1;
   var tool = "plain";          // 当前工具：plain/obstacle/forest/player/enemy
   var selectedUnitId = null;   // 右侧属性面板选中的单位
   var painting = false;        // 是否正在拖动绘制地形
+  // 胜利条件（objectives v2，导出为 objectives.win；展示文案 objectives.victory 见 goal 面板）
+  var goalType = "eliminate_all";   // eliminate_all / kill_units / survive_turns
+  var killRefs = [];                // kill_units 的目标锚点ID 列表
+  var surviveTurns = 5;             // survive_turns 的坚守回合数
 
   // ---------- DOM ----------
   var canvas = document.getElementById("canvas");
@@ -258,6 +286,12 @@
       var cx = u.x * CELL + CELL * us / 2, cy = u.y * CELL + CELL * us / 2;
       ctx.fillText(u.name + (us > 1 ? " " + us + "×" + us : ""), cx, cy - 2);
       ctx.fillText("HP" + u.hp, cx, cy + 11);
+      // 锚点ID 标记：有 ref 的单位在块下方画金字（与胜利条件 kill_units 联动的定位标识）
+      if (u.ref) {
+        ctx.fillStyle = "#ffe14d";
+        ctx.font = "9px Microsoft YaHei, sans-serif";
+        ctx.fillText("⚓" + u.ref, cx, u.y * CELL + CELL * us - 4);
+      }
     });
   }
 
@@ -305,6 +339,7 @@
   function removeUnit(id) {
     units = units.filter(function (u) { return u.id !== id; });
     if (selectedUnitId === id) selectUnit(null);
+    renderGoalRefs();   // 单位删除后刷新击杀目标候选（缺失项标红）
     redraw();
   }
 
@@ -340,10 +375,12 @@
       skills: [],               // 已装备技能 id 列表，默认空（对应 data/skills.json）
       mp: null,                 // 法力上限，null = 不配（无蓝条）
       klass: "",                // 职业 id，空 = 无职业（手动数值）
-      level: 1                  // 等级（选职业时按 classes.json 成长公式算属性）
+      level: 1,                 // 等级（选职业时按 classes.json 成长公式算属性）
+      ref: ""                   // 锚点ID，空 = 普通单位不参与锚点判定（objectives v2）
     };
     units.push(u);
     selectUnit(u.id);
+    renderGoalRefs();   // 新单位可能带默认空锚点，刷新击杀目标候选
     redraw();
   }
 
@@ -397,6 +434,7 @@
   var fields = {
     team: document.getElementById("p-team"),
     name: document.getElementById("p-name"),
+    ref: document.getElementById("p-ref"),
     hp: document.getElementById("p-hp"),
     mp: document.getElementById("p-mp"),
     move: document.getElementById("p-move"),
@@ -471,6 +509,8 @@
       propForm.style.display = "";
       fields.team.value = u.team === "player" ? "玩家" : "敌人";
       fields.name.value = u.name;
+      fields.ref.value = u.ref || "";
+      validateRefInput();   // 回显时刷新锚点ID 校验态（重复/非法红框）
       fields.hp.value = u.hp;
       fields.mp.value = u.mp === null || u.mp === undefined ? "" : u.mp;   // 回显，空=不配
       fields.move.value = u.move;
@@ -540,6 +580,149 @@
     redraw();
   });
 
+  // ---------- 锚点ID（objectives v2，ref 字段） ----------
+  var REF_RE = /^[A-Za-z][A-Za-z0-9_]*$/;   // 与 sync_catalogs 校验同口径：字母开头，字母/数字/下划线
+
+  // 单位锚点ID 错误检查：返回错误文案，"" = 合法（空 ref 恒合法）
+  function refError(u) {
+    var r = (u.ref || "").trim();
+    if (!r) return "";
+    if (!REF_RE.test(r)) return "锚点ID「" + r + "」格式非法（需字母开头，仅字母/数字/下划线）";
+    for (var i = 0; i < units.length; i++) {
+      if (units[i] !== u && (units[i].ref || "").trim() === r)
+        return "锚点ID「" + r + "」重复（单位「" + units[i].name + "」已占用）";
+    }
+    return "";
+  }
+
+  // 属性面板锚点ID 输入框的即时校验态（红框 + 提示）；空 = 移除校验态
+  function validateRefInput() {
+    var u = getSelectedUnit();
+    var err = u ? refError(u) : "";
+    fields.ref.classList.toggle("invalid", !!err);
+    fields.ref.title = err || "仅本关生效的定位 ID：供击杀目标等胜利条件引用；字母开头，字母/数字/下划线，关卡内唯一，留空 = 普通单位";
+  }
+
+  // 锚点ID 绑定：trim 写回 + 即时校验 + 胜利条件目标列表联动（kill_units 候选来自单位 ref）
+  fields.ref.addEventListener("input", function () {
+    var u = getSelectedUnit();
+    if (!u) return;
+    u.ref = fields.ref.value.trim();
+    validateRefInput();
+    renderGoalRefs();
+    redraw();
+  });
+
+  // ---------- 胜利条件面板（objectives v2：win.type + victory 展示文案） ----------
+  var gType = document.getElementById("g-type");
+  var gTurnsRow = document.getElementById("g-turns-row");
+  var gTurns = document.getElementById("g-turns");
+  var gRefsRow = document.getElementById("g-refs-row");
+  var gRefsBox = document.getElementById("g-refs");
+  var gVtext = document.getElementById("g-vtext");
+
+  // 类型切换：按类型显隐参数行（击杀→锚点勾选列表；坚守→回合数）
+  gType.addEventListener("change", function () {
+    goalType = gType.value;
+    gTurnsRow.style.display = goalType === "survive_turns" ? "" : "none";
+    gRefsRow.style.display = goalType === "kill_units" ? "" : "none";
+    renderGoalRefs();
+  });
+  gTurns.addEventListener("input", function () {
+    surviveTurns = Math.max(1, parseInt(gTurns.value, 10) || 1);
+  });
+
+  // 击杀目标勾选列表：候选 = 所有带锚点ID 的单位（阵营色 + 名称 + ref）；
+  // killRefs 里已不在场上（单位被删/ref 被改）的条目以红色"缺失"项显示，导出时告警
+  function renderGoalRefs() {
+    gRefsBox.innerHTML = "";
+    if (goalType !== "kill_units") return;
+    var seen = {};
+    var any = false;
+    units.forEach(function (u) {
+      var r = (u.ref || "").trim();
+      if (!r || seen[r]) return;   // 无锚点不参与；重复 ref 只列一次（重复本身由导出校验拦截）
+      seen[r] = true;
+      any = true;
+      var label = document.createElement("label");
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = r;
+      cb.checked = killRefs.indexOf(r) >= 0;
+      cb.addEventListener("change", function () {
+        if (cb.checked) {
+          if (killRefs.indexOf(r) < 0) killRefs.push(r);
+        } else {
+          killRefs = killRefs.filter(function (id) { return id !== r; });
+        }
+      });
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode((u.team === "enemy" ? "[敌]" : "[我]") + u.name + " (" + r + ")"));
+      gRefsBox.appendChild(label);
+    });
+    // 缺失条目：killRefs 里已没有对应单位（删除/改名造成），保留勾选态并标红，导出时拦截
+    killRefs.forEach(function (r) {
+      if (seen[r]) return;
+      var label = document.createElement("label");
+      label.className = "missing";
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      cb.addEventListener("change", function () {
+        killRefs = killRefs.filter(function (id) { return id !== r; });
+        renderGoalRefs();
+      });
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode("⚠ 缺失单位: " + r));
+      gRefsBox.appendChild(label);
+    });
+    if (!any && killRefs.length === 0) {
+      var hint = document.createElement("span");
+      hint.className = "empty-hint";
+      hint.textContent = "（先给单位填锚点ID）";
+      gRefsBox.appendChild(hint);
+    }
+  }
+
+  // 胜利文案默认值： eliminate_all 用文案键（多语言走 TextDB），其余直写中文
+  //（objective_hud._resolve 对非 objective.* 值原样显示，kill_units/survive_turns 无现成键）
+  function defaultVictoryText() {
+    if (goalType === "eliminate_all") return "objective.eliminate_all";
+    if (goalType === "kill_units") return "击杀所有目标单位";
+    return "坚守至第 " + surviveTurns + " 回合";
+  }
+
+  // 胜利条件导出结构（objectives.victory / objectives.win）；校验失败返回 null 并 alert
+  function buildObjectives() {
+    for (var i = 0; i < units.length; i++) {
+      var err = refError(units[i]);
+      if (err) { alert("导出中止：" + err + "。\n请修正锚点ID后再导出。"); return null; }
+    }
+    var win;
+    if (goalType === "kill_units") {
+      var refs = killRefs.filter(function (r) {
+        return units.some(function (u) { return (u.ref || "").trim() === r; });
+      });
+      var missing = killRefs.filter(function (r) { return refs.indexOf(r) < 0; });
+      if (missing.length) {
+        alert("导出中止：胜利条件勾选了不存在的锚点单位 " + missing.join("、") + "。\n请修正后再导出。");
+        return null;
+      }
+      if (!refs.length) { alert("导出中止：胜利条件为「击杀锚点单位」，但未勾选任何目标单位。"); return null; }
+      win = { type: "kill_units", unit_refs: refs };
+    } else if (goalType === "survive_turns") {
+      if (surviveTurns < 1) { alert("导出中止：坚守回合数需 ≥ 1。"); return null; }
+      win = { type: "survive_turns", turns: surviveTurns };
+    } else {
+      win = { type: "eliminate_all" };
+    }
+    return {
+      victory: gVtext.value.trim() || defaultVictoryText(),
+      defeat: "objective.all_wiped",
+      win: win
+    };
+  }
+
   document.getElementById("delete-unit").addEventListener("click", function () {
     if (selectedUnitId !== null) removeUnit(selectedUnitId);
   });
@@ -563,6 +746,7 @@
       return u.x + us <= w && u.y + us <= h;
     });
     selectUnit(null);
+    renderGoalRefs();   // 裁剪掉的单位可能带走锚点，刷新击杀目标候选
     resizeCanvas();
     redraw();
   });
@@ -572,6 +756,7 @@
     terrains = {};
     units = [];
     selectUnit(null);
+    renderGoalRefs();   // 单位清空后击杀目标候选全失，刷新为提示态
     redraw();
   });
 
@@ -592,12 +777,16 @@
         }
       }
     }
+    // 胜利条件（objectives v2）：锚点ID 合法性 + 结构组装；配置错 alert 且不导出
+    var objectives = buildObjectives();
+    if (objectives === null) return;
     var out = {
       name: document.getElementById("level-name").value || "未命名关卡",
       grid_width: gridW,
       grid_height: gridH,
       cell_size: EXPORT_CELL_SIZE,
       terrains: terrains,
+      objectives: objectives,
       units: units.map(function (u) {
         var out = {
           team: u.team, name: u.name, x: u.x, y: u.y,
@@ -606,6 +795,7 @@
           technique: u.technique | 0,   // 技巧
           skills: (u.skills || []).slice()   // 已装备技能 id 列表
         };
+        if (u.ref) out.ref = u.ref;  // 锚点ID 非空才导出（objectives v2 kill_units 定位键）
         if (u.mp !== null && u.mp !== undefined) out.mp = u.mp;  // 仅配置了 MP 才导出
         if (u.klass) { out.class = u.klass; out.level = u.level || 1; }  // 仅选了职业才导出
         return out;
@@ -684,10 +874,28 @@
               ? u.skills.filter(function (id) {
                   return SKILL_CATALOG.some(function (s) { return s.id === id; });
                 })
-              : []
+              : [],
+            // 锚点ID：仅接受合法格式字符串，缺失/非法则为空（无锚点）；重复保留待导出校验拦截
+            ref: (typeof u.ref === "string" && REF_RE.test(u.ref.trim())) ? u.ref.trim() : ""
           });
         });
+        // 胜利条件（objectives v2）：win.type 归一，未知/缺失回退 eliminate_all；
+        // killRefs 原样保留（含缺失项，勾选区标红）；survive_turns 回合数缺省 5
+        var obj = (data.objectives && typeof data.objectives === "object") ? data.objectives : {};
+        var win = (obj.win && typeof obj.win === "object") ? obj.win : {};
+        var wt = String(win.type || "eliminate_all");
+        goalType = (wt === "kill_units" || wt === "survive_turns") ? wt : "eliminate_all";
+        gType.value = goalType;
+        gTurnsRow.style.display = goalType === "survive_turns" ? "" : "none";
+        gRefsRow.style.display = goalType === "kill_units" ? "" : "none";
+        surviveTurns = (typeof win.turns === "number" && win.turns >= 1) ? (win.turns | 0) : 5;
+        gTurns.value = surviveTurns;
+        killRefs = Array.isArray(win.unit_refs)
+          ? win.unit_refs.map(String).filter(function (r) { return r; })
+          : [];
+        gVtext.value = (typeof obj.victory === "string") ? obj.victory : "";
         selectUnit(null);
+        renderGoalRefs();
         resizeCanvas();
         redraw();
       } catch (err) {

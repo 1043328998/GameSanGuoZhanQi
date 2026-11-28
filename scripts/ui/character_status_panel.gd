@@ -238,11 +238,17 @@ func open_unit(u: Unit) -> void:
 	var terrain_def := 0
 	if u.size == 1 and main != null and main.board != null:
 		terrain_def = main.board.terrain_defense(u)
+	# 久经沙场光环（ally_defense）：菱形1格内友方提供的动态防御，结算时才叠加（combat_resolver 三处），
+	# 与地形同属"不进单位属性"的 situational 加成——面板按同口径绿色 +N 后缀实时显示（2026-11-29 实报修复：
+	# 张奇召唤剑卫后防御槽仍显示基础值，玩家误以为天赋未生效）
+	var aura_def := 0
+	if main != null and main.abilities != null:
+		aura_def = main.abilities.ally_def_bonus(u)
 	for stat_id in STAT_IDS:
 		var eff := int(stats[stat_id])
 		var base := int(bases[stat_id])
 		if stat_id == "def":
-			_stat_values[stat_id].text = _def_value_bb(eff, base, terrain_def)
+			_stat_values[stat_id].text = _def_value_bb(eff, base, terrain_def + aura_def)
 		elif stat_id == "range":
 			# 射程槽文本化：数字 + range_pattern → 「菱形N格/十字N格/弓兵N格」（设计表口径）
 			_stat_values[stat_id].text = _range_text(u.range_pattern, u.range)
@@ -287,16 +293,16 @@ static func _stat_delta_color(eff: int, base: int) -> Color:
 	return UITheme.COLOR_TEXT
 
 
-## 防御槽数值富文本：eff 数值按 buff 修正着色（同 _stat_delta_color），地形加成以绿色 +N 后缀另显
-## （地形是地块属性不进单位属性，故只做后缀不并入数字；terrain_def ≤ 0 时不显示）
-static func _def_value_bb(eff: int, base: int, terrain_def: int) -> String:
+## 防御槽数值富文本：eff 数值按 buff 修正着色（同 _stat_delta_color），地形/天赋光环等 situational
+## 加成以绿色 +N 后缀另显（均不进单位属性，故只做后缀不并入数字；suffix ≤ 0 时不显示）
+static func _def_value_bb(eff: int, base: int, situational_def: int) -> String:
 	var num := str(eff)
 	if eff > base:
 		num = "[color=#%s]%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), eff]
 	elif eff < base:
 		num = "[color=#%s]%d[/color]" % [UITheme.COLOR_STAT_DOWN.to_html(false), eff]
-	if terrain_def > 0:
-		num += " [color=#%s]+%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), terrain_def]
+	if situational_def > 0:
+		num += " [color=#%s]+%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), situational_def]
 	return num
 
 

@@ -80,7 +80,7 @@ func _restore_save() -> void:
 func _run() -> void:
 	_backup_save()
 	# 钉死启动关（同 test_ai_turn 口径）：GM 默认关可能指向布阵关，相位 busy 会拒存致全红
-	Main.pending_level_path = "res://data/levels/Map1001.json"
+	Main.pending_level_path = "res://data/levels/Battle0001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
@@ -90,7 +90,7 @@ func _run() -> void:
 		_finish()
 		return
 	_check(true, "前置：主场景世界构建成功")
-	# 启动关是布阵关（Map1001 在役带 deploy 段）：快速布阵并确认开战，解除 busy 冻结
+	# 启动关若无布阵段（Battle0001 无 deploy）则守卫跳过；有则快速布阵确认开战，解除 busy 冻结
 	# （本套件测的是战斗中存读档；存档点在确认之后，不碰布阵相位守卫）
 	if m.deploy_panel != null:
 		m.deploy_panel.quick_deploy()

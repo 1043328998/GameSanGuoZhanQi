@@ -26,13 +26,13 @@ func _run() -> void:
 	if had:
 		backup = FileAccess.open(SaveSystem.GM_SETTINGS_PATH, FileAccess.READ).get_as_text()
 	var f := FileAccess.open(SaveSystem.GM_SETTINGS_PATH, FileAccess.WRITE)
-	f.store_string(JSON.stringify({"default_level": "res://data/levels/Map1001.json"}))
+	f.store_string(JSON.stringify({"default_level": "res://data/levels/Battle0001.json"}))
 	f.close()
 
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(scene)
 	await create_timer(2.0).timeout
-	_check(scene.level_path == "res://data/levels/Map1001.json", "战斗场景已开局（%s）" % scene.level_path)
+	_check(scene.level_path == "res://data/levels/Battle0001.json", "战斗场景已开局（%s）" % scene.level_path)
 
 	# ① ⚙ 系统菜单存在「返回选关」项（id 3）
 	var menu: PopupMenu = scene.hud.top_bar.system_menu

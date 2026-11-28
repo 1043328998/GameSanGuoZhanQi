@@ -208,7 +208,9 @@ func _on_switch_level() -> void:
 	if _level_paths.is_empty():
 		return
 	Main.pending_level_path = _level_paths[level_option.selected]
-	get_tree().reload_current_scene()
+	# 延迟一帧再重载：OptionButton 选择事件仍在分派中，立即重载会在事件尾段
+	# 报 "!is_inside_tree()"（与读档两处同因）
+	get_tree().reload_current_scene.call_deferred()
 
 
 ## "点棋盘放置"：进入/退出放置模式，真正落子经 place_at_mouse → spawn_at

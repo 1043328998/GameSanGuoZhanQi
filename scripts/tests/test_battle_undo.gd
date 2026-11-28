@@ -86,8 +86,8 @@ func _find_free_cell(m, near: Vector2i) -> Vector2i:
 
 
 func _run() -> void:
-	# 钉死启动关（同 test_interaction_lock 口径）；Map1001 在役带布阵段 → 快速布阵并确认开战
-	Main.pending_level_path = "res://data/levels/Map1001.json"
+	# 钉死启动关（同 test_ai_turn 口径，Battle0001 无布阵段，deploy 守卫直接跳过）
+	Main.pending_level_path = "res://data/levels/Battle0001.json"
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await process_frame
