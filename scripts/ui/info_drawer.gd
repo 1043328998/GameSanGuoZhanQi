@@ -30,7 +30,7 @@ var info_portrait: TextureRect        # 头像（正式图 → 程序空白兜�
 var info_name: Label                  # 短槽① 名称（队伍色）
 var info_class: Label                 # 角签 兵种名
 var info_level: Label                 # 角签 Lv.x（灰）
-var info_status: Label                # 已行动（橙，名称槽右侧，仅己方）
+var info_status: Label                # 状态签（橙小字：己方已行动 / 敌方 AI 状态，MP 条下方空区）
 var _hp_fill: ColorRect               # 短槽② 血条填充
 var _hp_text: Label
 var _mp_fill: ColorRect               # 短槽③ MP条填充
@@ -63,7 +63,7 @@ func build(section_parent: Control) -> void:
 	info_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	info_panel.add_child(info_portrait)
 
-	# 短槽① 名称：图内槽做框，纯文字居中（小内缩防压框饰）；已行动橙签挂槽内右侧
+	# 短槽① 名称：图内槽做框，纯文字居中（小内缩防压框饰）；状态签已移至 MP 条下方空区
 	var name_row := Control.new()
 	_apply_anchor(name_row, ANCHOR_NAME)
 	info_panel.add_child(name_row)
@@ -76,15 +76,6 @@ func build(section_parent: Control) -> void:
 	info_name.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
 	info_name.add_theme_color_override("font_color", Color.WHITE)
 	name_row.add_child(info_name)
-	info_status = Label.new()   # 已行动：名称槽内右侧（橙小字）
-	info_status.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	info_status.offset_left = -UITheme.SPX(60)
-	info_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	info_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	info_status.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
-	info_status.add_theme_color_override("font_color", Color(1.0, 0.65, 0.25))
-	info_status.visible = false
-	name_row.add_child(info_status)
 
 	# 短槽②/③ 简易血/MP条：深底轨道 + 填充 + 数字；槽内小内缩防压框饰
 	var hp_row := Control.new()
@@ -109,6 +100,20 @@ func build(section_parent: Control) -> void:
 	_mp_fill = mp_bar["fill"]
 	_mp_text = mp_bar["text"]
 	mp_row.add_child(mp_bar["panel"])
+
+	# 状态签（橙小字）：MP 条下方空区（右列 0.569~0.716 一段无槽位）——
+	# 己方 = 已行动；敌方 = AI 状态（类型+剩余回合，非默认才显示，2026-11-28 改版）
+	var status_row := Control.new()
+	_apply_anchor(status_row, Vector4(0.5934, 0.5750, 0.9669, 0.7050))
+	info_panel.add_child(status_row)
+	info_status = Label.new()
+	info_status.set_anchors_preset(Control.PRESET_FULL_RECT)
+	info_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	info_status.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	info_status.add_theme_color_override("font_color", Color(1.0, 0.65, 0.25))
+	info_status.visible = false
+	status_row.add_child(info_status)
 
 	# 护盾条：短灰白条，挂血条上方（槽位图血/MP 两槽之间无独立槽，不新增锚定）——
 	# 数值按血/蓝条同款"当前/最大"读法（如 12/30），居中显示在条上方（条薄内嵌不下文字）；
@@ -227,12 +232,30 @@ func update_info_panel(u: Unit) -> void:
 		_shield_text.text = "%d/%d" % [u.shield, u.max_hp]
 	else:
 		_shield_row.visible = false
-	# 已行动状态：仅己方且已行动显示（橙色小字）
-	info_status.visible = (u.team == main.TEAM_PLAYER and u.moved)
-	info_status.text = tr.plain("drawer.status.acted")
+	# 状态签（MP 条下方空区，橙小字）：己方 = 已行动；敌方 = AI 状态（类型+剩余回合，非默认才显示，2026-11-28 改版）
+	if u.team == main.TEAM_PLAYER:
+		info_status.visible = u.moved
+		info_status.text = tr.plain("drawer.status.acted")
+	else:
+		var ai_label := _ai_label(u, tr)
+		info_status.visible = ai_label != ""
+		info_status.text = ai_label
 
 
 # ---------------- 内部构建 ----------------
+
+## 敌方单位 AI 类型签（与 tile_tip._ai_label 同口径）：玩家/default/未知类型 → 空串；
+## 有回合数附剩余全局回合（与 ai_controller 到期判定同源：start+turns-turn_no）
+func _ai_label(u: Unit, tr: TextDB) -> String:
+	var key := "ai.type.%s" % u.ai_type
+	if u.ai_type == "" or u.ai_type == "default" or not tr.has(key):
+		return ""
+	var tname := tr.plain(key)
+	if u.ai_turns > 0 and main.game_manager != null:
+		var remain: int = maxi(0, u.ai_start_turn + u.ai_turns - main.game_manager.turn_no)
+		return tr.plain("ai.line_turns", {"type": tname, "n": remain})
+	return tr.plain("ai.line", {"type": tname})
+
 
 ## 角签文字行：居中 20px 亮字 + clip 兜底（缩字号由 _fit_plate_text 负责）
 func _plate_label() -> Label:

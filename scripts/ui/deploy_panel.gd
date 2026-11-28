@@ -11,6 +11,9 @@ extends Control
 ## 强制上阵（绑定槽）已在场，锁定位不占上限不可动；朝向恒为槽位 dir（用户定调，玩家不可改）。
 ## busy 期由 main 路由棋盘左键到 on_canvas_press；保存入口在相位内禁用（save_system 守卫）。
 ## UI 挂 CanvasLayer 层 3（屏幕空间；Main 是 Node2D 世界空间，直接挂会被镜头变换带跑实机不可见）。
+## 详情卡（2026-11-28 补全）：技能/天赋/被动逐条「名称 + 描述」滚动列表——
+## {param} 按生效定义填充、【/攻击N%/】按上下文实化（已摆位用预览单位，未摆位用职业预览属性）；
+## 松键路由 on_canvas_click：点敌人/强制上阵单位 = 详情卡切单位视图（六维 eff 口径 + 天赋/技能，再点收起）。
 
 signal confirmed(assignments: Array, squad: Array)
 # assignments = [{slot: 槽位字典, character: 角色id}]（scene 已过滤为首场）
@@ -27,6 +30,7 @@ var _assign: Dictionary = {}  # 槽位下标 -> 角色 id（唯一上阵状态�
 var _memory := {}             # 上次布阵记忆 {squad, assign}（无效字段 start 时已过滤）
 var _previews: Dictionary = {}  # rid -> 战场预览 Unit（不进 m.units，teardown 连带回收）
 var _selected := ""           # 详情卡展示对象（角色池轻点 / 场上单位轻点）
+var _view_unit: Unit = null   # 单位视图对象（点敌人/强制上阵单位查看；优先于 _selected）
 
 # ---- 拖拽态（_process 轮询：松键判定不依赖哪个控件吃掉了 release） ----
 var _drag_rid := ""           # 拖拽中的角色 id（空 = 无拖拽）
@@ -38,7 +42,7 @@ var _layer: CanvasLayer
 var _ghost: PanelContainer
 var _ghost_tex: TextureRect
 var _ghost_name: Label
-var _pool_grid: GridContainer
+var _pool_grid: HFlowContainer
 var _quick: Button
 var _confirm: Button
 var _count: Label
@@ -47,7 +51,8 @@ var _d_portrait: TextureRect
 var _d_name: Label
 var _d_sub: Label
 var _d_stats: GridContainer
-var _d_extra: Label
+var _d_scroll: ScrollContainer     # 技能/天赋/被动列表滚动区（2026-11-28 详情补全）
+var _d_list: VBoxContainer
 var _built := false
 
 const _CHIP := 64  # 角色池头像边长（648p 基准，经 SPX 换算）
@@ -130,6 +135,8 @@ func drag_end(cell: Vector2i) -> void:
 			_flash(_t("hint.cancelled", {"name": _char_name(rid)}))
 		elif not _drag_ever_on_board:
 			_selected = rid  # 角色池轻点 = 看详情
+	if _selected != "":
+		_view_unit = null  # 角色详情与单位视图互斥：选中角色即让位（2026-11-28）
 	_refresh_all()
 
 
@@ -143,6 +150,25 @@ func on_canvas_press(screen_pos: Vector2) -> bool:
 	if k >= 0 and _assign.has(k):
 		return drag_begin(str(_assign[k]))
 	return false
+
+
+## 棋盘左键"点选"出口（2026-11-28：main 松键路由；布阵相位 busy 冻结期 _handle_left_click 进不去，
+## 点敌人/强制上阵单位在此查看）：点场上真实单位 = 详情卡切单位视图（再点同一单位收起）。
+## 预览单位不进 main.units 拿不到 → false 交还（无操作，等同点空地）
+func on_canvas_click(screen_pos: Vector2) -> bool:
+	if main == null or main.board == null:
+		return false
+	var cell := main.board.world_to_grid(main.get_canvas_transform().affine_inverse() * screen_pos)
+	if not main.board.is_in_bounds(cell):
+		return false
+	var u := Rules.unit_at(cell, main.units)
+	if u == null or u.hp <= 0:
+		return false
+	_view_unit = null if _view_unit == u else u
+	_selected = ""  # 单位视图优先于角色详情：点角色池/场上单位即恢复角色视图
+	main.board.set_cursor_cell(cell)  # 白框 = 点击落点反馈（与战斗期点选同口径）
+	_refresh_detail()
+	return true
 
 
 ## 拖拽中的逐帧轮询：幽灵跟随鼠标、悬停格白框、松开判定（release 可能被池子控件吃掉，轮询最稳）
@@ -168,6 +194,7 @@ func _process(_delta: float) -> void:
 func quick_deploy() -> void:
 	_assign = {}
 	_selected = ""
+	_view_unit = null
 	_apply_memory(_memory)
 	_auto_pick_place()
 	if _assign.is_empty():
@@ -277,8 +304,11 @@ func _build_zone_mid(row: HBoxContainer) -> void:
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	mid.add_child(scroll)
-	_pool_grid = GridContainer.new()
-	_pool_grid.columns = 10  # 固定列数换行（GridContainer 不自动按宽换行），溢出走纵向滚动
+	# 流式换行（2026-11-28 修复底栏横向溢出）：GridContainer 固定 10 列的最小宽 1360px +
+	# 左区 350 + 右区 500 > 1080p 视口 1920 → 右下详情卡被挤出屏幕右侧、内容截断。
+	# HFlowContainer 最小宽 = 单芯片，随可用宽自动换列（窗口 aspect=expand 任意宽窄都自适应），
+	# 纵向放不下仍走 ScrollContainer 滚动；行首对齐、仅末行不满，视觉仍是网格
+	_pool_grid = HFlowContainer.new()
 	_pool_grid.size_flags_horizontal = SIZE_EXPAND_FILL
 	_pool_grid.add_theme_constant_override("h_separation", UITheme.SPX(6))
 	_pool_grid.add_theme_constant_override("v_separation", UITheme.SPX(4))
@@ -286,7 +316,8 @@ func _build_zone_mid(row: HBoxContainer) -> void:
 
 
 func _build_zone_right(row: HBoxContainer) -> void:
-	# 详情卡（用户口径：从简——头像 + 名字/职业/等级 + 五维两行网格 + 技能/天赋文本行）
+	# 详情卡：头像 + 名字/职业/等级 + 六维两行网格 + 技能/天赋/被动「名称+描述」滚动列表
+	#（2026-11-28 补全：描述含 {param} 填充与【/攻击N%/】实化；点敌人时同卡切单位视图）
 	var right := VBoxContainer.new()
 	right.custom_minimum_size = Vector2(UITheme.SPX(300), 0)
 	right.size_flags_vertical = SIZE_EXPAND_FILL
@@ -311,12 +342,14 @@ func _build_zone_right(row: HBoxContainer) -> void:
 	_d_stats = GridContainer.new()
 	_d_stats.columns = 2
 	right.add_child(_d_stats)
-	_d_extra = Label.new()
-	_d_extra.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_d_extra.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
-	_d_extra.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DIM)
-	_d_extra.size_flags_vertical = SIZE_EXPAND_FILL
-	right.add_child(_d_extra)
+	_d_scroll = ScrollContainer.new()
+	_d_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	_d_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(_d_scroll)
+	_d_list = VBoxContainer.new()
+	_d_list.size_flags_horizontal = SIZE_EXPAND_FILL
+	_d_list.add_theme_constant_override("separation", UITheme.SPX(4))
+	_d_scroll.add_child(_d_list)
 
 
 ## 拖拽幽灵（跟随鼠标的半透明头像卡）：_process 驱动位置，层 3 屏幕空间最上层
@@ -408,50 +441,238 @@ func _make_chip(rid: String) -> Control:
 
 
 func _refresh_detail() -> void:
-	var rid := _selected
 	for c: Node in _d_stats.get_children():
 		_d_stats.remove_child(c)
 		c.queue_free()
+	if _d_list != null:
+		for c: Node in _d_list.get_children():
+			_d_list.remove_child(c)
+			c.queue_free()
+	# 单位视图（点敌人/强制上阵单位查看）优先；单位已释放（兜底）回落角色详情
+	if _view_unit != null and not is_instance_valid(_view_unit):
+		_view_unit = null
+	if _view_unit != null:
+		_fill_unit_detail(_view_unit)
+		return
+	var rid := _selected
 	if rid == "" or not _chars.has(rid):
 		_d_portrait.texture = null
 		_d_name.text = ""
 		_d_sub.text = ""
-		_d_extra.text = _t("hint.empty.detail")
+		_d_name.remove_theme_color_override("font_color")
+		_add_hint(_t("hint.empty.detail"))
 		return
 	var prof: Dictionary = _chars[rid]
 	_d_name.text = _char_name(rid)
+	_d_name.remove_theme_color_override("font_color")
 	_d_sub.text = "Lv%d · %s" % [int(prof.get("level", 1)), _class_name(prof)]
 	if main != null and main.icon_db != null:
 		_d_portrait.texture = main.icon_db.get_portrait(str(prof.get("portrait", ""))) \
 			if str(prof.get("portrait", "")) != "" else main.icon_db.get_portrait(rid)
-	# 五维预览：职业 base + growth × (Lv-1)，与 unit_factory 出厂公式同口径（不含成长线/被动）
+	# 六维预览：职业 base + growth × (Lv-1)，与 unit_factory 出厂公式同口径（不含成长线/被动）
 	var stats := _stat_preview(prof)
 	# key 已是拍平全名（hp/mp 走 deploy 段，其余复用 drawer 段）→ _flat_t 不再补 deploy. 前缀
 	var stat_defs := [["hp", "deploy.stat.hp"], ["mp", "deploy.stat.mp"],
 		["atk", "drawer.stat.atk.name"], ["def", "drawer.stat.def.name"],
 		["range", "drawer.stat.range.name"], ["move", "drawer.stat.move.name"]]
+	var rows: Array = []
 	for def: Array in stat_defs:
+		var val := str(int(stats[def[0]])) if stats.has(def[0]) else "-"
+		if def[0] == "range" and stats.has("range"):
+			# 射程文本化（2026-11-28，与属性面板同口径）：数字 + 职业射程形状 → 「菱形N格/十字N格/弓兵N格」
+			var cdef_rng: Dictionary = main.class_defs.get(str(prof.get("class", "")), {})
+			val = CharacterStatusPanel._range_text(str(cdef_rng.get("range_pattern", "diamond")),
+				int(stats["range"]))
+		rows.append([def[1], val])
+	_fill_stat_rows(rows)
+	_fill_char_abilities(rid, prof, stats)
+
+
+## 六维网格填充：rows = [[拍平文本键, 显示值], ...]（unit 视图预格式化 "12/12"，角色视图纯整数）
+func _fill_stat_rows(rows: Array) -> void:
+	for row: Array in rows:
 		var lab := Label.new()
-		if stats.has(def[0]):
-			lab.text = "%s %d" % [_flat_t(def[1]), int(stats[def[0]])]
-		else:
-			lab.text = _flat_t(def[1]) + " -"
+		lab.text = "%s %s" % [_flat_t(str(row[0])), str(row[1])]
 		lab.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 		_d_stats.add_child(lab)
-	# 技能/天赋文本行（内容层名不经 TextDB，直接读配置）
-	var skills: Array[String] = []
+
+
+## 角色技能/天赋/被动详情列表：逐条「名称 + 描述」——描述 = 仓库原文 → {param} 按生效定义填充
+##（与中区 collect_talents 同口径）→ 【/攻击N%/】实化：已摆位用预览单位（含被动加成），
+## 未摆位退职业预览属性字典；天赋/被动分归属与 unit_factory 同口径（talent_defs kind 分流）
+func _fill_char_abilities(rid: String, prof: Dictionary, stats: Dictionary) -> void:
+	if main == null:
+		return
+	var u: Unit = null
+	if _previews.has(rid) and is_instance_valid(_previews[rid]):
+		u = _previews[rid]
+	# 主动技能
+	var skill_ids: Array = []
 	for sid: Variant in prof.get("skills", []):
-		skills.append(str(main.skill_defs.get(str(sid), {}).get("name", sid)) if main != null else str(sid))
-	var talents: Array[String] = []
-	if main != null and main.ability_cfg != null:
-		for tid: Variant in prof.get("talents", {}):
-			talents.append(str(main.ability_cfg.get_talent(str(tid)).get("name", tid)))
-	var lines: Array[String] = []
-	if not skills.is_empty():
-		lines.append(_t("detail.skills") + "：" + "、".join(skills))
+		skill_ids.append(str(sid))
+	if not skill_ids.is_empty():
+		_add_section(_t("detail.skills"))
+		for sid: String in skill_ids:
+			var sdef: Dictionary = main.skill_defs.get(sid, {})
+			var sname := str(sdef.get("name", sid))
+			var mp: int = int(sdef.get("params", {}).get("mp_cost", 0))
+			if mp > 0:
+				sname += " · " + _t("detail.mp", {"mp": mp})
+			var desc := str(sdef.get("description", ""))
+			desc = AbilityDesc.format(desc, u) if u != null else AbilityDesc.format_with_stats(desc, stats)
+			_add_entry(sname, desc, InfoDrawer.COLOR_SKILL)
+	# 天赋（kind="talent"）与被动（kind="passive"）分节
+	var tids: Array = []
+	for tid: Variant in prof.get("talents", {}):
+		tids.append(str(tid))
+	var talent_ids: Array = []
+	var passive_ids: Array = []
+	for tid: String in tids:
+		if str(main.talent_defs.get(tid, {}).get("kind", "talent")) == "passive":
+			passive_ids.append(tid)
+		else:
+			talent_ids.append(tid)
+	if not talent_ids.is_empty():
+		_add_section(_t("detail.talents"))
+		for tid: String in talent_ids:
+			_add_talent_entry(tid, maxi(1, int(prof["talents"][tid])), u, stats)
+	if not passive_ids.is_empty():
+		_add_section(_t("detail.passives"))
+		for tid: String in passive_ids:
+			_add_talent_entry(tid, maxi(1, int(prof["talents"][tid])), u, stats)
+
+
+## 单位视图（点敌人/强制上阵单位查看，2026-11-28）：名字（队伍色）+ Lv/职业/阵营签 +
+## 六维（战斗中 eff 实时口径，血蓝给当前/最大）+ 天赋（复用中区 collect_talents：rank 后缀 +
+## {param} 填充 + 职业触发规则殿后）+ 被动 + 主动技能（AbilityDesc 用本单位实化）
+func _fill_unit_detail(u: Unit) -> void:
+	_d_portrait.texture = _unit_portrait(u)
+	_d_name.text = u.unit_name
+	var is_enemy := main != null and u.team != main.TEAM_PLAYER
+	_d_name.add_theme_color_override("font_color", UITheme.COLOR_TEAM_ENEMY if is_enemy \
+		else UITheme.COLOR_TEAM_PLAYER)
+	var team_label := _t("detail.team.enemy") if is_enemy else _t("detail.team.ally")
+	_d_sub.text = "Lv%d · %s · %s" % [u.level, u.cls_name, team_label]
+	var mp_text := "%d/%d" % [u.mp, u.max_mp] if u.max_mp > 0 else "-"
+	_fill_stat_rows([
+		["deploy.stat.hp", "%d/%d" % [u.hp, u.max_hp]],
+		["deploy.stat.mp", mp_text],
+		["drawer.stat.atk.name", str(u.eff_atk())],
+		["drawer.stat.def.name", str(u.eff_def())],
+		["drawer.stat.range.name", CharacterStatusPanel._range_text(u.range_pattern, u.range)],
+		["drawer.stat.move.name", str(u.move)],
+	])
+	if main == null:
+		return
+	if not u.skills.is_empty():
+		_add_section(_t("detail.skills"))
+		for sid: Variant in u.skills:
+			var sdef: Dictionary = main.skill_defs.get(str(sid), {})
+			var sname := str(sdef.get("name", str(sid)))
+			var mp: int = int(sdef.get("params", {}).get("mp_cost", 0))
+			if mp > 0:
+				sname += " · " + _t("detail.mp", {"mp": mp})
+			_add_entry(sname, AbilityDesc.format(str(sdef.get("description", "")), u), InfoDrawer.COLOR_SKILL)
+	var talents: Array = CharacterStatusPanel.collect_talents(main, u)
 	if not talents.is_empty():
-		lines.append(_t("detail.talents") + "：" + "、".join(talents))
-	_d_extra.text = "\n".join(lines)
+		_add_section(_t("detail.talents"))
+		for t: Dictionary in talents:
+			_add_entry(str(t.get("name", "")),
+				AbilityDesc.format(str(t.get("desc", "")), u), InfoDrawer.COLOR_BUFF)
+	if not u.passives.is_empty():
+		_add_section(_t("detail.passives"))
+		for tid: Variant in u.passives:
+			_add_talent_entry(str(tid), maxi(1, int(u.passives[tid])), u, {})
+
+
+## 天赋/被动条目（角色与单位视图共用）：rank 生效定义（AbilityConfig.effective）→ 名称 + rank 罗马后缀
+## → {param} 填充 → 【/…/】实化（u 优先，stats 兜底；都与中区面板同口径）
+func _add_talent_entry(tid: String, rank: int, u: Unit, stats: Dictionary) -> void:
+	var tname := tid
+	var desc := ""
+	if main != null and main.ability_cfg != null:
+		var raw := main.ability_cfg.get_talent(tid)
+		if not raw.is_empty():
+			var eff := AbilityConfig.effective(raw, rank)
+			tname = str(eff.get("name", tid))
+			if rank >= 2:
+				tname += _rank_suffix(rank)
+			desc = _fill_params(str(eff.get("desc", "")), eff)
+			desc = AbilityDesc.format(desc, u) if u != null else AbilityDesc.format_with_stats(desc, stats)
+	_add_entry(tname, desc, InfoDrawer.COLOR_BUFF)
+
+
+## 列表节标题（技能/天赋/被动分节）
+func _add_section(title: String) -> void:
+	var l := Label.new()
+	l.text = title
+	l.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	l.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DIM)
+	_d_list.add_child(l)
+
+
+## 列表占位提示（无选中对象）
+func _add_hint(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	l.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DIM)
+	_d_list.add_child(l)
+
+
+## 列表条目：名称行（语义色）+ 描述富文本行（数字标红，fit_content 随内容自适应——TitledTip 同口径）
+func _add_entry(ename: String, desc: String, color: Color) -> void:
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = SIZE_EXPAND_FILL
+	var nm := Label.new()
+	nm.text = ename
+	nm.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	nm.add_theme_color_override("font_color", color)
+	vb.add_child(nm)
+	if desc != "":
+		var rt := RichTextLabel.new()
+		rt.bbcode_enabled = true
+		rt.fit_content = true
+		rt.scroll_active = false
+		rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rt.add_theme_font_size_override("normal_font_size", UITheme.FONT_NOTE)
+		rt.add_theme_color_override("default_color", UITheme.COLOR_TEXT_DIM)
+		rt.text = RichText.to_bbcode(desc)
+		vb.add_child(rt)
+	_d_list.add_child(vb)
+
+
+## 单位头像（InfoDrawer.update_info_panel 同口径：角色 portrait → 兵种贴图基名 → 单位名）
+func _unit_portrait(u: Unit) -> Texture2D:
+	if main == null or main.icon_db == null:
+		return null
+	var pid := u.portrait
+	if pid == "":
+		pid = u.sprite_id if u.sprite_id != "" else u.unit_name
+	return main.icon_db.get_portrait(pid)
+
+
+## {param} 占位填充（CharacterStatusPanel._fill_desc_params 同口径：{key}/{key×100} 整数化）
+func _fill_params(desc: String, d: Dictionary) -> String:
+	var out := desc
+	for k: Variant in d:
+		var v: Variant = d[k]
+		if typeof(v) == TYPE_STRING or typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
+			var sv := str(v)
+			if typeof(v) == TYPE_FLOAT and float(v) == floor(float(v)):
+				sv = str(int(v))
+			out = out.replace("{%s}" % str(k), sv)
+			if typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
+				out = out.replace("{%s×100}" % str(k), str(int(round(float(v) * 100))))
+	return out
+
+
+## 天赋 rank 罗马后缀（CharacterStatusPanel._rank_suffix 同口径）
+func _rank_suffix(rank: int) -> String:
+	const NUM := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ"]
+	return NUM[clampi(rank - 1, 0, 9)]
 
 
 func _refresh_count() -> void:
@@ -650,6 +871,12 @@ func _flat_t(key: String) -> String:
 
 func _flash(msg: String) -> void:
 	_hint.text = msg
+
+
+## 底栏高度（屏幕 px）：main 布阵相位相机遮挡带取这个值。
+## 取预设口径 SPX(300) 而非实测 size：本函数在面板可见后的同一帧被调用，布局尚未结算 size 不可靠
+func bar_height_px() -> float:
+	return float(UITheme.SPX(300))
 
 
 ## 相位结束（main 确认后调用）：回收战场预览、清高亮/角标/光标、移除面板

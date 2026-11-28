@@ -87,12 +87,11 @@
    "id": "chr_tactician_fire",
    "level": 1.0,
    "name": "策士",
-   "notes": "框架兵种（设计.xlsx v6）：策士，攻击与技能无视防御；火计/补给/巨浪",
+   "notes": "框架兵种（设计.xlsx v7）：策士，攻击与技能无视防御；火计/补给（巨浪移除，归白羽谋臣专属）",
    "portrait": "策士",
    "skills": [
     "fire_plan",
-    "supply_pack",
-    "huge_wave"
+    "supply_pack"
    ],
    "sprite": "",
    "talents": {
@@ -347,17 +346,20 @@
    "level": 1.0,
    "team_default": "enemy",
    "class": "zhangqi",
-   "portrait": "",
+   "portrait": "大将军·张奇",
    "sprite": "",
    "talents": {
-    "ally_defense": 1.0
+    "ally_defense": 1.0,
+    "veteran_presence": 1.0
    },
-   "skills": [],
+   "skills": [
+    "breakthrough_dash"
+   ],
    "growth": {
     "active": "",
     "lines": []
    },
-   "notes": "名将（设计.xlsx 2026-11-21 新增）：协防——菱形1格内每有一个其他友方 Def+1（上限+2）；队伍默认敌方，待确认"
+   "notes": "名将（设计.xlsx v7）：天赋协防（名称保留，效果已替换为召唤——MP满消耗所有MP，周围召唤2名剑卫，AI继承召唤者）+ 被动久经沙场（周围友方Def+1，上限+2）；携带突破；队伍默认敌方，待确认"
   },
   {
    "id": "chr_hudi",
@@ -365,7 +367,7 @@
    "level": 1.0,
    "team_default": "enemy",
    "class": "hudi",
-   "portrait": "",
+   "portrait": "左将军·胡敌",
    "sprite": "",
    "talents": {
     "counter_strike": 1.0,

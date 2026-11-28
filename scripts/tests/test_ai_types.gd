@@ -1,0 +1,243 @@
+extends SceneTree
+## 单角色 AI 类型测试（2026-11-26 AI 类型批次）：调度器 + 五种 ai_type 行为钉死。
+## ① 炮台：射程内有目标 → 原地攻击（不挪窝）；射程外 → 原地待机不动
+## ② 坚守：未到达 ai_point 前纯移动不主动出手（路人掉血=红）；到达后驻防 = 原地攻击
+## ③ 前进：向 ai_point 推进且沿途能打就打（移动 + 攻击一回合内同时发生）
+## ④ 警戒：警戒区 = 自身辐射范围（可达落点 ∪ 攻击覆盖，与危险区显示逐格同源）；区外潜伏不动、
+##    区内（含当前够不着，只踏进辐射范围）→ 永久转 default 并当回合出手；无独立半径（旧档 radius 键读入忽略）
+## ④.5 受击惊醒（2026-11-27 裁定）：alert 受任何正伤害（含 DoT/盾全吸）→ 转 default，只改 AI 不补行动
+## ⑤ 到期降级：全局 turn_no 越过 start+turns → 自动转 default（全局回合计数，多动角色口径一致）
+## ⑥ 配置透传：关卡 JSON "ai" 段（type/point/turns）经 UnitFactory.spawn 正确装配，
+##    start_turn 缺省由 main._spawn_unit 落账为当前全局回合
+##
+## 运行：godot --headless --path D:\game-01 -s res://scripts/tests/test_ai_types.gd
+
+var m
+var checks := 0
+var failures := 0
+const CS := 64
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(cond: bool, label: String) -> void:
+	checks += 1
+	if cond:
+		print("  PASS  " + label)
+	else:
+		failures += 1
+		print("  FAIL  " + label)
+
+
+func _mk(team: String, name: String, anchor: Vector2i, sz: int) -> Unit:
+	var u := Unit.new()
+	u.cell_size = CS
+	u.team = team
+	u.unit_name = name
+	u.size = sz
+	u.position = Vector2(anchor.x * CS + CS / 2.0, anchor.y * CS + CS / 2.0)
+	return u
+
+
+## 合成场景归位：清地形 + roster 重挂 + 防 must_survive 误判终局（同 test_ai_turn 口径）
+func _scene(roster: Array[Unit]) -> void:
+	m.board.terrains.clear()
+	m.board.heights.clear()
+	m.board.overrides.clear()
+	m.units = roster
+	m.abilities.units = roster
+	m.game_manager.objectives["must_survive"] = []
+
+
+func _run() -> void:
+	Main.pending_level_path = "res://data/levels/Map1001.json"
+	m = load("res://scenes/main.tscn").instantiate()
+	root.add_child(m)
+	await process_frame
+	await process_frame
+	# ---- ① 炮台：不移动 ----
+	# 射程内：必须原地攻击（炮塔 (10,4) 射程 2，靶 (10,6) 恰在射程边）
+	var turret := _mk("enemy", "炮塔", Vector2i(10, 4), 1)
+	turret.range = 2
+	turret.atk = 10
+	var target := _mk("player", "靶", Vector2i(10, 6), 1)
+	target.hp = 30
+	target.max_hp = 30
+	for u: Unit in [turret, target]:
+		m.add_child(u)
+	_scene([turret, target])
+	turret.ai_type = "turret"
+	await m.ai.enemy_act(turret)
+	_check(turret.anchor_cell() == Vector2i(10, 4), "炮台：原地攻击，站位不变（%s）" % turret.anchor_cell())
+	_check(target.hp < 30, "炮台：射程内目标掉血（hp=%d/30）" % target.hp)
+	# 射程外：原地待机，不动不打
+	var far_target := _mk("player", "远靶", Vector2i(10, 10), 1)
+	far_target.hp = 30
+	far_target.max_hp = 30
+	m.add_child(far_target)
+	_scene([turret, far_target])
+	await m.ai.enemy_act(turret)
+	_check(turret.anchor_cell() == Vector2i(10, 4), "炮台：射程外原地待机（%s）" % turret.anchor_cell())
+	_check(far_target.hp == 30, "炮台：射程外不出手（远靶 hp=%d/30）" % far_target.hp)
+	# ---- ② 坚守：到位前纯移动不打人，到位后驻防 ----
+	# 守军 (5,4) 目标点 (12,4)，路人 (7,4) 挡在进军路上——坚守不得出手，只绕路推进
+	var holder := _mk("enemy", "守军", Vector2i(5, 4), 1)
+	holder.move = 3
+	holder.range = 1
+	holder.atk = 10
+	holder.ai_type = "hold"
+	holder.ai_point = Vector2i(12, 4)
+	var passerby := _mk("player", "路人", Vector2i(7, 4), 1)
+	passerby.hp = 30
+	passerby.max_hp = 30
+	for u: Unit in [holder, passerby]:
+		m.add_child(u)
+	_scene([holder, passerby])
+	await m.ai.enemy_act(holder)
+	_check(passerby.hp == 30, "坚守：到位前不主动出手（路人 hp=%d/30）" % passerby.hp)
+	_check(holder.anchor_cell() != Vector2i(5, 4) and holder.anchor_cell().x > 5,
+		"坚守：向目标点推进（停在 %s，目标 (12,4)）" % holder.anchor_cell())
+	# 已到位：驻防 = 炮台逻辑，原地攻击不挪窝
+	holder.position = m.board.grid_to_world(Vector2i(12, 4))
+	var raider := _mk("player", "来犯", Vector2i(13, 4), 1)
+	raider.hp = 30
+	raider.max_hp = 30
+	m.add_child(raider)
+	_scene([holder, raider])
+	await m.ai.enemy_act(holder)
+	_check(holder.anchor_cell() == Vector2i(12, 4), "坚守：到位驻防不挪窝（%s）" % holder.anchor_cell())
+	_check(raider.hp < 30, "坚守：到位后原地反击（来犯 hp=%d/30）" % raider.hp)
+	# ---- ③ 前进：推进 + 沿途攻击一回合内同时发生 ----
+	# 进军 (5,4) 目标点 (20,4)，玩家 (9,4) 在沿途——移动后射程内必须既推进又出手
+	var marcher := _mk("enemy", "进军", Vector2i(5, 4), 1)
+	marcher.move = 3
+	marcher.range = 1
+	marcher.atk = 10
+	marcher.ai_type = "advance"
+	marcher.ai_point = Vector2i(20, 4)
+	var blocker := _mk("player", "沿途敌", Vector2i(9, 4), 1)
+	blocker.hp = 30
+	blocker.max_hp = 30
+	for u: Unit in [marcher, blocker]:
+		m.add_child(u)
+	_scene([marcher, blocker])
+	await m.ai.enemy_act(marcher)
+	_check(marcher.anchor_cell().x > 5, "前进：向目标点推进（停在 %s，目标 (20,4)）" % marcher.anchor_cell())
+	_check(blocker.hp < 30, "前进：沿途能打就打（沿途敌 hp=%d/30）" % blocker.hp)
+	# ---- ④ 警戒：警戒区 = 自身辐射范围（可达落点 ∪ 攻击覆盖，与危险区显示逐格同源） ----
+	# 哨兵 (15,8) 射程 2 / 移动力 3：辐射边缘 = 距离 5（移动 3 + 射程 2）
+	# 4a 距离 6（辐射区外）：潜伏不动、类型不变
+	var sentry := _mk("enemy", "哨兵", Vector2i(15, 8), 1)
+	sentry.range = 2
+	sentry.atk = 10
+	sentry.ai_type = "alert"
+	var wanderer := _mk("player", "徘徊者", Vector2i(15, 14), 1)  # 距离 6 > 5
+	wanderer.hp = 30
+	wanderer.max_hp = 30
+	for u: Unit in [sentry, wanderer]:
+		m.add_child(u)
+	_scene([sentry, wanderer])
+	await m.ai.enemy_act(sentry)
+	_check(sentry.ai_type == "alert", "警戒：辐射区外（距离 6 > 移动3+射程2）潜伏（类型仍 alert）")
+	_check(sentry.anchor_cell() == Vector2i(15, 8), "警戒：潜伏不移动（%s）" % sentry.anchor_cell())
+	# 4b 距离 4（当前够不着：4 > 射程 2，但在辐射区内）：照样触发——辐射区 ≠ 当前够得着
+	wanderer.position = m.board.grid_to_world(Vector2i(15, 12))
+	_scene([sentry, wanderer])
+	await m.ai.enemy_act(sentry)
+	_check(sentry.ai_type == "default", "警戒：辐射区内但当前够不着（距离 4）也触发")
+	# 4c 距离 2（射程内）：触发并当回合出手（换新哨兵——前一个已永久转化）
+	var sentry2 := _mk("enemy", "哨兵乙", Vector2i(15, 8), 1)
+	sentry2.range = 2
+	sentry2.atk = 10
+	sentry2.ai_type = "alert"
+	var wanderer2 := _mk("player", "徘徊者乙", Vector2i(15, 10), 1)  # 距离 2，恰在射程边
+	wanderer2.hp = 30
+	wanderer2.max_hp = 30
+	for u: Unit in [sentry2, wanderer2]:
+		m.add_child(u)
+	_scene([sentry2, wanderer2])
+	await m.ai.enemy_act(sentry2)
+	_check(sentry2.ai_type == "default", "警戒：敌入射程 → 永久转 default")
+	_check(wanderer2.hp < 30, "警戒：触发当回合即出手（徘徊者乙 hp=%d/30）" % wanderer2.hp)
+	# 4d 受击惊醒（2026-11-27 设计裁定）：任何正伤害（普攻/技能/AoE/DoT/溅射全经 unit.take_damage）
+	# 即转 default；只改 AI 不补行动（玩家回合内无敌方行动窗口），生效于它自己下个回合
+	var sentry3 := _mk("enemy", "哨兵丙", Vector2i(20, 15), 1)
+	sentry3.range = 2
+	sentry3.ai_type = "alert"
+	sentry3.hp = 30
+	sentry3.max_hp = 30
+	m.add_child(sentry3)
+	_scene([sentry3, wanderer2])
+	sentry3.take_damage(1)  # 模拟远程擦到（DoT/AoE/普攻同口）
+	_check(sentry3.ai_type == "default", "警戒：受击惊醒（直接伤害转 default）")
+	_check(sentry3.anchor_cell() == Vector2i(20, 15), "警戒：受击只改 AI 不行动（站位不变）")
+	# 护盾全额吸收也算被打中：照样惊醒
+	var sentry4 := _mk("enemy", "哨兵丁", Vector2i(22, 15), 1)
+	sentry4.range = 2
+	sentry4.ai_type = "alert"
+	sentry4.hp = 30
+	sentry4.max_hp = 30
+	sentry4.shield = 5
+	m.add_child(sentry4)
+	_scene([sentry4, wanderer2])
+	sentry4.take_damage(3)  # 全额被盾吸收、HP 未掉
+	_check(sentry4.ai_type == "default" and sentry4.hp == 30, "警戒：盾全吸也算受击（hp 未掉仍惊醒）")
+	# 玩家侧不受此规则影响（AI 是敌方概念）
+	var hero := _mk("player", "我方哨兵", Vector2i(24, 15), 1)
+	hero.ai_type = "alert"
+	hero.hp = 30
+	hero.max_hp = 30
+	m.add_child(hero)
+	_scene([sentry4, hero])
+	hero.take_damage(3)
+	_check(hero.ai_type == "alert", "受击惊醒只作用敌方（玩家侧不变）")
+	# ---- ⑤ 到期降级：全局回合计数 ----
+	# 限时炮台 start=1 turns=2：turn_no=2 未到期（仍炮台），turn_no=3 越过 → 转 default
+	var limited := _mk("enemy", "限时炮台", Vector2i(20, 8), 1)
+	limited.range = 1
+	limited.atk = 10
+	limited.ai_type = "turret"
+	limited.ai_turns = 2
+	limited.ai_start_turn = 1
+	var away := _mk("player", "远处目标", Vector2i(25, 8), 1)  # 射程外：降级后 default 会移动逼近
+	away.hp = 30
+	away.max_hp = 30
+	for u: Unit in [limited, away]:
+		m.add_child(u)
+	_scene([limited, away])
+	m.game_manager.turn_no = 2
+	await m.ai.enemy_act(limited)
+	_check(limited.ai_type == "turret", "到期：turn_no=2 < start+turns=3，仍炮台")
+	m.game_manager.turn_no = 3
+	await m.ai.enemy_act(limited)
+	_check(limited.ai_type == "default", "到期：turn_no=3 ≥ start+turns=3，自动转 default")
+	_check(limited.anchor_cell() != Vector2i(20, 8), "到期：default 接管后正常行动（炮台本不移动，停在 %s）" % limited.anchor_cell())
+	# ---- ⑤.5 回合开始统一降级（2026-11-28 实报修复）：expire_turn_limited 在敌方回合开始全场结算，
+	# 不等各单位轮到自己行动（旧实现把降级拖到该单位行动时机，显示"0回合后解除"的整轮仍滞留警戒）----
+	var sentry_t := _mk("enemy", "限时哨戒", Vector2i(21, 8), 1)
+	sentry_t.ai_type = "alert"
+	sentry_t.ai_turns = 2
+	sentry_t.ai_start_turn = 1
+	m.add_child(sentry_t)
+	m.units.append(sentry_t)
+	var saved_turn: int = m.game_manager.turn_no
+	m.game_manager.turn_no = 3  # 快进到到期轮
+	m.ai.expire_turn_limited()
+	_check(sentry_t.ai_type == "default", "统一降级：敌方回合开始结算即转 default（alert 不等自己行动）")
+	m.game_manager.turn_no = saved_turn
+	# ---- ⑥ 配置透传：关卡 JSON "ai" 段 → UnitFactory 装配 ----
+	# radius 已废弃：旧关残留的 radius 键读入即忽略（警戒区恒 = 自身危险区）
+	var gm_u: Unit = m.gm_spawn_unit({"x": 1, "y": 1, "team": "enemy", "name": "GM守军", "hp": 10,
+		"atk": 5, "move": 3, "range": 1,
+		"ai": {"type": "hold", "point": [9, 9], "turns": 4, "radius": 2}})
+	_check(gm_u != null and gm_u.ai_type == "hold" and gm_u.ai_point == Vector2i(9, 9) \
+		and gm_u.ai_turns == 4, "配置透传：ai 段字段正确装配")
+	_check(gm_u != null and gm_u.ai_start_turn == m.game_manager.turn_no,
+		"配置透传：start_turn 缺省落账为当前全局回合（%d）" % (gm_u.ai_start_turn if gm_u != null else -1))
+	print("")
+	if failures == 0:
+		print("单角色 AI 类型测试：全绿，%d 项通过" % checks)
+	else:
+		print("单角色 AI 类型测试：%d 项失败 / 共 %d 项" % [failures, checks])
+	quit(0 if failures == 0 else 1)

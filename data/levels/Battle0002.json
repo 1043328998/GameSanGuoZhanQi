@@ -1,0 +1,100 @@
+{
+  "challenges": [
+    {
+      "id": "star_no_death",
+      "type": "no_death"
+    }
+  ],
+  "name": "阵地",
+  "objectives": {
+    "defeat": "我方全灭",
+    "must_survive": [],
+    "turn_limit": 4,
+    "victory": "敌方全灭"
+  },
+  "scenes": [
+    "res://assets/scenes/林间小路2_scene.json"
+  ],
+  "units": [
+    {
+      "character": "chr_xiandeng_huben",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "player",
+      "x": 7.0,
+      "y": 4.0
+    },
+    {
+      "character": "chr_shenji_camp",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "player",
+      "x": 6.0,
+      "y": 4.0
+    },
+    {
+      "character": "chr_beidi_huwei",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "player",
+      "x": 6.0,
+      "y": 3.0
+    },
+    {
+      "character": "chr_light_cavalry",
+      "dir": "left",
+      "level": 1,
+      "scene": 0.0,
+      "size": 1,
+      "team": "enemy",
+      "x": 11,
+      "y": 3
+    },
+    {
+      "character": "chr_light_cavalry",
+      "dir": "left",
+      "level": 1,
+      "scene": 0.0,
+      "size": 1,
+      "team": "enemy",
+      "x": 11,
+      "y": 4
+    },
+    {
+      "character": "chr_lancer",
+      "dir": "right",
+      "level": 1,
+      "scene": 0.0,
+      "size": 1,
+      "team": "enemy",
+      "x": 2,
+      "y": 4
+    },
+    {
+      "character": "chr_sword_warden",
+      "dir": "right",
+      "level": 1,
+      "scene": 0.0,
+      "size": 1,
+      "team": "enemy",
+      "x": 2,
+      "y": 5
+    },
+    {
+      "character": "chr_tactician_fire",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 5.0,
+      "y": 0.0
+    },
+    {
+      "character": "chr_bow_soldier",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 6.0,
+      "y": 0.0
+    }
+  ]
+}

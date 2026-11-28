@@ -17,7 +17,7 @@ extends Node
 ##   aoe_heal    范围治疗（面积集内友军，口径与 aoe_damage 同集）
 ##   apply_buff  施加 buff（to = self / target / aoe_victims；DoT 快照施加者攻击）
 ##   shield      获得护盾（stat=def 取防御 / per_hit 按命中数翻倍）
-##   knockback   技能侧击退（to = aoe_victims / target，沿施法者→目标主导轴）
+##   knockback   技能侧击退（to = aoe_victims / target，沿施法者→目标主导轴；可选 friendly_fire 不分敌我）
 ##   breakthrough 突破突进（沿面向冲刺 + 伤害 + 击退，不可击退则 alt_scale 加成）
 ##   swap        移形换位（与主目标换站位 + 自疗 power；2026-11-19 框架技能）
 ##   dash_strike 贯穿突刺（沿面向穿越伤害路径所有单位（不分敌我），停最远可停留空格；2026-11-19 框架技能）
@@ -32,6 +32,7 @@ const VALID_TARGETS := AbilityConfig.TARGETS
 
 var board: GridBoard            # 注入，当前未用；位移/召唤类效果（阶段 C）需要
 var units: Array                # 注入，只读
+var main: Main                  # 注入（2026-11-28 到格触发二期）：位移/突进落点即时查经此回 runner
 var targeting: Targeting          # 注入：面积集/命中集唯一口径
 var resolver: CombatResolver    # 注入：伤害/命中/暴击公式唯一口径
 var vfx: BattleVFX              # 注入：治疗飘字等演出
@@ -309,6 +310,8 @@ func _fx_def_plus_strike(ctx: SkillContext, params: Dictionary) -> void:
 				t.position = board.grid_to_world(dest)
 				t.face_toward(from)
 				vfx.spawn_buff_text(t.position, "击退", true)
+				if main != null and main.event_runner != null:
+					main.event_runner.notify_unit_settled(t)  # 到格触发（拍板②）：只入队，播放在 _finish_action 的 drain
 			else:
 				# 击退被阻挡：伤害照算、击退中止（默认规则页）——施加脱力
 				var bid := str(params.get("blocked_buff", ""))
@@ -475,7 +478,9 @@ func _fx_shield(ctx: SkillContext, params: Dictionary) -> void:
 
 
 ## knockback（技能侧）：击退——把目标沿"施法者→目标"主导轴推 distance 格（逐格后退，停在最后合法格）；
-## to = aoe_victims（默认，按本技能面积命中集全推，巨浪）/ target（只推主目标）
+## to = aoe_victims（默认，按本技能面积命中集全推，巨浪）/ target（只推主目标）；
+## friendly_fire=true（配合同技能 aoe_damage 的"不分敌我"）时命中集扩为面积集内全部单位（含友军），
+## except_self=true 时含友军但不含施法者自身
 ## 同批击退"同时结算"语义（2026-11-20 行动轮次优化裁定）：
 ##   1. 本次结算被打死的单位（hp<=0、待 execute 收尾统一清理）**照常参与击退**——先击退、后结算死亡，
 ##      死亡动画在击退落点播放；只跳过 dying 尸体（更早的击杀，正在播死亡动画，原地不动）；
@@ -490,10 +495,19 @@ func _fx_knockback(ctx: SkillContext, params: Dictionary) -> void:
 		if ctx.main_target is Unit:
 			targets = [ctx.main_target]
 	else:
+		# friendly_fire（同 aoe_damage 口径，框架"不分敌我"）：命中集扩为面积集内全部单位（含友军），
+		# 缺省 false = 只推敌方；except_self=true 时不含施法者自身
+		var friendly_fire := bool(params.get("friendly_fire", false))
+		var except_self := bool(params.get("except_self", false))
 		var center := targeting.aoe_center_cell(ctx.caster, ctx.skill_def, ctx.main_target)
 		var area := targeting.aoe_area_cells(ctx.caster, ctx.skill_def, center)
 		for u: Unit in units:
-			if not is_instance_valid(u) or u.dying or u.team != ctx.foe_team:
+			if not is_instance_valid(u) or u.dying:
+				continue
+			if friendly_fire:
+				if except_self and u == ctx.caster:
+					continue
+			elif u.team != ctx.foe_team:
 				continue
 			for f: Vector2i in u.footprint_cells():
 				if area.has(f):
@@ -540,6 +554,8 @@ func _fx_knockback(ctx: SkillContext, params: Dictionary) -> void:
 			# 被击退不转向（框架裁定）：面向保持击退前原状——既面向施法者也不强制，
 			# 斜向/竖向击退时 face_toward 的 dominant-axis 会让受害者"看向逃命方向"，观感错误
 			vfx.spawn_buff_text(t.position, "击退", true)
+			if main != null and main.event_runner != null:
+				main.event_runner.notify_unit_settled(t)  # 到格触发（拍板②）：只入队，播放在 _finish_action 的 drain
 			await get_tree().create_timer(0.15).timeout
 
 
@@ -574,6 +590,8 @@ func _fx_breakthrough(ctx: SkillContext, params: Dictionary) -> void:
 	if dest != from and Rules.birth_valid(dest, ctx.caster.size, board, units):
 		ctx.caster.position = board.grid_to_world(dest)
 		ctx.caster.face_toward(tcell)
+		if main != null and main.event_runner != null:
+			main.event_runner.notify_unit_settled(ctx.caster)  # 到格触发（拍板②）：突进落点，只入队
 	# 先判击退可行性：不可击退 → 伤害按 alt_scale
 	var push_cell := tcell + dir * kb
 	var can_push := Rules.birth_valid(push_cell, target.size, board, units)
@@ -585,6 +603,8 @@ func _fx_breakthrough(ctx: SkillContext, params: Dictionary) -> void:
 		target.position = board.grid_to_world(push_cell)
 		# 同 _fx_knockback：被击退不转向，面向保持原状
 		vfx.spawn_buff_text(target.position, "击退", true)
+		if main != null and main.event_runner != null:
+			main.event_runner.notify_unit_settled(target)  # 到格触发（拍板②）：突破击退落点，只入队
 	_request_dead(ctx.caster, [target, ctx.caster])  # 天赋死亡通报 + 清理（execute defer 期累计）
 
 
@@ -633,6 +653,10 @@ func _fx_swap(ctx: SkillContext, params: Dictionary) -> void:
 	t.position = a
 	ctx.caster.face_toward(board.world_to_grid(ctx.caster.position))  # face_toward 同格零转向，安全
 	t.face_toward(board.world_to_grid(t.position))
+	if main != null and main.event_runner != null:
+		# 到格触发（拍板②）：换位双方落点，只入队，播放在 _finish_action 的 drain
+		main.event_runner.notify_unit_settled(ctx.caster)
+		main.event_runner.notify_unit_settled(t)
 	var heal := int(params.get("power", 0))
 	if heal > 0:
 		var before_hp: int = ctx.caster.hp
@@ -673,6 +697,8 @@ func _fx_dash_strike(ctx: SkillContext, params: Dictionary) -> void:
 	if land_cell != from:
 		ctx.caster.position = board.grid_to_world(land_cell)
 		ctx.caster.face_toward(land_cell + dir)  # 面向突刺方向
+		if main != null and main.event_runner != null:
+			main.event_runner.notify_unit_settled(ctx.caster)  # 到格触发（拍板②）：突刺停点，只入队
 	var results: Array = []
 	var seen := {}
 	for p: Vector2i in path:

@@ -16,26 +16,29 @@ const HELP_KEY := "ui.top_bar.help_text"
 var main: Main
 
 var hint_label: Label
+var objectives_button: Button  # 「目标」胜负条件二级窗口开关（2026-11-25：原左上目标卡收编至此）
 var end_turn_button: Button    # 主按钮（琥珀大色块，右下锚定，Enter 快捷）
 var menu_button: Button        # ⚙ 系统菜单入口（右上角）
 var help_button: Button        # 「?」完整操作帮助弹层入口
 var threat_button: Button      # 危险区开关（toggle：全体敌人移动∪攻击威胁并集，仅手动开关控制）
-var system_menu: PopupMenu     # 保存 / 读取 / GM 面板
+var undo_button: Button        # 悔棋（2026-11-26：单击打开回溯面板——退一步/任选历史步同控件，Ctrl+Z 同出口；使能由 main._refresh_undo_button）
+var supply_button: Button      # 辎重（2026-11-26 批次②）：读数「辎重 v（+i）」+ 抽屉开关合一，仅辎重关可见
+var system_menu: PopupMenu     # 保存 / 读取 / 返回选关 / GM 面板
 var help_popup: PopupPanel
 var _hint_extra := ""          # 追加段：已保存时间 / 通关标记 / 读档失败提示（compose_hint 存入）
 
 
 func build(ui_layer: CanvasLayer) -> void:
 	var tr := main.text_db
-	# 顶部上下文提示：顶部居中锚定（左右 offset 对称，中心永不对偏）
+	# 上下文提示：左下角锚定（2026-11-25：正上方让位给回合计数，指引条挪到左下）
 	hint_label = Label.new()
 	hint_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
-	hint_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	hint_label.offset_left = -633
-	hint_label.offset_right = 633
-	hint_label.offset_top = 13
-	hint_label.offset_bottom = 53
-	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	hint_label.offset_left = 20
+	hint_label.offset_right = 660
+	hint_label.offset_top = -53
+	hint_label.offset_bottom = -13
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(hint_label)
 
@@ -58,6 +61,49 @@ func build(ui_layer: CanvasLayer) -> void:
 	end_turn_button.tooltip_text = tr.plain("ui.top_bar.end_turn.tooltip")
 	end_turn_button.pressed.connect(main._on_end_turn_pressed)
 	ui_layer.add_child(end_turn_button)
+
+	# 悔棋按钮（2026-11-26）：结束回合主按钮左侧同排（右下锚定），Ctrl+Z 快捷键同出口；
+	# 使能 = 玩家回合 + 非 busy + 栈非空（main._refresh_undo_button 驱动）
+	undo_button = Button.new()
+	undo_button.text = tr.plain("ui.top_bar.undo")
+	undo_button.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	UITheme.apply_chrome(undo_button)
+	undo_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	undo_button.offset_left = -437
+	undo_button.offset_top = -100
+	undo_button.offset_right = -297
+	undo_button.offset_bottom = -27
+	undo_button.tooltip_text = tr.plain("ui.top_bar.undo.tooltip")
+	undo_button.pressed.connect(main._on_undo_pressed)
+	ui_layer.add_child(undo_button)
+
+	# 辎重按钮（批次②）：悔棋左侧同排；可见性由 main 在辎重系统实例化后打开（set_supply_visible）
+	supply_button = Button.new()
+	supply_button.text = tr.plain("ui.supply.button", {"v": 0, "i": 0})
+	supply_button.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	UITheme.apply_chrome(supply_button)
+	supply_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	supply_button.offset_left = -617
+	supply_button.offset_top = -100
+	supply_button.offset_right = -457
+	supply_button.offset_bottom = -27
+	supply_button.tooltip_text = tr.plain("ui.supply.button.tooltip")
+	supply_button.pressed.connect(_on_supply_button_pressed)
+	supply_button.visible = false
+	ui_layer.add_child(supply_button)
+
+	# 「目标」按钮：胜负条件二级窗口开关，右上排最左（危险区/帮助/系统菜单居右依次排开）
+	objectives_button = Button.new()
+	objectives_button.text = tr.plain("ui.top_bar.objectives")
+	objectives_button.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
+	objectives_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	objectives_button.offset_left = -361
+	objectives_button.offset_top = 13
+	objectives_button.offset_right = -277
+	objectives_button.offset_bottom = 63
+	objectives_button.tooltip_text = tr.plain("ui.top_bar.objectives.tooltip")
+	objectives_button.pressed.connect(_on_objectives_button_pressed)
+	ui_layer.add_child(objectives_button)
 
 	# 「?」帮助 + ⚙ 系统菜单：右上锚定，相邻排布（帮助在内侧，菜单贴边）
 	# 危险区开关：帮助按钮左侧（toggle 态 = 威胁并集常驻显示；敌人回合按钮禁用，不再自动铺）
@@ -99,6 +145,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	system_menu = PopupMenu.new()
 	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.save"), 0)
 	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.load"), 1)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.back_select"), 3)
 	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.gm"), 2)
 	system_menu.id_pressed.connect(_on_system_menu_id_pressed)
 	ui_layer.add_child(system_menu)
@@ -120,15 +167,23 @@ func _on_menu_button_pressed() -> void:
 	system_menu.popup(Rect2i(int(gp.position.x), int(gp.position.y + gp.size.y + 7), 0, 0))
 
 
-## 系统菜单分派：保存 / 读取 / GM 面板（保存与读取打开存档槽面板的对应模式）
+## 系统菜单分派：保存 / 读取 / 返回选关 / GM 面板（保存与读取打开存档槽面板的对应模式）
 func _on_system_menu_id_pressed(id: int) -> void:
 	match id:
 		0:
 			main.slots_panel.open_save()
 		1:
 			main.slots_panel.open_load()
+		3:
+			main._request_return_to_level_select()  # 中局退出：二次确认后换场景（本菜单只发请求）
 		2:
 			main.gm_panel.toggle()
+
+
+## 「目标」按钮：开关胜负条件二级窗口（内容在 ObjectiveHud，打开时现取 game_manager 数据）
+func _on_objectives_button_pressed() -> void:
+	if main != null and main.hud != null and main.hud.objectives != null:
+		main.hud.objectives.toggle_window()
 
 
 ## 「?」按钮：切换完整操作帮助弹层
@@ -157,6 +212,22 @@ func set_load_enabled(on: bool) -> void:
 	if system_menu == null:
 		return
 	system_menu.set_item_disabled(1, not on)
+
+
+## 辎重按钮：可见性（main 在系统实例化后打开）与读数刷新（supply_changed 驱动）
+func set_supply_visible(on: bool) -> void:
+	if supply_button != null:
+		supply_button.visible = on
+
+
+func refresh_supply(value: int, income: int) -> void:
+	if supply_button != null and main != null:
+		supply_button.text = main.text_db.plain("ui.supply.button", {"v": value, "i": income})
+
+
+func _on_supply_button_pressed() -> void:
+	if main != null:
+		main.toggle_supply_panel()
 
 
 ## 顶部提示追加段统一入口：只存追加段，渲染走 refresh_hint

@@ -156,6 +156,7 @@ func update_aoe_forecast(cell: Vector2i, caster: Unit, skill: Dictionary, dir: V
 		max_dmg = maxi(max_dmg, resolver.calc_skill_damage(caster, u, dp))
 	atk_card["panel"].visible = false
 	def_card["panel"].visible = false
+	atk_card["bonus"].visible = false  # aoe 预览不展示加成明细（2026-11-21）
 	vs.text = _skill_title(skill)
 	info.text = main.text_db.plain("forecast.aoe.info", {"n": hits.size(), "dmg": max_dmg})
 	info.visible = true
@@ -209,6 +210,28 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 		_update_card(atk_card, attacker, cdmg, "counter")
 	else:
 		_update_card(atk_card, attacker, 0, "none")
+	# 攻击方加成明细（2026-11-21 能力预告）：满足条件的攻击前天赋/技能加成逐条绿色展示
+	_update_bonus_line(attacker, victim, skill)
+
+
+## 攻击方能力加成明细行（2026-11-21 能力预告）：普攻走 attack_bonus_entries、伤害技走
+## skill_bonus_entries——与 calc_damage / calc_skill_damage 完全同一份判定（预估=结算零漂移）；
+## 每次攻击独立判定（moved_cells 实时读取，移动后悬停即刷新）；命中至少一条才点亮，无命中隐藏
+func _update_bonus_line(u: Unit, victim: Unit, skill: Dictionary) -> void:
+	var label: RichTextLabel = atk_card["bonus"]
+	var entries: Array = []
+	if main.abilities != null:
+		entries = main.abilities.attack_bonus_entries(u, victim) if skill.is_empty() \
+			else main.abilities.skill_bonus_entries(u, victim)
+	if entries.is_empty():
+		label.visible = false
+		return
+	var parts: Array = []
+	for e: Dictionary in entries:
+		parts.append("[color=#%s]%s[/color]" % [UITheme.COLOR_STAT_UP.to_html(false),
+			main.text_db.plain("forecast.bonus.entry", {"n": int(e["bonus"]), "name": str(e["name"])})])
+	label.text = " · ".join(parts)
+	label.visible = true
 
 
 ## 预估面板中栏：命中率/暴击率概念均已隐藏（必中、无暴击体系，2026-11-20）
@@ -240,6 +263,7 @@ static func _stat_num_bb(eff: int, base: int) -> String:
 ## 击杀（damage/counter 致死）时升级金色并追加"击杀！"边框与徽章
 func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 	var is_heal := mode == "heal"
+	card["bonus"].visible = false  # 加成明细由 update_battle_forecast 命中时单独点亮（2026-11-21）
 	var remain_hp := mini(u.max_hp, u.hp + value) if is_heal else maxi(0, u.hp - value)
 	# 含不畏死未消耗时不显示击杀：实际结算会被免死拦截（预估即结算口径）
 	var lethal := not is_heal and value > 0 and remain_hp <= 0 \
@@ -357,15 +381,28 @@ func _build_card() -> Dictionary:
 	var stats_l := RichTextLabel.new()
 	stats_l.bbcode_enabled = true   # 攻/防数值按 buff 修正着色（见 _stat_num_bb）
 	stats_l.scroll_active = false
-	stats_l.position = Vector2(17, 57)
+	stats_l.position = Vector2(17, 64)   # 下移给能力加成明细行让位（2026-11-21）
 	stats_l.size = Vector2(270, UITheme.SPX(22))
 	stats_l.add_theme_font_size_override("normal_font_size", UITheme.SPX(14))
 	stats_l.add_theme_color_override("default_color", UITheme.COLOR_TEXT)
 	stats_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(stats_l)
 
+	# 能力加成明细行（2026-11-21 能力预告）：攻击方满足条件的天赋/技能加成，绿色 "+1 奔袭 · +2 反骑兵"；
+	# 无命中加成时隐藏（保持固定排版，不挤压 HP 行）
+	var bonus_l := RichTextLabel.new()
+	bonus_l.bbcode_enabled = true
+	bonus_l.scroll_active = false
+	bonus_l.position = Vector2(17, 42)
+	bonus_l.size = Vector2(270, UITheme.SPX(18))
+	bonus_l.add_theme_font_size_override("normal_font_size", UITheme.SPX(12))
+	bonus_l.add_theme_color_override("default_color", UITheme.COLOR_TEXT)
+	bonus_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bonus_l.visible = false
+	card.add_child(bonus_l)
+
 	var hp_text := Label.new()
-	hp_text.position = Vector2(17, 93)
+	hp_text.position = Vector2(17, 105)  # 随 stats 下移（原 93，2026-11-21）
 	hp_text.add_theme_font_size_override("font_size", UITheme.SPX(15))
 	hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(hp_text)
@@ -436,5 +473,5 @@ func _build_card() -> Dictionary:
 
 	return {"panel": card, "style": st, "name": name_l, "stats": stats_l,
 		"hp_text": hp_text, "bar": bar, "remain": remain, "dmg_seg": dmg_seg,
-		"dmg_label": dmg_label, "badge": badge,
+		"dmg_label": dmg_label, "badge": badge, "bonus": bonus_l,
 		"portrait": portrait, "portrait_fb": portrait_fb, "strip": strip}

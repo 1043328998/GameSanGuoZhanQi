@@ -53,6 +53,22 @@ func _run() -> void:
 	_check(AbilityDesc.format("施加【脱力】1回合", u) == "施加【脱力】1回合", "无记号原文不变")
 	# 未知表达式 → 原文保留
 	_check(AbilityDesc.format("【/移动力+1/】", u) == "【/移动力+1/】", "未知表达式原文保留")
+	# format_with_stats（2026-11-28 布阵详情卡）：无 Unit，用属性字典实化——与 unit 上下文同公式同舍入
+	var st := {"atk": 20, "def": 5}
+	_check(AbilityDesc.format_with_stats("造成【/攻击-1/】点伤害", st) == "造成【19】点伤害",
+		"format_with_stats：【/攻击-1/】→ 19")
+	_check(AbilityDesc.format_with_stats("造成【/攻击50%/】点伤害", st) == "造成【10】点伤害",
+		"format_with_stats：【/攻击50%/】→ 10")
+	_check(AbilityDesc.format_with_stats("造成【/防御+2/】点伤害", st) == "造成【7】点伤害",
+		"format_with_stats：【/防御+2/】→ 7")
+	_check(AbilityDesc.format_with_stats("攻【/攻击/】防【/防御/】", st) == "攻【20】防【5】",
+		"format_with_stats：同句多记号")
+	_check(AbilityDesc.format_with_stats("造成【/攻击-1/】点伤害", {}) == "造成【/攻击-1/】点伤害",
+		"format_with_stats：缺键 → 原文保留")
+	_check(AbilityDesc.format_with_stats("造成【/攻击-1/】点伤害", {"atk": 20}) == "造成【19】点伤害",
+		"format_with_stats：只缺 def，atk 表达式仍实化")
+	_check(AbilityDesc.format_with_stats("施加【脱力】1回合", st) == "施加【脱力】1回合",
+		"format_with_stats：无记号原文不变")
 
 	print("")
 	if failures == 0:

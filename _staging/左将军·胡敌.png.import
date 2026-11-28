@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c7neiahy857q7"
-path="res://.godot/imported/Road01.png-45930611f9a6ddc9d28e0dd1fb12f767.ctex"
+uid="uid://bcmxp446ana8w"
+path="res://.godot/imported/左将军·胡敌.png-0e90c1e80b1a81ba7b59419d7d7d5979.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/maps/Road01.png"
-dest_files=["res://.godot/imported/Road01.png-45930611f9a6ddc9d28e0dd1fb12f767.ctex"]
+source_file="res://_staging/左将军·胡敌.png"
+dest_files=["res://.godot/imported/左将军·胡敌.png-0e90c1e80b1a81ba7b59419d7d7d5979.ctex"]
 
 [params]
 

@@ -20,8 +20,6 @@ var place_button: Button
 var _level_paths: Array[String] = []
 var _class_ids: Array[String] = []
 var switch_button: Button       # 「切换关卡」按钮：标签随下拉选择动态显示目标关卡
-var default_check: CheckButton  # 「默认启动本关」开关：勾选即持久化，下次开局直接进该关
-var _gm_default: String = ""    # 已持久化的默认启动关卡路径（build 时装载，开关状态据此联动）
 const TEAMS: Array[String] = ["player", "enemy"]
 
 
@@ -66,20 +64,13 @@ func build() -> void:
 		level_option.add_item(p.get_file().get_basename())
 	# 初始选中推迟到 level_path 确定后由 main 调 sync_level_selection（build 时 level_path 尚为空）
 	level_option.item_selected.connect(func(_i):
-		_refresh_switch_label()
-		_refresh_default_check())
+		_refresh_switch_label())
 	vbox.add_child(level_option)
 
 	switch_button = Button.new()
 	switch_button.text = "切换关卡"
 	switch_button.pressed.connect(_on_switch_level)
 	vbox.add_child(switch_button)
-
-	default_check = CheckButton.new()
-	default_check.text = "默认启动本关（重启游戏生效）"
-	_gm_default = main.saver.read_gm_default_level()  # build 晚于 saver 装配，可直接读
-	default_check.toggled.connect(_on_default_toggled)
-	vbox.add_child(default_check)
 
 	# ---- 战场加角色 ----
 	var sec2 := Label.new()
@@ -122,6 +113,23 @@ func build() -> void:
 	auto_button.pressed.connect(_on_place_auto)
 	vbox.add_child(auto_button)
 
+	# ---- 辎重系统（批次① GM 调试） ----
+	var sec3 := Label.new()
+	sec3.text = "— 辎重系统 —"
+	sec3.add_theme_font_size_override("font_size", UITheme.SPX(12))
+	sec3.add_theme_color_override("font_color", Color(0.7, 0.75, 0.7))
+	vbox.add_child(sec3)
+
+	var supply_add := Button.new()
+	supply_add.text = "辎重 +100"
+	supply_add.pressed.connect(_on_supply_add)
+	vbox.add_child(supply_add)
+
+	var supply_force := Button.new()
+	supply_force.text = "强制开启辎重（默认配置）"
+	supply_force.pressed.connect(_on_supply_force)
+	vbox.add_child(supply_force)
+
 	msg_label = Label.new()
 	msg_label.text = ""
 	msg_label.add_theme_font_size_override("font_size", UITheme.SPX(12))
@@ -143,14 +151,6 @@ func sync_level_selection() -> void:
 	if cur >= 0:
 		level_option.select(cur)
 	_refresh_switch_label()
-	_refresh_default_check()
-
-
-## 默认启动开关与下拉联动：选中项 = 已持久化的默认关卡才勾选（set_pressed_no_signal 防递归触写）
-func _refresh_default_check() -> void:
-	if default_check == null or level_option.selected < 0:
-		return
-	default_check.set_pressed_no_signal(_level_paths[level_option.selected] == _gm_default)
 
 
 ## 切换按钮标签 = 明确显示目标关卡；选中当前关时给出"已在当前关卡"反馈
@@ -184,26 +184,31 @@ func _message(text: String) -> void:
 	msg_label.text = text
 
 
+func _on_supply_add() -> void:
+	if main.supply == null:
+		_message("本关无辎重系统（关卡 JSON 无 supply 段）")
+		return
+	main.supply.add_supply(100)
+	_message("辎重 +100 → 当前 %d" % main.supply.value)
+
+
+## 强制开启：无 supply 段旧关按默认配置（setup 归一缺省值）临时建系统，体验/调试用；
+## 重开战场即还原（配置真相源仍是关卡 JSON）
+func _on_supply_force() -> void:
+	if main.supply != null:
+		_message("辎重系统已开启")
+		return
+	main.supply = SupplySystem.new()
+	main.add_child(main.supply)
+	main.supply.setup({})
+	_message("已按默认配置强制开启辎重系统（重开战场失效）")
+
+
 func _on_switch_level() -> void:
 	if _level_paths.is_empty():
 		return
 	Main.pending_level_path = _level_paths[level_option.selected]
 	get_tree().reload_current_scene()
-
-
-## 默认启动本关开关：勾选 = 持久化当前下拉所选为启动默认关；取消 = 清除设置。
-## 优先级低于代码内 LEVEL_PATH 常量覆盖（该常量非空时恒胜）
-func _on_default_toggled(on: bool) -> void:
-	if _level_paths.is_empty() or level_option.selected < 0:
-		return
-	if on:
-		_gm_default = _level_paths[level_option.selected]
-		main.saver.write_gm_default_level(_gm_default)
-		_message("已设为默认启动关: " + _gm_default.get_file().get_basename())
-	else:
-		_gm_default = ""
-		main.saver.write_gm_default_level("")
-		_message("已清除默认启动关")
 
 
 ## "点棋盘放置"：进入/退出放置模式，真正落子经 place_at_mouse → spawn_at

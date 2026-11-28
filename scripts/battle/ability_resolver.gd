@@ -20,7 +20,7 @@ extends Node
 ##   {"func": "guard",          "radius": 1}        护卫：radius 格内友军被普攻时代为承受（按已算伤害原值转移）
 ##   {"func": "followup_damage","fixed": 2}         追击：普攻命中后追加 fixed 点固定伤害
 ##   {"func": "splash_damage", "fixed": 1, "radius": 1}  溅射：命中后对承伤者周围一圈所有单位追加 fixed 点固伤（含敌我）
-##   {"func": "knockback",     "distance": 1, "threshold": 4}  击退：承伤者沿攻击方向退 distance 格（threshold>0 要求攻方本回合移动 ≥ threshold 格；落点非法则无效）
+##   {"func": "knockback",     "distance": 1, "threshold": 4}  击退：承伤者沿攻击方向退 distance 格（threshold>0 要求攻方本行动段移动 ≥ threshold 格；落点非法则无效）
 ##
 ## 条件/行动类 type 一览（gameplay.type；取参经 AbilityConfig.effective）：
 ##   no_move_atk / charge / charge_per_step / anti_cavalry / re_action / bonus_move（见各函数注释）
@@ -34,6 +34,12 @@ extends Node
 ##   swap_position {"radius":2}  异界来者：行动结束可与菱形2格内 1×1 单位换位（main 交互层驱动，has_swap/swap_candidates）
 ## 特殊（无 type，仅 effects/结构字段）：
 ##   undaunted 含不畏死：effects 含 guard（护卫）+ death_save_scale（免死恢复比例，init_unit_talent_state 投影到 unit.death_save_scale）
+##
+## 能力宣告/预告明细（2026-11-21 框架）：
+##   触发时点分攻击前/攻击后——攻击前触发的条件天赋（奔袭/蓄势/反骑主动部分等）在普攻正手出手前
+##   宣告（金色横幅），攻击后触发的（追击/溅射/击退/千里奔袭回血等）在命中后、效果结算前宣告；
+##   伤害预告面板展示命中加成明细（+1 奔袭），判定与结算同走 attack_bonus_entries / skill_bonus_entries，
+##   预估=结算零漂移；每次攻击独立判定（moved_cells 实时读取）。
 
 signal hp_changed(u: Unit)       # 追加伤害后刷新面板（main 接 hud.refresh_panel_if_showing）
 signal dead_cleanup(list: Array) # 追加伤害致死统一清理（main 接 _remove_dead）
@@ -41,6 +47,7 @@ signal dead_cleanup(list: Array) # 追加伤害致死统一清理（main 接 _re
 var board: GridBoard            # 注入：击退落位校验用
 var units: Array                # 注入：护卫/溅射的目标扫描
 var vfx: BattleVFX              # 注入：能力飘字演出
+var main: Main                  # 注入（2026-11-28 到格触发二期）：击退落点即时查经此回 runner
 var class_defs: Dictionary = {} # 注入：职业表（"effects" 触发类规则挂载点）
 var talent_defs: Dictionary = {} # 注入：ability-db 天赋目录（unit.talents 的 id 都在此解析）
 
@@ -119,11 +126,14 @@ func def_of(u: Unit) -> Dictionary:
 	return ds[0] if not ds.is_empty() else {}
 
 
-## 主动攻击加成（普攻与预估/AI 共用；calc_damage 内调用）：
-## no_move_atk + charge / charge_per_step + anti_cavalry 对骑兵的主动攻击部分 + debuff_bonus 咒法，逐条求和
-func attack_bonus(attacker: Unit, target: Unit) -> int:
-	var bonus := 0
+## 主动攻击加成明细（2026-11-21 能力宣告/预告明细共用判定）：逐条判定攻击前触发的条件天赋，
+## 返回命中条目 [{name, bonus}]（未命中不进列表）。attack_bonus（求和）与伤害预告（展示）同走本明细，
+## 预估=结算零漂移；每次攻击独立判定（moved_cells 按行动段累计：回合开始复位、再行动授予时清零，
+## 攻击前不消耗；即每次"移动+攻击"行为单独判定，不继承上一段移动）。
+func attack_bonus_entries(attacker: Unit, target: Unit) -> Array:
+	var out: Array = []
 	for d: Dictionary in defs_of(attacker):
+		var bonus := 0
 		match str(d.get("type", "")):
 			"no_move_atk":
 				if attacker.moved_cells == 0:
@@ -143,7 +153,31 @@ func attack_bonus(attacker: Unit, target: Unit) -> int:
 			"exotic_arrow":
 				if not _on_cross_line(attacker, target):  # 目标在十字直线 → 击退（effects 侧），不在 → +bonus
 					bonus += int(d.get("bonus", 0))
+		if bonus > 0:
+			out.append({"name": str(d.get("name", "")), "bonus": bonus})
+	return out
+
+
+## 主动攻击加成（普攻与预估/AI 共用；calc_damage 内调用）：
+## no_move_atk + charge / charge_per_step + anti_cavalry 对骑兵的主动攻击部分 + debuff_bonus 咒法，逐条求和。
+## 明细判定见 attack_bonus_entries——本函数只求和，禁止另写分支（防口径漂移）
+func attack_bonus(attacker: Unit, target: Unit) -> int:
+	var bonus := 0
+	for e: Dictionary in attack_bonus_entries(attacker, target):
+		bonus += int(e["bonus"])
 	return bonus
+
+
+## 攻击前能力宣告（2026-11-21 框架）：普攻正手出手前，对每条命中的攻击前天赋发金色横幅。
+## 判定 = attack_bonus_entries 同一份明细（宣告的天赋必定已计入本次伤害）；多条同帧错峰上浮。
+## combat_resolver.do_attack 正手步调用；vfx 未注入（编辑器/纯逻辑环境）时静默跳过
+func announce_pre_attack(attacker: Unit, target: Unit) -> void:
+	if vfx == null or not is_instance_valid(attacker):
+		return
+	var i := 0
+	for e: Dictionary in attack_bonus_entries(attacker, target):
+		vfx.spawn_skill_banner(attacker.position, str(e["name"]), -i * 22.0)
+		i += 1
 
 
 ## 十字直线判定（异域之箭）：双方 anchor 同行或同列
@@ -155,11 +189,13 @@ func _on_cross_line(a: Unit, b: Unit) -> bool:
 	return ac.x == bc.x or ac.y == bc.y
 
 
-## 技能伤害加成（calc_skill_damage 内调用；普攻不吃）：谋划/策术（满血 +bonus）与咒法（目标减益数 ×per，上限 cap）
-## 与 attack_bonus 的 debuff_bonus 分支同一口径，保证"预估即结算"
-func skill_damage_bonus(caster: Unit, target: Unit) -> int:
-	var bonus := 0
+## 技能伤害加成明细（calc_skill_damage 内调用；普攻不吃）：谋划/策术（满血 +bonus）与
+## 咒法（目标减益数 ×per，上限 cap）、邪恶天才堆叠——与 attack_bonus_entries 同结构，
+## 伤害预告（展示）与 skill_damage_bonus（求和）共用本明细
+func skill_bonus_entries(caster: Unit, target: Unit) -> Array:
+	var out: Array = []
 	for d: Dictionary in defs_of(caster):
+		var bonus := 0
 		match str(d.get("type", "")):
 			"full_hp_skill_dmg":
 				if caster.hp >= caster.max_hp:
@@ -168,6 +204,16 @@ func skill_damage_bonus(caster: Unit, target: Unit) -> int:
 				bonus += mini(target.count_debuffs(), int(d.get("cap", 5))) * int(d.get("per", 1))
 			"evil_genius":
 				bonus += caster.evil_genius_stacks  # 与 attack_bonus 同口径：堆叠对普攻与技能等效
+		if bonus > 0:
+			out.append({"name": str(d.get("name", "")), "bonus": bonus})
+	return out
+
+
+## 技能伤害加成（calc_skill_damage 内调用）——明细判定见 skill_bonus_entries，本函数只求和
+func skill_damage_bonus(caster: Unit, target: Unit) -> int:
+	var bonus := 0
+	for e: Dictionary in skill_bonus_entries(caster, target):
+		bonus += int(e["bonus"])
 	return bonus
 
 
@@ -330,10 +376,13 @@ func counter_bonus(defender: Unit, striker: Unit) -> int:
 ## 协防防御加成（ally_defense，大将军·张奇）：菱形1格内每有一个其他存活友方防御 +bonus×rank
 ##（cap 封顶）；被攻击/技能/反击结算统一经此读取（combat_resolver 三处），预估=结算同口径。
 ## "周围"口径 = 菱形1格（曼哈顿距离 ≤ 1，不含自身）；大单位以 anchor 判定
+## 2026-11-28 v7 修订：同名效果的多条天赋（协防 + 久经沙场）各自独立计数、独立封顶后相加——
+## 张奇同时带两条时合计最高 +4；单条口径不变
 func ally_def_bonus(u: Unit) -> int:
 	if u == null or not is_instance_valid(u) or u.class_id == "":
 		return 0
 	var entries := _passive_entries(u)
+	var total := 0
 	for tid: Variant in entries:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
 		if tdef.is_empty() or str(tdef.get("gameplay", {}).get("type", "")) != "ally_defense":
@@ -348,8 +397,20 @@ func ally_def_bonus(u: Unit) -> int:
 			if absi(d.x) + absi(d.y) <= 1:  # 菱形1格内的其他存活友方，逐个计数
 				allies += 1
 		var p: Dictionary = tdef.get("params", {})
-		return mini(int(p.get("cap", 1 << 30)), allies * int(p.get("bonus", 1)) * rank)
-	return 0
+		total += mini(int(p.get("cap", 1 << 30)), allies * int(p.get("bonus", 1)) * rank)
+	return total
+
+
+## 召唤剑卫（summon_full_mp，大将军·张奇）：MP 值满时消耗所有 MP 在自身周围召唤——
+## 返回该天赋定义（无此天赋返回空字典）；出生落格/耗蓝/生成由 main._try_summon_full_mp 编排
+func summon_full_mp_def(u: Unit) -> Dictionary:
+	if u == null or not is_instance_valid(u):
+		return {}
+	for tid: Variant in _passive_entries(u):
+		var tdef: Dictionary = talent_defs.get(str(tid), {})
+		if not tdef.is_empty() and str(tdef.get("gameplay", {}).get("type", "")) == "summon_full_mp":
+			return tdef
+	return {}
 
 
 ## 反击击退距离（counter_strike）：反击命中后将攻击方击退 N 格（0 = 无该天赋）
@@ -452,10 +513,12 @@ func _guard_radius(u: Unit) -> int:
 
 
 ## 普攻命中后能力入口（do_attack 反击步之后调用）：
-## 逐条结算攻击方 effects 里的触发类效果（追击/溅射/击退）；致死与面板刷新走本文件信号
+## 先按触发时点做【攻击后能力宣告】（天赋名金色横幅，2026-11-21 框架），
+## 再逐条结算攻击方 effects 里的触发类效果（追击/溅射/击退）；致死与面板刷新走本文件信号
 func on_attack_landed(attacker: Unit, target: Unit, victim: Unit, landed: bool) -> void:
 	if not landed or not is_instance_valid(victim) or victim.hp <= 0:
 		return
+	_announce_post_attack(attacker, target)
 	for eff: Variant in _effects_of(attacker):
 		if typeof(eff) != TYPE_DICTIONARY:
 			continue
@@ -468,14 +531,66 @@ func on_attack_landed(attacker: Unit, target: Unit, victim: Unit, landed: bool) 
 		ctx.victim = victim
 		ctx.landed = landed
 		await fn.call(ctx, eff)
-	# 千里奔袭（2026-11-20 框架，charge_heal）：主动攻击命中后，本回合移动 ≥ threshold 恢复 heal 点 HP
+	# 千里奔袭（2026-11-20 框架，charge_heal）：主动攻击命中后，本行动段移动 ≥ threshold 恢复 heal 点 HP
 	for d: Dictionary in defs_of(attacker):
 		if str(d.get("type", "")) == "charge_heal":
 			if attacker.moved_cells >= int(d.get("threshold", 0)):
+				if vfx != null:
+					vfx.spawn_skill_banner(attacker.position, str(d.get("name", "")))  # 攻击后宣告
 				var before_hp: int = attacker.hp
 				attacker.heal(int(d.get("heal", 0)))
 				vfx.spawn_heal_text(attacker.position, attacker.hp - before_hp)
 				hp_changed.emit(attacker)
+
+
+## 攻击后能力宣告（2026-11-21 框架）：普攻命中后、触发类效果结算前，对攻方【天赋来源】且
+## 将触发的触发类效果逐条发金色横幅（天赋名）。预检口径：knockback 的 threshold（本回合移动格数）
+## 与 cross_only（与目标十字直线）用与 _fx_knockback 相同的表达式；落点合法性/列阵免疫等棋盘子判定
+## 不预检（宣告允许轻微超前于结算）。classes.json 职业 effects（底层规则，无角色层名字）不宣告
+func _announce_post_attack(attacker: Unit, target: Unit) -> void:
+	if vfx == null or not is_instance_valid(attacker):
+		return
+	var names: Array = []
+	var entries := _passive_entries(attacker)
+	for tid: Variant in entries:
+		var tdef: Dictionary = talent_defs.get(str(tid), {})
+		if tdef.is_empty():
+			continue
+		var hit := false
+		for eff: Variant in AbilityConfig.effective(tdef, int(entries[tid])).get("effects", []):
+			if typeof(eff) != TYPE_DICTIONARY:
+				continue
+			var fn_id := str(eff.get("func", ""))
+			if not _registry.has(fn_id):
+				continue
+			if fn_id == "knockback":
+				var threshold := int(eff.get("threshold", 0))
+				if threshold > 0 and attacker.moved_cells < threshold:
+					continue  # 冲锋击退：移动格数未达阈值 = 不触发（与 _fx_knockback 同表达式）
+				if bool(eff.get("cross_only", false)) and not _on_cross_line(attacker, target):
+					continue  # 异域之箭：目标在十字直线才击退
+			hit = true
+		if hit:
+			names.append(str(tdef.get("name", tid)))
+	var i := 0
+	for n: String in names:
+		vfx.spawn_skill_banner(attacker.position, n, -i * 22.0)
+		i += 1
+
+
+## 技能结算后能力宣告（2026-11-21 框架）：技能命中后、追击结算前宣告天赋名（斩马式类）
+func _announce_post_skill(caster: Unit) -> void:
+	if vfx == null or not is_instance_valid(caster):
+		return
+	var entries := _passive_entries(caster)
+	for tid: Variant in entries:
+		var tdef: Dictionary = talent_defs.get(str(tid), {})
+		if tdef.is_empty():
+			continue
+		for eff: Variant in AbilityConfig.effective(tdef, int(entries[tid])).get("effects", []):
+			if typeof(eff) == TYPE_DICTIONARY and str(eff.get("func", "")) == "followup_lowest":
+				vfx.spawn_skill_banner(caster.position, str(tdef.get("name", tid)))
+				break
 
 
 ## 技能结算后能力入口（skill_executor 伤害类效果收尾调用，2026-11-20 框架）：
@@ -484,6 +599,7 @@ func on_attack_landed(attacker: Unit, target: Unit, victim: Unit, landed: bool) 
 func on_skill_landed(caster: Unit, main_target: Unit) -> void:
 	if not is_instance_valid(caster):
 		return
+	_announce_post_skill(caster)
 	for eff: Variant in _effects_of(caster):
 		if typeof(eff) != TYPE_DICTIONARY or str(eff.get("func", "")) != "followup_lowest":
 			continue
@@ -592,6 +708,8 @@ func _fx_knockback(ctx: AbilityContext, params: Dictionary) -> void:
 		t.position = board.grid_to_world(dest)
 		t.face_toward(from)
 		vfx.spawn_buff_text(t.position, "击退", true)
+		if main != null and main.event_runner != null:
+			main.event_runner.notify_unit_settled(t)  # 到格触发（拍板②）：只入队，播放在 _finish_action 的 drain
 
 
 ## 统一反馈：受击白闪 + 面板刷新

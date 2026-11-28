@@ -4,8 +4,9 @@ class_name Main
 ##（2026-10-29 评估后重构：JSON 目录加载 → system/catalog_db.gd；单位生成 → system/unit_factory.gd；
 ##   薄包装层全部拆除，HUD/预估面板调用点直指 hud.*/forecast.*——main 只留状态机、输入分发、战斗编排）
 
-# 调试覆盖：非空则跳过战役选关直接用此路径（开发与截图用）；正常值为空字符串（阶段 5a）
+	# 调试覆盖：非空则跳过战役选关直接用此路径（开发与截图用）；正常值为空字符串（阶段 5a）
 const LEVEL_PATH := ""
+const LEVEL_SELECT_SCENE := "res://scenes/level_select.tscn"  # 选关界面（星级系统批次的一级界面）
 const TEAM_PLAYER := "player"
 const TEAM_ENEMY := "enemy"
 # 命中/暴击公式常量已随结算链迁入 battle/combat_resolver.gd（Step 2.4，调平衡去那里改）
@@ -23,6 +24,11 @@ var ai: AIController
 var saver: SaveSystem
 var catalog: CatalogDB
 var ability_cfg: AbilityConfig   # ability-db 设计层配置（天赋/技能/Buff 通用 params）：本体 system/ability_config.gd
+var supply: SupplySystem = null  # 辎重系统（批次①）：关卡 JSON supply 段存在才实例化；null = 本关无辎重
+var supply_panel: SupplyPanel = null   # 辎重抽屉（批次②）：开局收尾时随系统一并建，按钮在顶栏
+var _deploy_roster: Array = []         # 布阵池快照（辎重预备池派生源，_start_deploy_or_opening 记录）
+var _supply_pending: Dictionary = {}   # 待执行辎重动作 {kind: reinforce/respawn/skill, id/idx}
+var _supply_place_cells: Dictionary = {}  # supply_place 合法落点 cell->true（高亮与点击判定同一来源）
 var icon_db: IconDB      # 图标解析服务（底部抽屉图标接口）：技能/被动/buff/属性统一出口
 var text_db: TextDB      # 系统层文本统一出口（批次⓪）：UI 文案/显示名/胜负条件/tooltip 模板全经此查询
 
@@ -52,6 +58,9 @@ var _aoe_landing_hl: Vector2i = GridBoard.HL_ATTACK  # aoe 落点高亮色号：
 # 悬停某向预览该向范围，点方向格即沿该向施法
 var _self_dir_options: Array[Vector2i] = []
 var executor: SkillExecutor        # 技能效果执行器（阶段 A 接线）：效果注册表 + 结算编排，effects 表驱动
+var battle_undo: BattleUndo        # 悔棋系统（2026-11-26，天地劫「逆时溯刻」对标）：行动前快照栈 + 全量重建回滚
+var event_runner: EventRunner      # 关卡事件执行器（2026-11-28 一期）：触发挂接 + 单一执行队列（busy 自管）
+var dialog_box: DialogBox          # 关卡事件对话框（底部双头像位，行级 side/show_portrait 控制出现/消失）
 # 当前 TARGETING 的射程橙区（damage/heal/aoe_unit/attack 模式）；悬停重绘高亮时补回，
 # 保证"橙=施法者边缘射程（纯展示）、红=可点合法目标"两层语义在悬停前后都不丢
 var _targeting_range_cells: Array[Vector2i] = []
@@ -78,7 +87,6 @@ var _enemy_view: Unit = null
 var _enemy_view_landing: Array[Vector2i] = []
 var _enemy_view_attack: Array[Vector2i] = []
 var _enemy_view_targets: Array[Vector2i] = []
-var _legend_enemy_view_shown := false   # 图例气泡一次性标记：首次进入查看敌人
 
 # 玩家回合交互状态机（火纹式指令流）
 # IDLE 空闲 → SELECTED 已选（显示移动范围）→ MOVING 移动补间中
@@ -86,17 +94,20 @@ var _legend_enemy_view_shown := false   # 图例气泡一次性标记：首次�
 enum State { IDLE, SELECTED, MOVING, COMMAND, TARGETING }
 var state: State = State.IDLE
 var move_from_cell := Vector2i(-1, -1)  # 移动前的格子备份（右键撤销用）
-var move_from_moved_cells := 0           # 撤销时的已移动格数备份（冲锋/不动增幅能力依赖本回合累计）
+var move_from_moved_cells := 0           # 撤销时的已移动格数备份（奔袭/不动增幅能力依赖本行动段累计）
 var _last_preview_cell := Vector2i(-1, -1)  # 移动路径预览去重：上次悬停格（变化才重绘）
 var _last_target_cell := Vector2i(-1, -1)  # 目标/落点预估去重：上次悬停格（变化才重算预估与避让，防闪动）
-var _legend_selected_shown := false    # 图例气泡一次性标记：进入过 SELECTED（每局一次）
-var _legend_targeting_shown := false   # 图例气泡一次性标记：进入过 TARGETING（每局一次）
 
 var busy := false      # 移动补间 / 敌人回合进行中，冻结玩家操作
 var _dying_count := 0  # 阵亡演出中的尸体数（death 动画播完前仍占格，main._remove_dead 延迟出列；保存守卫用）
 # game_over / winner / turn_no 已收归 GameManager（阶段 3，回合状态唯一真相源），经 game_manager.* 访问
 var level_name := ""   # 当前关卡名（存档 battle 段用，读档时从存档还原）
 var level_path := ""   # 当前关卡路径（阶段 5a：战役选关结果或 LEVEL_PATH 调试覆盖，存档 battle/progress 段共用）
+# 星级挑战（2026-11-27 星级系统批次）：challenge_defs = 本关挑战（关卡 JSON challenges 段经
+# ChallengeEval.norm_challenges 归一）；player_fallen = 我方"阵亡且未复活"计数（character_id -> 次数，
+# 复阵重建时递减）——"无人阵亡"判定源。随战斗快照序列化（悔棋/读档还原口径与单位一致）
+var challenge_defs: Array = []
+var player_fallen: Dictionary = {}
 
 # 读取按钮置位、reload_current_scene 后由新实例在 _ready 里读取的读档标志。
 # 必须用 static：重载场景会重建 Main 实例，普通实例变量跨场景传递不了。
@@ -145,6 +156,15 @@ var _left_panning := false           # 本次按下已越过阈值、进入拖�
 # 选中避让（2026-11-01）：底部抽屉遮挡区兜底下限（虚拟像素；抽屉定版 360 + 底边距 13，升起时另算）
 const DRAWER_BLOCK_H := 267.0  # 兜底下限（原 160 ×5/3，2026-11-01 基准分辨率升级）
 var _focus_tween: Tween = null   # 避让平移补间（手动拖拽可随时打断接管）
+# 预告落点保持（2026-11-23）：攻击预告/聚焦类补间落点即使在软边距外也不被弹回——落点是
+# 演出构图的一部分；用户手动拖拽/缩放/俯瞰切换接管镜头时清除，保护规则随即恢复
+var _camera_hold := false
+# 底部 UI 遮挡带（2026-11-26 布阵相机方案）：屏幕 px，>0 时（布阵相位 = 底栏高度）所有相机
+# 边界的南界改按"地图底缘 ≤ 遮挡带上缘 - 呼吸距"放开，玩家可把底部上阵位完整拖到面板上方；
+# 其余时刻恒 0，_camera_edge_limits / _zoom_floor 逐字节同旧口径。遮挡带为 0 时不存在
+# "地图外南缘余量"（该余量被遮挡带取代，见 _camera_edge_limits）
+const CAMERA_BOTTOM_BREATH_PX := 8.0  # 地图底缘与遮挡带上缘之间的呼吸距
+var _bottom_occlusion_px := 0.0
 
 # HUD（顶栏/信息面板/指令菜单）与预估面板（Step 2.6 后半迁出 ui/）：
 # 部件与文本助手本体在各自文件，main 不再留薄包装，调用点直指 hud.*/forecast.*
@@ -159,6 +179,21 @@ var deploy_panel: DeployPanel = null
 
 # 存档槽面板（存读档列表化 2026-11-01）：⚙ 菜单「保存/读取」打开，本体在 ui/slots_panel.gd
 var slots_panel: SlotsPanel
+
+# 悔棋条（2026-11-27 四期改天地劫式悔棋状态）：进入悔棋态后悬浮战场底部——◀ ▶ 步进 /
+# 确认落定 / 取消回到进入帧，本体在 ui/undo_panel.gd（无背景，挂 CanvasLayer 层 3）
+var undo_panel: UndoPanel
+
+# 悔棋态（2026-11-27 四期）：进入后战场全屏可视、行动冻结——◀ ▶ 步进实时重建战场，
+# 可点单位查看该拍状态（抽屉）；确认 = 落定当前帧退出，取消 = 回到 _undo_entry_row 帧退出
+var _undo_mode := false
+var _undo_entry_row := -1
+
+# 结束回合确认弹窗（2026-11-26）：点击行动结束时有未行动的我方单位 → 弹窗询问是否仍要结束
+var _end_turn_confirm: ConfirmationDialog
+
+# 中局返回选关确认弹窗（2026-11-28）：⚙ 菜单「返回选关」二次确认——误触丢局防护，OK 才换场景
+var _back_select_confirm: ConfirmationDialog
 
 # 敌方回合集火目标：Step 2.5 起归 ai/ai_controller.gd 自有（focus_target），main 不再持有
 
@@ -219,6 +254,11 @@ func _ready() -> void:
 	slots_panel.main = self
 	add_child(slots_panel)
 	slots_panel.build()
+	# 悔棋条（四期 2026-11-27 改天地劫式悔棋状态）：进入后悬浮战场底部（无背景，CanvasLayer 层 3）
+	undo_panel = UndoPanel.new()
+	undo_panel.main = self
+	add_child(undo_panel)
+	undo_panel.build()
 	# 选关（阶段 5a）：读档场景下关卡由存档 battle.level_path 决定（load_battle_from_save 后填），
 	# 正常开局走战役选关；LEVEL_PATH 非空时为调试覆盖，直接跳过选关
 	if Main.pending_load:
@@ -286,12 +326,32 @@ func _ready() -> void:
 	add_child(game_manager)
 	game_manager.game_over_signal.connect(_on_game_over)
 	game_manager.turn_changed.connect(_on_turn_changed)  # 危险区开关开着时回合切换重算重铺（读档直置不广播，开关默认关，无冲突）
+	# 关卡事件系统（2026-11-28 一期，docs/关卡事件系统方案.md）：runner 须在 game_manager 之后创建
+	#（触发评估读 turn_no）；事件定义随关卡 JSON——读档时取关卡元数据 meta.data，同 challenges 口径
+	dialog_box = DialogBox.new()
+	add_child(dialog_box)
+	event_runner = EventRunner.new()
+	event_runner.main = self
+	add_child(event_runner)
+	event_runner.setup_events(
+		(meta.get("data", data) if from_save else data).get("events", []))
 	# 关卡目标（批次④）：正常开局 objectives 随关卡 JSON；读档时 objectives 从上面已加载的关卡元数据取
 	#（game_manager 为唯一真相源；HUD 目标卡/开局横幅/回合上限判定全部从这里读）
 	if from_save:
 		game_manager.setup_objectives(meta.get("data", {}).get("objectives", {}))
 	else:
 		game_manager.setup_objectives(data.get("objectives", {}))
+	# 星级挑战（2026-11-27）：正常开局随关卡 JSON；读档从关卡元数据取（与挑战配置同源，同 objectives 口径）
+	challenge_defs = ChallengeEval.norm_challenges(
+		(meta.get("data", {}) if from_save else data).get("challenges", []))
+	# 辎重系统（批次①）：关卡 JSON supply 段存在才实例化（段存在即默认开启，显式 "enabled": false 关闭）；
+	# 读档分支配置从关卡元数据取（存档还原 supply 运行态在批次⑤，此处先按配置重建默认值）
+	var supply_defs: Variant = meta.get("data", {}).get("supply") if from_save else data.get("supply")
+	if typeof(supply_defs) == TYPE_DICTIONARY and bool((supply_defs as Dictionary).get("enabled", true)):
+		supply = SupplySystem.new()
+		add_child(supply)
+		supply.setup(supply_defs)
+		supply.supply_changed.connect(_on_supply_changed)  # 顶栏读数实时跟进
 	hud.objectives.setup(level_name)
 	Main.pending_load = false  # 读档标志使命完成，复位防止后续重进场景误读档
 	if from_save:
@@ -309,11 +369,332 @@ func _finish_opening(from_save_flag: bool) -> void:
 	if not from_save_flag:
 		hud.objectives.show_opening_banner()  # 开局目标横幅（读档重进不播）
 	hud.refresh_turn_label()
+	if supply != null:
+		_init_supply_field_state()  # 辎重：初始上阵登记 + 预备池派生 + UI 揭示（批次②）
+	# 关卡事件：level_start 先于基础快照触发——fired 落账进快照（拍板 ⑤），悔棋退到开局帧不重播开局事件；
+	# drain 的 busy 自管 + await：开局事件播完（含对话框点击）再拍"开局部署"基准帧
+	if not from_save_flag and event_runner != null:
+		event_runner.notify_level_start()
+		await event_runner.drain()
+	_undo_capture(text_db.plain("ui.undo.base_open"))  # 悔棋基础快照（2026-11-26）：开局/读档后拍"开局部署"基准帧——本局悔棋的终点线
 	if not from_save_flag:
 		# 通关标记：progress 已含本关则追加"本关已通关"提示（只读，不写入）
 		if saver.read_progress().get("cleared_levels", []).has(level_path):
 			_hint_extra += text_db.plain("ui.main.hint.cleared")
 			hud.compose_hint(_hint_extra)
+
+
+# ---------------- 辎重系统（批次②④：占领产出 / 增援 / 复阵 / 全局技能） ----------------
+
+## 开局/读档后的辎重场地状态：初始上阵登记（等级快照+已上阵）+ 预备池派生 + UI 揭示
+func _init_supply_field_state() -> void:
+	var on_field: Array = []
+	for u: Unit in units:
+		if is_instance_valid(u) and u.team == TEAM_PLAYER and u.character_id != "":
+			supply.register_deployed(u.character_id, u.level)
+			on_field.append(u.character_id)
+	var pool: Array = supply.reserve_roster.duplicate()
+	if pool.is_empty():
+		pool = _deploy_roster.duplicate()
+	if pool.is_empty():
+		pool = catalog.load_characters().keys()
+	var reserve: Array = []
+	for id: Variant in pool:
+		var sid := str(id)
+		if sid != "" and not on_field.has(sid) and not reserve.has(sid):
+			reserve.append(sid)
+	supply.set_reserve(reserve)
+	hud.top_bar.set_supply_visible(true)
+	_refresh_supply_readout()
+	_refresh_support_point_marks()  # 支援点机关角标（拍板③）：开局即常驻棋盘
+	supply_panel = SupplyPanel.new()
+	supply_panel.main = self
+	add_child(supply_panel)
+	supply_panel.build()
+
+
+## 占点产出（回合边界，方案 §1.2）：我方 footprint 占据且无敌方同格 = 产 income；
+## 首占另发 once_bonus（captured_once 只发一次）；敌方站上（contested）该点不产出
+func _supply_occupied_income() -> int:
+	if supply.points.is_empty():
+		return 0
+	var player_cells := {}
+	var enemy_cells := {}
+	for u: Unit in units:
+		if not is_instance_valid(u) or u.hp <= 0:
+			continue
+		for c: Vector2i in u.footprint_cells():
+			if u.team == TEAM_PLAYER:
+				player_cells[c] = true
+			elif u.team == TEAM_ENEMY:
+				enemy_cells[c] = true
+	var extra := 0
+	for i: int in supply.points.size():
+		var cell: Vector2i = supply.points[i]["cell"]
+		if player_cells.has(cell) and not enemy_cells.has(cell):
+			extra += int(supply.points[i]["income"])
+			if not supply.captured_once.has(i):
+				extra += int(supply.points[i]["once_bonus"])
+				supply.captured_once[i] = true
+			supply.occupied[i] = true
+		else:
+			supply.occupied.erase(i)
+	return extra
+
+
+func _on_supply_changed(_v: int) -> void:
+	_refresh_supply_readout()
+	if supply_panel != null:
+		supply_panel.refresh()
+
+
+func _refresh_supply_readout() -> void:
+	if supply != null:
+		hud.top_bar.refresh_supply(supply.value, supply.turn_income)
+
+
+## 支援点机关棋盘角标（2026-11-28 拍板③，批次⑤余量收口）：把每点"本回合已用"状态同步给
+## 棋盘角标层（可用=蓝 / 已用=暗灰）；部署成功、回合边界复位、开局三处刷新
+func _refresh_support_point_marks() -> void:
+	if supply == null or board == null:
+		return
+	var entries: Array = []
+	for i: int in supply.deploy_points.size():
+		entries.append({"cell": supply.deploy_points[i], "used": int(supply.point_used[i]) > 0})
+	board.set_support_points(entries)
+
+
+func toggle_supply_panel() -> void:
+	if supply_panel != null:
+		supply_panel.toggle()
+
+
+## 进入增援/复阵落点选择：门控（回合/忙碌/终局/配额/金额）→ 铺合法辎重点（蓝）→ supply_place
+func start_supply_place(kind: String, character_id: String) -> bool:
+	if game_manager == null or game_manager.game_over:
+		return false
+	if game_manager.current != GameManager.Turn.PLAYER:
+		hud.compose_hint(text_db.plain("ui.supply.err.turn"))
+		return false
+	if busy or _undo_mode:
+		hud.compose_hint(text_db.plain("ui.supply.err.busy"))
+		return false
+	var is_respawn := kind == "respawn"
+	if not supply.can_deploy(character_id, is_respawn):
+		if supply.value < supply.cost_of(character_id, is_respawn):
+			hud.compose_hint(text_db.plain("ui.supply.err.funds"))
+		else:
+			hud.compose_hint(text_db.plain("ui.supply.err.quota"))
+		return false
+	_supply_place_cells = {}
+	for c: Vector2i in supply.deploy_points:
+		if supply.can_deploy_at(c) and Rules.birth_valid(c, 1, board, units):
+			_supply_place_cells[c] = true
+	if _supply_place_cells.is_empty():
+		# 区分提示：点全被本回合用掉（拍板③ 每点限 1）vs 格被占/非法（err.cell）
+		hud.compose_hint(text_db.plain("ui.supply.err.point" if not supply.any_point_available()
+			else "ui.supply.err.cell"))
+		return false
+	_reset_interaction()  # 辎重是指挥层动作：放弃当前选中/菜单态
+	targeting_mode = "supply_place"
+	_supply_pending = {"kind": kind, "id": character_id}
+	board.clear_highlights()
+	board.highlight_cells(_supply_place_cells.keys(), GridBoard.HL_MOVE)
+	_set_state(State.TARGETING)
+	hud.compose_hint(text_db.plain("ui.supply.pick.hint"))
+	if supply_panel != null:
+		supply_panel.refresh()  # 选中反馈：点亮待决单位卡（批次⑦ 反馈修复）
+	return true
+
+
+## 进入全局技能目标选择：unit = 我方存活单位（绿）；cell = 任一我方单位射程内空格（红）
+func start_supply_skill(skill_idx: int) -> bool:
+	if game_manager == null or game_manager.game_over:
+		return false
+	if game_manager.current != GameManager.Turn.PLAYER:
+		hud.compose_hint(text_db.plain("ui.supply.err.turn"))
+		return false
+	if busy or _undo_mode:
+		hud.compose_hint(text_db.plain("ui.supply.err.busy"))
+		return false
+	if not supply.can_cast(skill_idx):
+		if skill_idx >= 0 and skill_idx < supply.skills.size() \
+				and supply.value < int(supply.skills[skill_idx].get("cost", 0)):
+			hud.compose_hint(text_db.plain("ui.supply.err.funds"))
+		else:
+			hud.compose_hint(text_db.plain("ui.supply.err.quota"))
+		return false
+	var def: Dictionary = supply.skills[skill_idx]
+	_reset_interaction()
+	targeting_mode = "supply_skill"
+	active_skill = def
+	_supply_pending = {"kind": "skill", "idx": skill_idx}
+	board.clear_highlights()
+	if str(def.get("target", "")) == "unit":
+		attackable = {}
+		for u: Unit in units:
+			if is_instance_valid(u) and u.team == TEAM_PLAYER and u.hp > 0:
+				attackable[u.anchor_cell()] = u
+		board.highlight_cells(attackable.keys(), GridBoard.HL_HEAL)
+	else:
+		aoe_landing = {}
+		var r := int(def.get("range", 3))
+		for u: Unit in units:
+			if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:
+				continue
+			for dx: int in range(-r, r + 1):
+				for dy: int in range(-r, r + 1):
+					var c: Vector2i = u.anchor_cell() + Vector2i(dx, dy)
+					if board.is_in_bounds(c) and str(board.terrains.get(c, "")) != "obstacle":
+						aoe_landing[c] = true
+		board.highlight_cells(aoe_landing.keys(), GridBoard.HL_ATTACK)
+	_set_state(State.TARGETING)
+	hud.compose_hint(text_db.plain("ui.supply.skill.pick.hint"))
+	if supply_panel != null:
+		supply_panel.refresh()  # 选中反馈：点亮待决技能卡（批次⑦ 反馈修复）
+	return true
+
+
+## supply_skill 点击分派：unit 技点单位 / cell 技点落点；非法格飘字反馈保持 TARGETING
+func _dispatch_supply_skill_click(cell: Vector2i) -> void:
+	if str(active_skill.get("target", "")) == "unit":
+		if attackable.has(cell):
+			_do_supply_skill(attackable[cell])
+		else:
+			vfx.spawn_invalid_text(board.grid_to_world(cell))
+	elif aoe_landing.has(cell):
+		_do_supply_skill(cell)
+	else:
+		vfx.spawn_invalid_text(board.grid_to_world(cell))
+
+
+## 结算全局技能（效果在 commit 之前执行；无施法者，不走天赋通报——方案 §4.1）
+func _do_supply_skill(target: Variant) -> void:
+	var idx := int(_supply_pending.get("idx", -1))
+	if not supply.can_cast(idx):
+		_cancel_supply_action()
+		return
+	_undo_capture(text_db.plain("ui.undo.supply_skill", {"name": str(active_skill.get("name", ""))}))  # 悔棋快照（2026-11-27）：辎重技提交前拍（同 _do_supply_place 漏拍病根）
+	var def: Dictionary = active_skill
+	for e: Variant in def.get("effects", []):
+		var fx := str((e as Dictionary).get("func", ""))
+		match fx:
+			"heal":
+				if target is Unit and is_instance_valid(target):
+					var amount := int((e as Dictionary).get("power", 0))
+					(target as Unit).heal(amount)
+					vfx.spawn_heal_text((target as Unit).position, amount)
+					hud.refresh_panel_if_showing(target)
+			"cleanse":
+				if target is Unit and is_instance_valid(target):
+					_supply_cleanse(target)
+			"apply_buff":
+				_supply_apply_buff_effect(e, target)
+			_:
+				push_warning("辎重技能未知效果 func: " + fx)
+	if not supply.commit_cast(idx):
+		return
+	var banner_pos: Vector2 = (target as Unit).position if target is Unit else board.grid_to_world(target)
+	vfx.spawn_skill_banner(banner_pos, str(def.get("name", "技能")))
+	hud.compose_hint(text_db.plain("ui.supply.done.skill", {"name": str(def.get("name", ""))}))
+	_cancel_supply_action()
+
+
+## 净化：移除目标身上全部减益 buff（极性 = buffs.json category "减益"，无需新增 schema）
+func _supply_cleanse(u: Unit) -> void:
+	var removed := 0
+	for b: BattleBuff in u.buffs.duplicate():
+		if str(buff_defs.get(b.id, {}).get("category", "")) == "减益":
+			if u.remove_buff(b.id):
+				removed += 1
+	if removed > 0:
+		vfx.spawn_buff_text(u.position, "净化 ×%d" % removed, false)
+		hud.refresh_panel_if_showing(u)
+
+
+## 全局技能的 apply_buff：to=target（我方单体）/ aoe_foes（落点半径内敌方，配置 radius）
+func _supply_apply_buff_effect(e: Dictionary, target: Variant) -> void:
+	var bid := str(e.get("buff", ""))
+	if not buff_defs.has(bid):
+		push_warning("辎重技能引用未知 buff: " + bid)
+		return
+	var turns := int(e.get("turns", 0))
+	var victims: Array[Unit] = []
+	if str(e.get("to", "target")) == "aoe_foes":
+		var center: Vector2i = target if target is Vector2i else (target as Unit).anchor_cell()
+		var r := int(active_skill.get("radius", e.get("radius", 1)))
+		for u: Unit in units:
+			if is_instance_valid(u) and u.team == TEAM_ENEMY and u.hp > 0 \
+					and Rules.cell_unit_distance(center, u) <= r:
+				victims.append(u)
+	elif target is Unit and is_instance_valid(target):
+		victims.append(target)
+	for v: Unit in victims:
+		var bdef: Dictionary = (buff_defs[bid] as Dictionary).duplicate(true)
+		if turns > 0 and typeof(bdef.get("params")) == TYPE_DICTIONARY:
+			(bdef["params"] as Dictionary)["duration"] = turns  # 技能表 turns 覆盖 buff 默认时长
+		v.add_buff(bdef, str(active_skill.get("name", "辎重")))
+		vfx.spawn_buff_text(v.position, str(bdef.get("name", bid)), true)
+		hud.refresh_panel_if_showing(v)
+
+
+## 增援/复阵落点结算：先 can_deploy → 生成（出生校验失败不动账）→ commit 记账
+func _do_supply_place(cell: Vector2i) -> void:
+	var kind := str(_supply_pending.get("kind", ""))
+	var id := str(_supply_pending.get("id", ""))
+	var is_respawn := kind == "respawn"
+	if not supply.can_deploy(id, is_respawn):
+		_cancel_supply_action()
+		return
+	var udata := {"character": id, "team": TEAM_PLAYER,
+		"x": cell.x, "y": cell.y, "size": 1, "dir": "up"}
+	if is_respawn:
+		udata["level"] = int(supply.unit_levels.get(id, 1))  # 拍板①：按阵亡前等级快照重建
+	_undo_capture(text_db.plain("ui.undo.supply_respawn" if is_respawn else "ui.undo.supply_place",
+		{"name": _supply_char_name(id)}))  # 悔棋快照（2026-11-27）：辎重落子提交前拍——漏拍会导致悔棋弹空后再操作按钮一直灰
+	var u := _spawn_unit(udata, false)
+	if u == null:
+		hud.compose_hint(text_db.plain("ui.supply.err.cell"))
+		return  # 出生校验失败：保持 TARGETING 可换格重试
+	u.moved = true  # 新上阵当回合不可行动（方案 §1.3）
+	u.refresh_tint()
+	supply.commit_deploy(id, u.level, is_respawn)
+	supply.commit_deploy_at(cell)  # 拍板③：记支援点配额（本回合该点已用）
+	_refresh_support_point_marks()
+	if is_respawn and player_fallen.has(id):
+		# 星级挑战拍板口径"复活不算阵亡，以终局最终存活为主"：复阵重建即抵消一笔未复活阵亡
+		var left := int(player_fallen[id]) - 1
+		if left <= 0:
+			player_fallen.erase(id)
+		else:
+			player_fallen[id] = left
+	vfx.spawn_buff_text(u.position, u.unit_name, false)
+	hud.compose_hint(text_db.plain("ui.supply.done.respawn" if is_respawn else "ui.supply.done.reinforce",
+		{"name": u.unit_name}))
+	_supply_place_cells = {}
+	_cancel_supply_action()
+
+
+## 辎重动作取消：清高亮与待决状态回 IDLE（抽屉不关，可重选）
+func _cancel_supply_action() -> void:
+	_supply_place_cells = {}
+	_supply_pending = {}
+	active_skill = {}
+	attackable = {}
+	aoe_landing = {}
+	targeting_mode = "attack"
+	board.clear_highlights()
+	_reset_interaction()
+	if supply_panel != null and supply_panel.is_open():
+		# 刷新选中高亮熄灭 + 部署/施放成功后的池状态同步（置灰/配额/角标即时回流；
+		# 数值变化本身走 supply_changed 信号，这里是状态类字段的兜底出口）
+		supply_panel.refresh()
+
+
+## character_id → 显示名（懒查一次，与 supply_panel._name_of 同口径）：悔棋拍取标签用
+func _supply_char_name(character_id: String) -> String:
+	var defs: Dictionary = catalog.load_characters()
+	return str(defs.get(character_id, {}).get("name", character_id))
 
 
 ## 强制上阵（2026-11-15 布阵批次）：deploy 段绑定槽位的角色直接生成在场上——
@@ -339,10 +720,15 @@ func _spawn_bound_deploy_units(data: Dictionary) -> void:
 func _start_deploy_or_opening(data: Dictionary) -> void:
 	var dd: Variant = data.get("deploy")
 	var free: Array = []
+	var all_slots: Array = []  # 自由+强制全部槽位：相机自动取景的包围盒来源（2026-11-26 遮挡带方案）
 	if typeof(dd) == TYPE_DICTIONARY and board != null:
 		for s: Variant in (dd as Dictionary).get("slots", []):
-			if typeof(s) == TYPE_DICTIONARY and str(s.get("character", "")) == "" \
-					and board.is_in_bounds(Vector2i(int(s.get("x", -1)), int(s.get("y", -1)))):
+			if typeof(s) != TYPE_DICTIONARY:
+				continue
+			if not board.is_in_bounds(Vector2i(int(s.get("x", -1)), int(s.get("y", -1)))):
+				continue
+			all_slots.append(s)
+			if str(s.get("character", "")) == "":
 				free.append(s)
 	if free.is_empty():
 		_finish_opening(false)
@@ -359,6 +745,10 @@ func _start_deploy_or_opening(data: Dictionary) -> void:
 				roster.append(rs)
 	if roster.is_empty():
 		roster = CatalogDB.new().load_characters().keys()
+	_deploy_roster = roster  # 辎重预备池派生用（批次②）：布阵池快照，确认上阵后 配置池 − 已上阵
+	# 拥有池过滤（2026-11-21 战役系统一期）：档内 owned_characters 键激活后 = 白名单 ∩ 已拥有；
+	# 池未激活（旧档/新档无键）原样放行——现状口径零迁移。强制上阵（bound）不走此过滤（剧情角色必到场）
+	roster = SaveSystem.visible_roster(roster, saver.read_owned_characters(), saver.has_owned_pool())
 	# 强制上阵名单（锁定位展示）+ 上次布阵记忆（复刷带出，2026-11-18 两段式批次）
 	var bound: Array = []
 	for s: Variant in (dd as Dictionary).get("slots", []):
@@ -373,6 +763,10 @@ func _start_deploy_or_opening(data: Dictionary) -> void:
 	busy = true  # 冻结棋盘输入 / 结束回合（_on_end_turn_pressed busy 守卫）/ 保存
 	hud.set_save_enabled(false)
 	deploy_panel.start(free, cap, roster, bound, memory)
+	# 相机遮挡带（2026-11-26）：底栏高度记入相机约束 → 底部上阵位可被完整拖到面板上方
+	#（南界/缩放下限按"有效视口 = 视口 - 遮挡带"放开）；随后把所有槽位自动取景进有效视口
+	set_bottom_occlusion(deploy_panel.bar_height_px())
+	_frame_deploy_slots(all_slots)
 
 
 ## 布阵确认（2026-11-15 批次；2026-11-18 两段式批次加 squad 参数）：写布阵记忆 →
@@ -382,6 +776,7 @@ func _on_deploy_confirmed(assignments: Array, squad: Array = []) -> void:
 	if deploy_panel != null:
 		deploy_panel.teardown()
 		deploy_panel = null
+	set_bottom_occlusion(0.0)  # 相机约束恢复战斗口径（南界/缩放下限回到旧行为）
 	var mem_assign: Dictionary = {}
 	for a: Variant in assignments:
 		if typeof(a) != TYPE_DICTIONARY:
@@ -452,6 +847,7 @@ func _build_world(data: Dictionary) -> void:
 	add_child(resolver)
 	# 兵种专属能力结算器（兵种职业设定 v2）：注入 resolver——公式层统一从这里取加成/护卫/反击加成
 	abilities = AbilityResolver.new()
+	abilities.main = self   # 到格触发（2026-11-28 二期）：击退落点即时查经此回 runner
 	abilities.board = board
 	abilities.units = units
 	abilities.vfx = vfx
@@ -464,6 +860,7 @@ func _build_world(data: Dictionary) -> void:
 	# 技能效果执行器（阶段 A 接线）：效果注册表（技能功能枚举）与结算编排，表驱动；
 	# dead_cleanup/hp_changed 与 resolver 同出口（_remove_dead / hud.refresh_panel_if_showing）
 	executor = SkillExecutor.new()
+	executor.main = self   # 到格触发（2026-11-28 二期）：位移/突进落点即时查经此回 runner
 	executor.board = board
 	executor.units = units
 	executor.targeting = targeting
@@ -499,6 +896,11 @@ func _build_world(data: Dictionary) -> void:
 		ai_profile_id = "standard"
 	ai.profile = ai_profiles.get(ai_profile_id, {})
 	add_child(ai)
+	# 悔棋系统（2026-11-26）：快照栈与回滚本体；序列化口径与存档共用（save_system.serialize_battle_state），
+	# 应用 = 读档直建分支全量重建单位。须先于单位生成存在（_spawn_unit 无依赖，仅为拍取点顺序保险）
+	battle_undo = BattleUndo.new()
+	battle_undo.main = self
+	add_child(battle_undo)
 	# 预估面板公式/命中集注入（Step 2.6 后半迁出）：build 在 _setup_ui 早于此，故引用后补
 	forecast.targeting = targeting
 	forecast.resolver = resolver
@@ -514,6 +916,10 @@ func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
 	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, from_save, talent_defs)
 	if u == null:
 		return null
+	if not from_save and u.ai_start_turn <= 0:
+		# 单角色 AI 生效起点落账（GM 战斗中加人=当前回合；读档由存档绝对值还原，此处不覆盖）。
+		# _build_world 期间 game_manager 尚未创建（关卡单位在 add_child(game_manager) 之前出生），该时段恒为第 1 回合
+		u.ai_start_turn = maxi(1, game_manager.turn_no) if game_manager != null else 1
 	u.icon_db = icon_db  # P3：职业图标芯片解析服务（_ready 建视觉时经此取 skills/<class_id> 图标）
 	u.death_saved.connect(_on_unit_death_saved)  # 含不畏死触发：飘字 + 面板刷新
 	u.buffs_changed.connect(hud.refresh_panel_if_showing)  # buff 施加/到期/触发消耗 → 抽屉属性着色/buff 栏实时同刷
@@ -536,9 +942,62 @@ func _on_unit_death_saved(u: Unit) -> void:
 
 
 ## GM 面板入口：战场内临时加角色（与关卡构建同一套职业公式/被动/贴图回退链）。
-## 只进内存不进关卡 JSON；返回生成的 Unit，出生点非法返回 null
+## 只进内存不进关卡 JSON；返回生成的 Unit，出生点非法返回 null。
+## 悔棋快照（2026-11-26）：加人成功即拍一帧——悔棋可把 GM 误加的人撤掉（前一拍无此单位）
 func gm_spawn_unit(udata: Dictionary) -> Unit:
-	return _spawn_unit(udata, false)
+	var u := _spawn_unit(udata, false)
+	if u != null:
+		_undo_capture(text_db.plain("ui.undo.gm_spawn", {"name": str(udata.get("name", ""))}))
+	return u
+
+
+## 召唤剑卫（summon_full_mp，大将军·张奇，设计.xlsx v7）：MP 值满时消耗所有 MP，在自身周围
+## 菱形 radius 空格召唤 N 名剑卫（AI 继承召唤者：ai_type/point/turns，start_turn 落账当前回合）。
+## 触发点 = 敌/我回合开始统一回蓝后（两处 restore_mp 紧邻调用）——"满蓝"口径 = mp >= max_mp；
+## 周围一格空格不足时不消耗 MP、不吞触发（保守裁定：设计未定义拥挤情形，留待下回合再判）。
+func _try_summon_full_mp(u: Unit) -> void:
+	if u == null or not is_instance_valid(u) or abilities == null:
+		return
+	if u.max_mp <= 0 or u.mp < u.max_mp:
+		return
+	var tdef := abilities.summon_full_mp_def(u)
+	if tdef.is_empty():
+		return
+	var gp: Dictionary = tdef.get("gameplay", {})
+	var count := maxi(1, int(gp.get("count", 2)))
+	var radius := maxi(1, int(gp.get("radius", 1)))
+	# 菱形 radius 内逐格出生校验（界内/可通过/无占用），确定性顺序取前 N 个空格
+	var home: Vector2i = u.anchor_cell()
+	var cells: Array[Vector2i] = []
+	for dx in range(-radius, radius + 1):
+		for dy in range(-radius, radius + 1):
+			if absi(dx) + absi(dy) > radius or (dx == 0 and dy == 0):
+				continue
+			var c := home + Vector2i(dx, dy)
+			if Rules.birth_valid(c, 1, board, units):
+				cells.append(c)
+	if cells.is_empty():
+		return
+	u.mp = 0  # 消耗所有 MP（含被动加成段一并清零，与"消耗所有MP"字面一致）
+	u._refresh_mp_bar()
+	vfx.spawn_buff_text(u.position, "召唤剑卫", false)
+	vfx.flash_status(u, false)
+	var char_id := str(gp.get("summon_character", ""))
+	var cls_id := str(gp.get("summon_class", "sword_warden"))
+	for i in mini(count, cells.size()):
+		var c: Vector2i = cells[i]
+		var udata := {
+			"team": u.team,
+			"x": c.x,
+			"y": c.y,
+			"ai": {"type": u.ai_type, "point": [u.ai_point.x, u.ai_point.y], "turns": u.ai_turns},
+		}
+		if char_id != "":
+			udata["character"] = char_id   # 角色档案口径生成：带斩马/立绘/天赋全套
+		else:
+			udata["class"] = cls_id
+		_spawn_unit(udata, false)
+	hud.refresh_panel_if_showing(u)
 
 
 ## 布阵预览单位（2026-11-18 两段式批次）：按槽位生成视觉预览（idle 序列帧 + 朝向 = 槽位 dir），
@@ -595,6 +1054,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						last_mouse = event.position
 						_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
 						_kill_edge_tween()
+						_camera_hold = false  # 用户手动接管：预告落点保持解除，保护规则恢复
 					elif not panning:
 						# 不立即点选：先记按下位置，由阈值区分点选与拖拽平移
 						_left_press_pos = event.position
@@ -612,7 +1072,10 @@ func _unhandled_input(event: InputEvent) -> void:
 						var was_left_pan := _left_panning
 						_left_panning = false
 						if not was_left_pan and not suppress_click:
-							_handle_left_click(click_pos)
+							if deploy_panel != null and deploy_panel.on_canvas_click(click_pos):
+								pass  # 布阵相位点选出口：点敌人/强制上阵单位查看由面板接管（busy 期 _handle_left_click 进不去）
+							else:
+								_handle_left_click(click_pos)
 						elif was_left_pan and panning:
 							panning = false  # 左键拖拽平移结束
 	elif event is InputEventMouseMotion:
@@ -630,11 +1093,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			last_mouse = event.position
 			_kill_focus_tween()  # 手动拖拽接管镜头，避让补间立即让位
 			_kill_edge_tween()
+			_camera_hold = false  # 用户手动接管：预告落点保持解除，保护规则恢复
 		elif _left_press_pos == Vector2.ZERO:
 			# 非拖拽平移且无待决左键时处理悬停（TARGETING 状态的战斗预感预览）
 			_handle_hover()
+	elif _undo_mode:
+		# 悔棋态键盘冻结：只认 ◀ ▶（← →）步进与 Esc（= 右键取消出口）；其余快捷键不响应
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_LEFT:
+				_undo_mode_step(-1)
+			elif event.keycode == KEY_RIGHT:
+				_undo_mode_step(1)
+			elif event.keycode == KEY_ESCAPE:
+				_on_right_click()
 	elif event is InputEventKey and event.keycode == KEY_P and event.pressed and not event.echo:
 		gm_panel.toggle()
+	elif event is InputEventKey and event.keycode == KEY_Z and event.pressed and not event.echo \
+		and event.ctrl_pressed:
+		_on_undo_pressed()  # 悔棋快捷键（Ctrl+Z / Ctrl+Shift+Z 同出口）：进入悔棋态
 	elif event is InputEventKey and event.keycode == KEY_M and event.pressed and not event.echo:
 		_toggle_overview()  # 俯瞰模式（战场缩略图）：与滚轮阈值共用 _set_overview 渲染切换
 	elif event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo:
@@ -678,6 +1154,7 @@ func _zoom(factor: float) -> void:
 	_kill_focus_tween()  # 缩放改变视口-世界换算，进行中的避让目标失效，直接接管
 	_kill_overview_tween()  # 手动滚轮接管，M 键进出补间让位
 	_kill_edge_tween()  # 软边界随缩放重算，旧弹回目标失效；越界由 _process 重启弹回
+	_camera_hold = false  # 手动缩放接管镜头，预告落点保持解除
 	# 深缩放区步进放大：分界（ZOOM_FAST_LINE）以下每格效果 ×1.3 左右（0.87→0.80 / 1.15→1.22），
 	# 常规区保持原步进不动（战斗内精调机位手感不受影响）
 	if camera.zoom.x < ZOOM_FAST_LINE:
@@ -731,6 +1208,7 @@ func _set_overview(on: bool) -> void:
 func _toggle_overview() -> void:
 	if camera == null or board == null:
 		return
+	_camera_hold = false  # M 键进出俯瞰都是用户主动换机位，预告落点保持解除
 	if _overview:
 		_exit_overview()
 		return
@@ -772,7 +1250,10 @@ func _exit_overview_to_unit(u: Unit) -> void:
 	var home_zoom := _battle_home_zoom.max(Vector2(_zoom_floor(false), _zoom_floor(false)))
 	_focus_tween = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_focus_tween.tween_property(camera, "zoom", home_zoom, 0.35)
-	_focus_tween.tween_property(camera, "position", u.position, 0.35)
+	# 落点钳硬边距（home_zoom 口径）+ 保持：俯瞰点单位也是明确的"看向"意图，落点不被弹回
+	var hard := _camera_edge_limits(Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / home_zoom, home_zoom)
+	_focus_tween.tween_property(camera, "position", u.position.clamp(hard[0], hard[1]), 0.35)
+	_camera_hold = true
 
 
 func _kill_overview_tween() -> void:
@@ -781,13 +1262,28 @@ func _kill_overview_tween() -> void:
 	_overview_tween = null
 
 
+## 设置底部 UI 遮挡带高度（屏幕 px；布阵相位进/出时由 main 调 0/面板高度），
+## 立即按新口径重跑一次每帧兜底（缩放兜底下限 + 硬钳制 + 软弹回），机位当场收进新边界
+func set_bottom_occlusion(px: float) -> void:
+	_bottom_occlusion_px = maxf(px, 0.0)
+	if camera != null and board != null:
+		_process(0.0)
+
+
 ## 相机边界（世界坐标）：视野半宽 half 决定"不露边"基准（相机中心距地图左/上缘至少 half），
 ## expand 为向地图外放开的余量（每轴独立，世界单位）——软边距/硬边距共用本口径；
-## 视口大于地图的轴直接贴地图中心（余量救不了露边，贴中最好看）
-func _camera_edge_limits(expand: Vector2) -> Array[Vector2]:
-	var half := get_viewport_rect().size / (2.0 * camera.zoom)
+## 视口大于地图的轴直接贴地图中心（余量救不了露边，贴中最好看）。
+## 底部遮挡带生效时（_bottom_occlusion_px > 0，布阵相位）：南界不再给"地图外余量"，改按
+## "地图底缘最多抬到遮挡带上缘 - 呼吸距"放开（hi.y 南移遮挡带+呼吸距）——否则底栏会永久
+## 压住底部上阵位，且镜头一松手就被软边距弹回遮挡带内（2026-11-26 布阵相机遮挡方案）
+func _camera_edge_limits(expand: Vector2, zoom: Vector2 = Vector2.ZERO) -> Array[Vector2]:
+	var z: Vector2 = zoom if zoom != Vector2.ZERO else camera.zoom
+	var half := get_viewport_rect().size / (2.0 * z)
 	var lo := half - expand
 	var hi := Vector2(board.grid_width, board.grid_height) * float(board.cell_size) - half + expand
+	if _bottom_occlusion_px > 0.0:
+		hi.y = float(board.grid_height) * float(board.cell_size) - half.y \
+			+ (_bottom_occlusion_px + CAMERA_BOTTOM_BREATH_PX) / z.y
 	if lo.x > hi.x:
 		lo.x = board.grid_width * board.cell_size / 2.0
 		hi.x = lo.x
@@ -818,7 +1314,9 @@ func _zoom_floor(overview: bool) -> float:
 	if camera == null or board == null:
 		return ZOOM_MIN
 	var map_px := Vector2(board.grid_width, board.grid_height) * float(board.cell_size)
-	var vp := get_viewport_rect().size
+	# 有效视口 = 视口 - 底部遮挡带（布阵相位）：下限按有效视口算，玩家才能拉远到
+	# "地图+边距恰好贴合遮挡带上方"；遮挡带为 0 时与旧口径完全一致
+	var vp := get_viewport_rect().size - Vector2(0.0, _bottom_occlusion_px)
 	if overview:
 		return clampf(minf(vp.x / map_px.x, vp.y / map_px.y), ZOOM_MIN, ZOOM_MAX)
 	return clampf(maxf((vp.x - 2.0 * CAMERA_EDGE_HARD_PX - 1.0) / map_px.x,
@@ -847,7 +1345,7 @@ func _process(_delta: float) -> void:
 	# ③ 硬限制无条件钳死（任何改动路径——拖拽/聚焦推镜/缩放——都不可逾越）
 	var hard := _camera_edge_limits(Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / camera.zoom)
 	camera.position = camera.position.clamp(hard[0], hard[1])
-	if panning or _camera_tween_running():
+	if panning or _camera_tween_running() or _camera_hold:
 		return
 	# ④ 软边距弹回（松手/缩放后生效）：逐轴处理——软区间在某轴坍缩（整轴都在软边距
 	# 外，典型是整图已可见）时不弹该轴，不把用户停的机位硬掰回中线
@@ -888,6 +1386,7 @@ func _setup_camera() -> void:
 	# 初始视野约 12×7 格（格 64px）：按实际视口换算缩放，并收在 ZOOM_MIN~ZOOM_MAX 限制内
 	camera.zoom = _fit_zoom_to_viewport()
 	_battle_home_zoom = camera.zoom  # 常规战斗机位：M 键/拉远返回的目标缩放
+	_camera_hold = false  # 新机位重建：预告落点保持不跨局残留
 	# 全屏/最大化/拖窗沿时视口尺寸变化：重标定视野缩放，游戏画面跟随窗口（2026-11-15）
 	var win := get_window()
 	if not win.size_changed.is_connected(_on_viewport_size_changed):
@@ -929,7 +1428,7 @@ func _on_viewport_size_changed() -> void:
 	if _overview and board != null:
 		_kill_overview_tween()
 		var map_size := Vector2(board.grid_width, board.grid_height) * float(board.cell_size)
-		var vp_now := get_viewport_rect().size
+		var vp_now := get_viewport_rect().size - Vector2(0.0, _bottom_occlusion_px)
 		var z := minf(vp_now.x / map_size.x, vp_now.y / map_size.y)
 		camera.zoom = Vector2(z, z)
 		_battle_home_zoom = _fit_zoom_to_viewport()  # 退出俯瞰要拉回的新机位
@@ -950,6 +1449,46 @@ func _kill_focus_tween() -> void:
 	if _focus_tween != null:
 		_focus_tween.kill()
 		_focus_tween = null
+
+
+## 布阵相位自动取景（2026-11-26 遮挡带方案）：把所有上阵槽位（自由+强制）的包围盒居中进
+## "视口 - 底部遮挡带"的有效视口（四周各留 160px 安全区）；包围盒放不进当前视野时并行拉远
+## 到能放下的缩放（不低于动态缩放下限）。落点按目标缩放口径钳硬边距（南界已是遮挡带口径，
+## 底部槽位因此完整停在面板上方）并做保持——不被软边距弹回拖走；时长口径同 _focus_camera_on_pos
+func _frame_deploy_slots(slots: Array) -> void:
+	if camera == null or board == null or slots.is_empty():
+		return
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for s: Variant in slots:
+		if typeof(s) != TYPE_DICTIONARY:
+			continue
+		var c: Vector2 = board.grid_to_world(Vector2i(int(s.get("x", -1)), int(s.get("y", -1))))
+		lo = lo.min(c)
+		hi = hi.max(c)
+	if lo.x > hi.x:
+		return
+	var center := (lo + hi) * 0.5
+	var vp_eff := get_viewport_rect().size - Vector2(0.0, _bottom_occlusion_px)
+	var margin := 160.0
+	var need := (hi - lo) + Vector2(margin, margin) * 2.0
+	var fit_z := minf(vp_eff.x / maxf(need.x, 1.0), vp_eff.y / maxf(need.y, 1.0))
+	var target_zoom := camera.zoom.x
+	if fit_z < target_zoom:
+		target_zoom = clampf(fit_z, _zoom_floor(false), ZOOM_MAX)
+	var hard := _camera_edge_limits(
+		Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / target_zoom,
+		Vector2(target_zoom, target_zoom))
+	var target := center.clamp(hard[0], hard[1])
+	var duration := clampf((target - camera.position).length() / 2000.0, 0.2, 0.45)
+	_kill_focus_tween()
+	_camera_hold = true  # 取景落点保持：补间结束后不被软边距弹回 undo（手动拖拽/缩放解除）
+	var tw := create_tween().set_parallel(true) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if target_zoom < camera.zoom.x - 0.001:
+		tw.tween_property(camera, "zoom", Vector2(target_zoom, target_zoom), duration)
+	tw.tween_property(camera, "position", target, duration)
+	_focus_tween = tw
 
 
 ## 选中避让（2026-11-01 评审方案，同日二次修订）：单位"视觉下缘"（不是锚点）压住底部抽屉上缘时，
@@ -980,6 +1519,7 @@ func _ensure_unit_visible(u: Unit) -> bool:
 	var delta := (screen_pos.y + below - block_top) + 27.0  # 抬出抽屉 + 呼吸距（原 16px ×5/3）
 	var target := camera.position + Vector2(0, delta / camera.zoom.y)
 	_kill_focus_tween()
+	_camera_hold = true  # 避让落点同属"演出构图"：补间结束后不被软边距弹回 undo
 	_focus_tween = create_tween()
 	_focus_tween.tween_property(camera, "position", target, 0.2) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1012,8 +1552,13 @@ func _focus_camera_on_pos(world: Vector2, force := false) -> float:
 	if not force and rect.has_point(screen_pos):
 		return 0.0
 	var target := camera.position + (screen_pos - vp / 2.0) / camera.zoom
+	# 目标先钳到硬边距内（与 _process ③同一口径）：地图边缘的目标居中请求会让原始落点越界，
+	# 不钳制则补间全程顶硬限制抖动、停在钳制位置；钳制后落点 = 允许的最近机位（顶边贴齐）
+	var hard := _camera_edge_limits(Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / camera.zoom)
+	target = target.clamp(hard[0], hard[1])
 	var duration := clampf((target - camera.position).length() / 2000.0, 0.2, 0.45)
 	_kill_focus_tween()
+	_camera_hold = true  # 预告/聚焦落点保持：补间结束后软边距弹回不拖走镜头（见 _process ④）
 	_focus_tween = create_tween()
 	_focus_tween.tween_property(camera, "position", target, duration) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1036,6 +1581,9 @@ func _camera_push_toward(world: Vector2) -> void:
 	var target_zoom := (camera.zoom * 1.18).clamp(Vector2(ZOOM_MIN, ZOOM_MIN), Vector2(ZOOM_MAX, ZOOM_MAX))
 	var screen := (world - camera.position) * camera.zoom + vp / 2.0
 	var target_pos := world - (screen - vp / 2.0) / target_zoom  # 锚定目标点：变焦时其屏幕位置不变
+	# 推镜落点按目标缩放口径钳硬边距（变焦收紧边界，钳制口径必须同步收紧，否则末帧顶墙）
+	var hard := _camera_edge_limits(Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / target_zoom, target_zoom)
+	target_pos = target_pos.clamp(hard[0], hard[1])
 	var tw := create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(camera, "zoom", target_zoom, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1067,6 +1615,9 @@ func _camera_push_retarget(world: Vector2) -> void:
 	var target_zoom := (base_zoom * 1.18).clamp(Vector2(ZOOM_MIN, ZOOM_MIN), Vector2(ZOOM_MAX, ZOOM_MAX))
 	var screen := (world - camera.position) * camera.zoom + vp / 2.0
 	var target_pos := world - (screen - vp / 2.0) / target_zoom  # 锚定目标点：变焦时其屏幕位置不变
+	# 同 _camera_push_toward：落点按目标缩放口径钳硬边距
+	var hard := _camera_edge_limits(Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / target_zoom, target_zoom)
+	target_pos = target_pos.clamp(hard[0], hard[1])
 	var tw := create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(camera, "zoom", target_zoom, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1104,12 +1655,7 @@ func _set_state(s: State) -> void:
 	state = s
 	hud.refresh_hint()  # 提示条上下文文案随状态切换（统一经此出口，调用方不换地方）
 	_refresh_threat_button()  # 危险区开关只在 IDLE/SELECTED 可切（避免与指令流重绘打架）
-	if s == State.SELECTED and not _legend_selected_shown:
-		_legend_selected_shown = true
-		hud.show_legend(text_db.plain("ui.hud.legend.move_attack"))
-	elif s == State.TARGETING and not _legend_targeting_shown:
-		_legend_targeting_shown = true
-		hud.show_legend(text_db.plain("ui.hud.legend.skill_target"))
+	_refresh_undo_button()  # 悔棋使能随状态刷新（COMMAND/TARGETING 行动提交前后都会走这里）
 
 
 ## 危险区开关按钮使能：玩家回合 + 非 busy + IDLE/SELECTED（COMMAND/TARGETING 有自己的分层重绘，
@@ -1119,8 +1665,131 @@ func _refresh_threat_button() -> void:
 		return
 	var ok := game_manager != null and not game_manager.game_over \
 		and game_manager.current == GameManager.Turn.PLAYER and not busy \
-		and (state == State.IDLE or state == State.SELECTED)
+		and (state == State.IDLE or state == State.SELECTED) and not _undo_mode
 	hud.top_bar.threat_button.disabled = not ok
+
+
+# ---------------- 悔棋（2026-11-26，对标天地劫「逆时溯刻」，方案见 docs/悔棋系统方案.md） ----------------
+
+## 悔棋快照拍取统一出口：守卫全在 battle_undo.capture（仅玩家回合可操作窗口生效）；
+## 拍取点 = 各行动提交前 + 开局/读档/每玩家回合开始（基准帧）。
+## label = 拍取点标签（回溯面板行文案，如"移动 · 甲"；空标签显示为"（基准）"由面板兜底）
+func _undo_capture(label := "") -> void:
+	if battle_undo != null:
+		battle_undo.capture(label)
+
+
+## 悔棋统一入口（顶栏「悔棋」钮 / Ctrl+Z / Ctrl+Shift+Z，同一逻辑同一控件）：进入**悔棋态**——
+## 战场全屏可视（无背景面板），◀ ▶ 步进实时重建战场、可点单位查看该拍状态；确认落定 / 取消返回。
+## 守卫不过（敌人回合/演出中/终局）或时间线空（无处可退）时出提示。GM 放置模式与悔棋互斥，先退放置
+func _on_undo_pressed() -> void:
+	if gm_panel != null:
+		gm_panel.cancel_placing()
+	if busy or _overview or _undo_mode:
+		return
+	if battle_undo == null or game_manager == null:
+		return
+	if game_manager.game_over or game_manager.current != GameManager.Turn.PLAYER:
+		return
+	if not battle_undo.can_undo():
+		hud.compose_hint(text_db.plain("ui.main.hint.undo_none"))
+		return
+	_enter_undo_mode()
+
+
+## 悔棋态行动冻结/解冻（结束回合/存读使能/危险区开关/顶栏悔棋钮）——步进后须重新冻结：
+## apply 内部把结束回合/存读使能当作通用出口刷新（读档语义），会顶掉悔棋态的冻结
+func _undo_mode_freeze(on: bool) -> void:
+	hud.end_turn_button.disabled = on
+	hud.set_save_enabled(not on)
+	hud.set_load_enabled(not on)
+	_refresh_threat_button()  # 危险区开关悔棋态禁用（_refresh_threat_button 带 _undo_mode 条件）
+	_refresh_undo_button()    # 顶栏悔棋钮悔棋态禁用（防重入）
+
+
+## 进入悔棋态（2026-11-27 四期，天地劫式）：实时态先 materialize_live() 把进入时的战场实物化为
+## 顶帧"当前状态"（= 取消的回退目标），历史态直接以所在帧为取消目标（不实物化、不截断历史）；
+## 冻结行动交互，显底条
+func _enter_undo_mode() -> void:
+	if battle_undo.current_pos() == -1:
+		battle_undo.materialize_live()
+		_undo_entry_row = battle_undo.history_size() - 1
+	else:
+		_undo_entry_row = battle_undo.current_pos()
+	_undo_mode = true
+	_reset_interaction()
+	_undo_mode_freeze(true)
+	undo_panel.open()
+	hud.compose_hint(text_db.plain("ui.main.hint.undo_mode"))
+
+
+## 退出悔棋态：confirm = 战场停留在当前预览帧（完成悔棋，其后的历史保留可再走回）；
+## 取消 = restore_to(_undo_entry_row) 回到进入悔棋态时的帧。解冻被冻结的按钮/存读
+func _exit_undo_mode(confirm: bool) -> void:
+	if not _undo_mode:
+		return
+	if not confirm:
+		battle_undo.restore_to(_undo_entry_row)  # apply 内已刷回合标签等出口
+	_reset_interaction()
+	_undo_mode = false
+	undo_panel.close()
+	_undo_mode_freeze(false)
+	hud.compose_hint(text_db.plain("ui.main.hint.undo_done" if confirm else "ui.main.hint.undo_cancel"))
+
+
+## 悔棋态步进（◀ ▶ 与 ← → 同出口）：战场实时重建到目标帧——先收信息抽屉（重建后单位是新实例，
+## 旧引用失效），步进后重新冻结（apply 会刷结束回合/存读使能）并刷新悔棋条位置/标签/使能。
+## 不消耗悔棋次数（uses_left 只在后退结算处递减）
+func _undo_mode_step(dir: int) -> void:
+	if not _undo_mode or battle_undo == null:
+		return
+	hud.hide_info_panel()
+	if dir < 0:
+		battle_undo.step_back()
+	else:
+		battle_undo.step_forward()
+	_undo_mode_freeze(true)
+	undo_panel.refresh_status()
+
+
+## 悔棋态点选（只看状态不行动）：点单位升起信息抽屉（白框跟随 + 镜头避让），点空地收起
+func _undo_view_click(at_pos: Vector2) -> void:
+	var cell := board.world_to_grid(get_canvas_transform().affine_inverse() * at_pos)
+	if not board.is_in_bounds(cell):
+		return
+	board.set_cursor_cell(cell)
+	var target := Rules.unit_at(cell, units)
+	if target != null and target.hp <= 0:
+		target = null  # 阵亡演出中的尸体：视同空格
+	if target != null:
+		hud.view_unit_info(target)
+		_ensure_unit_visible(target)
+	else:
+		hud.hide_info_panel()
+		board.set_cursor_cell(GridBoard.CURSOR_OFF)
+
+
+## 单步悔棋（快捷直退，不经悔棋态）：回到上一次行动提交之前（step_back + 提示）——测试在用
+func _undo_one_step() -> bool:
+	if battle_undo == null:
+		return false
+	if not battle_undo.restore_previous():
+		hud.compose_hint(text_db.plain("ui.main.hint.undo_none"))
+		return false
+	hud.compose_hint(text_db.plain("ui.main.hint.undo_done"))
+	return true
+
+
+## 悔棋按钮使能：玩家回合 + 非 busy + 非终局 + 无阵亡演出 + 有可退帧 + 非悔棋态
+## （刷新链：_set_state / _on_turn_changed / capture 拍帧后 / 悔棋应用后 / 悔棋态进出）
+func _refresh_undo_button() -> void:
+	if hud == null or hud.top_bar == null or hud.top_bar.undo_button == null:
+		return
+	var ok := game_manager != null and not game_manager.game_over \
+		and game_manager.current == GameManager.Turn.PLAYER and not busy \
+		and dying_count() == 0 and battle_undo != null and battle_undo.can_undo() \
+		and not _undo_mode
+	hud.top_bar.undo_button.disabled = not ok
 
 
 ## 回到 IDLE：清技能目标状态、取消选中、清除范围高亮（菜单/预览由 _set_state 清理）
@@ -1147,6 +1816,9 @@ func _reset_interaction() -> void:
 func _on_right_click() -> void:
 	if busy:
 		return  # 移动/撤销补间或敌人回合进行中，不响应
+	if _undo_mode:
+		_exit_undo_mode(false)  # 悔棋态右键/Esc = 取消（回到进入悔棋态时的战场）
+		return
 	if _overview:
 		_exit_overview()  # 俯瞰中右键/Esc = 拉回常规机位（交互态已清，无其他可取消）
 		return
@@ -1171,7 +1843,10 @@ func _on_right_click() -> void:
 			# 撤销本次移动：回到移动前格子并恢复选中
 			_undo_move()
 		State.TARGETING:
-			if targeting_mode == "swap":
+			if targeting_mode == "supply_place" or targeting_mode == "supply_skill":
+				# 辎重动作取消：清高亮回 IDLE，抽屉保持打开可重选
+				_cancel_supply_action()
+			elif targeting_mode == "swap":
 				# 异界者换位：右键/取消 = 放弃换位，直接回 IDLE
 				_reset_interaction()
 			elif _locked_target != null:
@@ -1195,11 +1870,15 @@ func _on_right_click() -> void:
 
 
 func _handle_left_click(at_pos: Vector2) -> void:
-	# 布阵相位期间左键由 _unhandled_input 直接路由到 DeployPanel（on_canvas_press），
+	# 布阵相位期间左键由 _unhandled_input 直接路由到 DeployPanel（按下 on_canvas_press / 松键 on_canvas_click），
 	# 不进本函数；busy 守卫兜底（相位本身 busy=true）
 	if game_manager == null or game_manager.game_over or busy:
 		return
 	if game_manager.current != GameManager.Turn.PLAYER:
+		return
+	# 悔棋态：只看状态不行动——点单位查看该拍信息抽屉，点空地收起
+	if _undo_mode:
+		_undo_view_click(at_pos)
 		return
 	# GM 放置模式优先：下一次棋盘左键落子，不走正常选择/移动流程
 	if gm_panel != null and gm_panel.placing:
@@ -1302,6 +1981,16 @@ func _handle_left_click(at_pos: Vector2) -> void:
 		State.COMMAND:
 			pass  # 指令菜单按钮自行处理点击；棋盘点击忽略
 		State.TARGETING:
+			# 辎重动作分派（supply_place / supply_skill）：独立模式提前返回，不吃普攻/技能目标逻辑
+			if targeting_mode == "supply_place":
+				if _supply_place_cells.has(cell):
+					_do_supply_place(cell)
+				else:
+					vfx.spawn_invalid_text(board.grid_to_world(cell))
+				return
+			if targeting_mode == "supply_skill":
+				_dispatch_supply_skill_click(cell)
+				return
 			# 两段式分派：合法目标 -> 结算；射程内非目标格 -> "无效目标"反馈；射程外同理（不结算）
 			# aoe 维持点落点；右键仍是返回上一级的唯一退出
 			if targeting_mode == "swap":
@@ -1414,15 +2103,16 @@ func _deselect() -> void:
 
 ## 开始移动：记录原位置备份，Tween 播放完毕后进入 COMMAND 弹指令菜单
 func _start_move(u: Unit, dest: Vector2i) -> void:
+	_undo_capture(text_db.plain("ui.undo.move", {"name": u.unit_name}))  # 悔棋快照（2026-11-26）：移动提交前拍"行动前"帧（须在 busy=true 之前——capture 守卫 busy）
 	busy = true
 	move_from_cell = board.world_to_grid(u.position)
-	move_from_moved_cells = u.moved_cells  # 撤销时回滚冲锋/不动增幅的步数累计
+	move_from_moved_cells = u.moved_cells  # 撤销时回滚奔袭/不动增幅的步数累计
 	_clear_enemy_view_state()  # 进入移动即退出查看敌人（COMMAND 层不再补回查看层高亮）
 	_set_state(State.MOVING)
 	# 寻路占位 = 敌方 footprint（友军格可穿越，只禁落点）
 	var path := board.find_path(board.world_to_grid(u.position), dest, u.size, Rules.path_blocked(u, units))
 	if not path.is_empty():
-		u.moved_cells += path.size()  # 每段一格：本回合累计移动格数（能力用）
+		u.moved_cells += path.size()  # 每段一格：本行动段累计移动格数（能力用；再行动授予时已清零）
 		u.play_action("move")  # 批次③：序列帧移动动画（无动画层零副作用）
 		var tw := create_tween()
 		for p in path:
@@ -1431,6 +2121,11 @@ func _start_move(u: Unit, dest: Vector2i) -> void:
 			tw.tween_property(u, "position", board.grid_to_world(p), 0.12)
 		await tw.finished
 		u.play_action("idle")  # 批次③：到位回待机
+		if event_runner != null:
+			# 到格触发（拍板②）：移动出口即时查。notify 只入队（轻量同步），drain 在此安全序列点播出
+			# （busy 仍持有，对话框期间输入冻结；播完再走 _enter_command 弹指令菜单）
+			event_runner.notify_unit_settled(u)
+			await event_runner.drain()
 		if u.canto:
 			# 弓骑兵突击移动完成后即行动完毕（置灰），防止"取消再移动"刷移动力
 			u.moved = true
@@ -1799,6 +2494,8 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	if not caster.spend_mp(cost):
 		caster.mp_spent_this_cast = 0
 		return
+	# 悔棋快照（2026-11-26）：MP 扣减成功后、busy 前拍——施法失败（未扣）不拍，杜绝"伪行动"快照
+	_undo_capture(text_db.plain("ui.undo.skill", {"name": str(def.get("name", sid))}))
 	busy = true
 	hud.hide_info_panel()  # 技能演出同普攻（2026-11-06）：演出期间收起底部角色信息抽屉，不挡对战表现区
 	forecast.hide()  # 同步收起预伤害面板（与普攻同理由：演出全程面板仍悬在顶部，挡技能表现）
@@ -1838,6 +2535,7 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 	if re_action:
 		caster.re_action_used = true
 		caster.re_action_pending = true
+		caster.moved_cells = 0  # 分段判定（与奇袭再行动同口径）：新行动段重新累计移动格数
 	_finish_action(caster)
 	if re_action and is_instance_valid(caster):
 		caster.moved = false
@@ -1853,9 +2551,20 @@ func _remove_dead(list: Array) -> void:
 	for u: Unit in list:
 		if not is_instance_valid(u) or u.hp > 0 or u.dying:
 			continue
+		if supply != null:
+			supply.on_unit_died(u)  # 辎重通报（批次①）：敌方悬赏入账 / 我方进复阵冷却队列——死亡唯一汇聚点，守卫后单次触发
+			if u.team == TEAM_PLAYER and game_manager != null \
+					and (game_manager.objectives.get("must_survive", []) as Array).has(u.unit_name):
+				supply.respawn_blocked[u.character_id] = true  # 目标名单单位阵亡即败：禁复阵（方案 §1.4）
+		if u.team == TEAM_PLAYER and u.character_id != "":
+			# 星级挑战"无人阵亡"未复活计数（2026-11-27）：复阵重建时递减（_do_supply_place），
+			# 悔棋随快照还原（serialize_battle_state 同出口）；取 character_id 为键——复阵按 id 重建天然对齐
+			player_fallen[u.character_id] = int(player_fallen.get(u.character_id, 0)) + 1
 		hud.refresh_panel_if_showing(u)
 		if _enemy_view == u:
 			_clear_enemy_view_state()  # 查看中的敌人阵亡：查看层数据随尸体出列
+		if event_runner != null:
+			event_runner.notify_unit_died(u)  # 关卡事件 unit_died 入队（只入队；播出走 _finish_action 的 drain，不在结算协程内重入）
 		if u.has_animation():
 			u.dying = true
 			_dying_count += 1
@@ -1892,8 +2601,33 @@ func dying_count() -> int:
 	return _dying_count
 
 
+## 事件撤退（2026-11-28 关卡事件系统，方案 §4.6 + 拍板 ③）：
+## 演出性离场 ≠ 阵亡——与 _remove_dead 的差异清单（逐项评审对照点）：
+##   不通报：辎重入账 / player_fallen 星挑战阵亡计数 / 死亡类天赋通报（奇袭·邪恶天才）/ 复阵冷却
+##   无 dying 演出延迟：立即出列释放格子（可选 fx_id 烟团）
+## 判负口径 = 阵亡（拍板 ③）：出列后 judge 的 must_survive / kill_units 按"失踪"自然生效，
+## 此处触发一次胜负重判——撤退 must_survive 单位即终局。
+func _retreat_unit(u: Unit, fx_id := "") -> void:
+	if not is_instance_valid(u):
+		return
+	if u == selected:
+		_deselect()
+	if _enemy_view == u:
+		_clear_enemy_view_state()
+	if fx_id != "":
+		var fx := DeathFx.create(self, u.global_position, 0.75 if u.size < 2 else 1.15)
+		fx.z_index = 2
+	units.erase(u)
+	u.queue_free()
+	if threat_zone_on:
+		_update_threat_cells()
+	_check_victory()
+
+
 ## 行动完毕收尾（普攻与技能共用，避免两处漂移）：
-## moved=true + 置灰 → 清 attackable/aoe_landing → 清高亮 → 回 IDLE → 复位 busy → 胜负判定
+## moved=true + 置灰 → 清 attackable/aoe_landing → 清高亮 → 复位 busy → 回 IDLE → 胜负判定
+## 注意：busy 必须先复位再 _reset_interaction()——后者会刷新悔棋/危险区按钮，
+## 顺序反了会把"演出中禁用"残留到行动结束后（悔棋取消后再攻击按钮永灰的实报根因）
 ## 弓骑兵：行动后若仍有剩余移动力 → 进入突击移动态（moved 复位 + canto 标记，可移动但不可攻击/技能）
 func _finish_action(u: Unit) -> void:
 	if is_instance_valid(u):
@@ -1906,6 +2640,7 @@ func _finish_action(u: Unit) -> void:
 			# 奇袭（曹德）：造成击杀后再行动（cooldown 回合 1 次，冷却在回合开始递减）
 			u.raid_grant_pending = false
 			u.moved = false
+			u.moved_cells = 0  # 分段判定（2026-11-27 口径调整）：再行动开启新移动段，奔袭/不动增幅/冲锋击退重新累计，不继承上一段
 			u.refresh_tint()
 			hud.compose_hint("奇袭：造成击杀，可再次行动")
 	if abilities != null and is_instance_valid(u) and u.hp > 0 and u.team == TEAM_PLAYER \
@@ -1919,8 +2654,12 @@ func _finish_action(u: Unit) -> void:
 	aoe_landing = {}
 	if board != null:
 		board.clear_highlights()
-	_reset_interaction()
+	# 关卡事件：unit_died 等在结算内部入队的触发于此播出（busy 仍持有，播完再复位——
+	# 对话框开着期间输入保持冻结；drain 自管 busy，此处还原 false 即终态）
+	if event_runner != null:
+		await event_runner.drain()
 	busy = false
+	_reset_interaction()
 	_check_victory()
 	if game_manager != null and not game_manager.game_over:
 		_offer_position_swap(u)  # 异界来者（主角）：行动结束免费换位提示（无候选 = 零操作）
@@ -1961,6 +2700,7 @@ func _do_position_swap(a: Unit, b: Unit) -> void:
 	if not is_instance_valid(a) or not is_instance_valid(b) or b.hp <= 0:
 		_reset_interaction()
 		return
+	_undo_capture(text_db.plain("ui.undo.swap"))  # 悔棋快照（2026-11-26）：换位提交前拍（须在 busy=true 之前——capture 守卫 busy）
 	busy = true
 	var a_cell := board.world_to_grid(a.position)
 	var b_cell := board.world_to_grid(b.position)
@@ -1972,8 +2712,18 @@ func _do_position_swap(a: Unit, b: Unit) -> void:
 	hud.refresh_panel_if_showing(a)
 	hud.refresh_panel_if_showing(b)
 	await get_tree().create_timer(0.3).timeout
+	busy = false  # 先解冻再重置交互：让 _reset_interaction 的按钮刷新读到非 busy 终态
 	_reset_interaction()  # 含危险区重铺（换位改变了占位格局）
-	busy = false
+
+
+## 回合开始生命恢复（2026-11-28：时点与 MP 恢复对齐——敌/我回合开始统一结算，满血也飘 +N 绿字
+## （每回合恒有表现）；heal 自身封顶 max_hp 不溢出；阵亡单位（hp≤0/尸体未出列）跳过，防"复活"）
+func _turn_start_regen(u: Unit) -> void:
+	if not is_instance_valid(u) or u.hp <= 0 or u.hp_regen <= 0:
+		return
+	u.heal(u.hp_regen)
+	vfx.spawn_heal_text(u.position, u.hp_regen)
+	hud.refresh_panel_if_showing(u)
 
 
 ## 行动结束结算（同步，无 await；玩家与 AI 共用——普攻/技能收尾 _finish_action、
@@ -1982,8 +2732,9 @@ func _do_position_swap(a: Unit, b: Unit) -> void:
 ## ② buff 衰减：tick_buffs 剩余回合 -1（2026-11-08 起 buff 时钟 = 携带者自己的行动数，
 ##    替代旧的"队伍回合开始统一衰减"——1 回合减益精确覆盖"下一次行动"，未被行动消耗的增益不再随回合空转浪费；
 ##    2026-11-21 起自施 buff 首拍保护：携带者自施的 buff 跳过本次衰减，"1 回合"自施增益活到下一个敌方阶段）
-## ③ 生命恢复（2026-11-15）：行动结束若仍存活，恢复 hp_regen 点生命（heal 封顶 max_hp）
-## ④ 医师支援天赋：恢复周围友方（ability_resolver.action_end_heal）
+## ③ 医师支援天赋：恢复周围友方（ability_resolver.action_end_heal）
+##（生命恢复 2026-11-28 起迁「回合开始」统一结算，与 MP 恢复同时点，见 _turn_start_regen——
+##  满血也飘 +N 表现；行动结束此处不再重复回血）
 func action_end_upkeep(u: Unit) -> void:
 	if not is_instance_valid(u) or u.hp <= 0:
 		return
@@ -2001,10 +2752,6 @@ func action_end_upkeep(u: Unit) -> void:
 			return  # 阵亡：不再衰减/触发恢复/治疗光环
 	u.guard_used = false  # 护卫承伤每回合 1 次：行动结束复位，下一轮敌方阶段可再承伤（框架默认规则页）
 	u.tick_buffs()  # 行动结束 = buff 时钟走 1 拍
-	if u.hp_regen > 0 and u.hp < u.max_hp:
-		u.heal(u.hp_regen)
-		vfx.spawn_heal_text(u.position, u.hp_regen)
-		hud.refresh_panel_if_showing(u)
 	if abilities != null:
 		for h: Dictionary in abilities.action_end_heal(u):
 			var healed: Unit = h["unit"]
@@ -2017,6 +2764,7 @@ func action_end_upkeep(u: Unit) -> void:
 func _on_wait_pressed() -> void:
 	if state != State.COMMAND or selected == null:
 		return
+	_undo_capture(text_db.plain("ui.undo.wait", {"name": selected.unit_name}))  # 悔棋快照（2026-11-26）：待机提交前拍
 	selected.canto = false                # 弓骑兵突击移动态结束
 	selected.re_action_pending = false    # 待机放弃再行动的减伤窗口
 	selected.moved = true
@@ -2238,9 +2986,6 @@ func _enter_enemy_view(u: Unit) -> void:
 	_paint_enemy_view()
 	hud.view_unit_info(u)  # 白框转移到该敌人 + 角色信息窗口整体升起（既有"查看"语义不变）
 	_ensure_unit_visible(u)  # 抽屉遮挡避让
-	if not _legend_enemy_view_shown:
-		_legend_enemy_view_shown = true
-		hud.show_legend(text_db.plain("ui.hud.legend.enemy_view"))
 
 
 ## 退出查看敌人：清层数据 → 重绘当前交互层（危险区垫底；SELECTED 恢复玩家移动/攻击高亮）
@@ -2296,6 +3041,7 @@ func _on_threat_zone_toggled(on: bool) -> void:
 ## 开关开着时回合切换仅做威胁格重算 + 重绘（敌人已移动，快照必须刷新），开关关则零操作
 func _on_turn_changed(turn: GameManager.Turn) -> void:
 	_refresh_threat_button()
+	_refresh_undo_button()  # 悔棋使能随回合切换刷新（2026-11-27 修灰按钮：原注释声称同链实际漏刷——敌我回合边界后按钮滞留旧态）
 	if hud != null and hud.top_bar != null:
 		hud.top_bar.sync_threat_button(threat_zone_on)
 	if board == null or threat_map == null:
@@ -2309,6 +3055,7 @@ func _on_turn_changed(turn: GameManager.Turn) -> void:
 ## 结算伤害（main 侧入口）：冻结输入 → 交给 CombatResolver 分步演出（正手→反击→收尾信号）
 ## 编排本体在 battle/combat_resolver.gd；阵亡清理/面板刷新/行动收尾由信号回调 main 现有函数
 func _do_attack(attacker: Unit, target: Unit) -> void:
+	_undo_capture(text_db.plain("ui.undo.attack", {"name": attacker.unit_name}))  # 悔棋快照（2026-11-26）：普攻提交前拍（须在 busy=true 之前；AI 敌人回合被 capture 守卫跳过）
 	busy = true
 	hud.hide_info_panel()  # 对战演出期间收起底部角色信息抽屉（2026-11-06：抽屉会挡住对战表现区）；收尾 _finish_action 的 _reset_interaction 本就收起，无需恢复
 	forecast.hide()  # 演出期间同步收起预伤害面板（离开 TARGETING 的自然隐藏点在 _finish_action 之后，演出全程会悬在画面顶部挡表现）
@@ -2319,12 +3066,56 @@ func _do_attack(attacker: Unit, target: Unit) -> void:
 
 # ---------------- 敌人回合 AI ----------------
 
-## 结束回合按钮回调：进入敌人回合
+## 结束回合按钮回调（2026-11-26：有未行动单位时改走确认弹窗）：
+## 玩家回合 + 非 busy 前提下，统计存活且未行动的我方单位——非零则弹 ConfirmationDialog 询问
+## （Enter 快捷键与按钮同出口，弹窗 exclusive 独占输入，Esc/取消即留在玩家回合）；
+## 全部已行动或确认"仍要结束"才真正收尾进入敌人回合
 func _on_end_turn_pressed() -> void:
 	if game_manager == null or game_manager.game_over or busy:
 		return
 	if game_manager.current != GameManager.Turn.PLAYER:
 		return
+	if _undo_mode:
+		return  # 悔棋态行动冻结：结束回合禁用（按钮已置灰，快捷键守卫兜底）
+	var idle := 0
+	for u in units:
+		if is_instance_valid(u) and u.team == TEAM_PLAYER and u.hp > 0 and not u.moved:
+			idle += 1
+	if idle > 0:
+		_ensure_end_turn_confirm()
+		if _end_turn_confirm.visible:
+			return  # 弹窗已开（Enter 连按兜底），不再叠一层
+		_end_turn_confirm.dialog_text = text_db.plain("ui.end_turn.confirm.text", {"n": idle})
+		_end_turn_confirm.popup_centered()
+		return
+	_do_end_turn()
+
+
+## 结束回合确认弹窗（懒建一次，复用）：OK = 仍要结束，取消/关闭 = 留在玩家回合
+func _ensure_end_turn_confirm() -> void:
+	if _end_turn_confirm != null:
+		return
+	_end_turn_confirm = ConfirmationDialog.new()
+	_end_turn_confirm.title = text_db.plain("ui.top_bar.end_turn")
+	_end_turn_confirm.ok_button_text = text_db.plain("ui.end_turn.confirm.ok")
+	_end_turn_confirm.cancel_button_text = text_db.plain("ui.end_turn.confirm.cancel")
+	_end_turn_confirm.confirmed.connect(_do_end_turn)
+	add_child(_end_turn_confirm)
+
+
+## 结束回合收尾（原按钮回调主体）：关闭指令菜单/选中状态 → 进入敌人回合
+func _do_end_turn() -> void:
+	if game_manager == null or game_manager.game_over or busy:
+		return
+	if game_manager.current != GameManager.Turn.PLAYER:
+		return
+	# 关卡事件：玩家回合结束触发器（先于敌人回合；撤退计入判负等动作可在此终局，
+	# drain busy 自管，终局则不进入敌人回合）
+	if event_runner != null:
+		event_runner.notify_turn("player", "end")
+		await event_runner.drain()
+		if game_manager.game_over:
+			return
 	# 关闭可能存在的指令菜单/选中状态再进入敌人回合
 	_reset_interaction()
 	_run_enemy_turn()
@@ -2338,7 +3129,8 @@ func _run_enemy_turn() -> void:
 	if _overview:
 		_exit_overview()  # 敌人回合要看 AI 行动演出：俯瞰渲染立即换回（补间与 AI 并行，不阻塞）
 	game_manager.start_enemy_turn()
-	hud.refresh_turn_label()      # 回合行切敌方配色（旧实现漏刷，敌方回合显示滞留玩家态）
+	hud.refresh_turn_label()      # 回合计数切敌方配色（旧实现漏刷，敌方回合显示滞留玩家态）
+	hud.objectives.show_turn_board(true)   # 回合弹板：敌方回合
 	hud.end_turn_button.disabled = true
 	hud.set_save_enabled(false)   # 敌人回合进行中禁止保存（busy 期快照无意义且会打乱 AI 时序）
 	hud.set_load_enabled(false)   # 敌人回合进行中禁止读档（重载场景会与正在进行的 AI 协程冲突）
@@ -2363,18 +3155,45 @@ func _run_enemy_turn() -> void:
 			# buff 时钟 = 携带者行动数；此处只推进冷却与回蓝
 			if e.max_mp > 0:
 				e.restore_mp(ai.mp_regen_amount(e))
+				_try_summon_full_mp(e)  # 召唤剑卫（张奇）：回蓝后判满蓝触发
+			_turn_start_regen(e)  # 生命恢复：与回蓝同时点（回合开始统一结算，2026-11-28）
+	# 关卡事件：敌方回合开始触发器（busy 已由本函数持有，drain 自管还原）
+	if event_runner != null:
+		event_runner.notify_turn("enemy", "start")
+		await event_runner.drain()
+		if game_manager.game_over:
+			return
 	await ai.run_enemy_turn()
 	if game_manager.game_over:
 		return
+	# 关卡事件：敌方回合结束触发器（turn_no 尚未 +1，语义 = 第 N 个敌回合收尾）
+	if event_runner != null:
+		event_runner.notify_turn("enemy", "end")
+		await event_runner.drain()
+		if game_manager.game_over:
+			busy = false
+			return
 	# 敌人回合结束：回到玩家回合并重置行动标记
 	game_manager.start_player_turn()
 	game_manager.advance_turn()  # 一个完整敌我轮次结束，回合计数 +1
+	if supply != null:
+		supply.on_turn_boundary(_supply_occupied_income())  # 辎重回合产出（基础+占点）+ 复阵冷却递减 + 每回合次数复位
+		_refresh_support_point_marks()  # 支援点配额随边界复位 → 角标回蓝
+		if supply_panel != null:
+			supply_panel.refresh()  # 配额/冷却复位后刷新抽屉（产出为 0 时无 supply_changed 信号）
 	hud.refresh_turn_label()
+	hud.objectives.show_turn_board(false)  # 回合弹板：我方回合（开局横幅已播的首回合自动跳过）
 	# 批次④：回合上限判定（限时关卡失败条件）——超限即终局，不再回到玩家回合
 	var limit_winner := game_manager.check_turn_limit()
 	if limit_winner != "":
 		busy = false
 		_finish_game(limit_winner)
+		return
+	# objectives v2（2026-11-21）：回合边界同时过 judge——survive_turns 类胜利在回合计数越过后
+	# 于此触发（judge 内读 turn_no）；消除类胜负在此之前已由战斗内判定终局，此处空转无开销
+	_check_victory()
+	if game_manager.game_over:
+		busy = false
 		return
 	hud.end_turn_button.disabled = false
 	hud.set_save_enabled(true)
@@ -2396,6 +3215,8 @@ func _run_enemy_turn() -> void:
 			# 法力回复：回合切换处统一回蓝（非单位行动时），封顶 max_mp；max_mp=0 的单位无蓝条跳过
 			if u.max_mp > 0:
 				u.restore_mp(ai.mp_regen_amount(u))
+				_try_summon_full_mp(u)  # 召唤剑卫（张奇）：回蓝后判满蓝触发
+			_turn_start_regen(u)  # 生命恢复：与回蓝同时点（回合开始统一结算，2026-11-28）
 			hud.refresh_panel_if_showing(u)
 	# 敌方单位解除置暗兜底：当前 AI 出手走 main._finish_action 会置灰（moved=true）——
 	# 回到玩家回合时必须复位，否则进入新回合敌方单位仍滞留置暗；此循环即该复位点
@@ -2403,7 +3224,13 @@ func _run_enemy_turn() -> void:
 		if is_instance_valid(e) and e.team == TEAM_ENEMY and e.moved:
 			e.moved = false
 			e.refresh_tint()
+	# 关卡事件：玩家回合开始触发器（turn_no 已在 advance_turn 后 = 新回合数；
+	# busy 仍持有，drain 播完事件再复位——新回合基准帧自然含事件后状态）
+	if event_runner != null:
+		event_runner.notify_turn("player", "start")
+		await event_runner.drain()
 	busy = false
+	battle_undo.capture(text_db.plain("ui.undo.base_turn", {"n": game_manager.turn_no}))  # 新玩家回合基准快照（2026-11-26）：含敌方行动后终态，悔棋退不过本帧
 	_refresh_threat_button()  # 敌人回合收尾：恢复危险区开关使能（回合切换时因 busy 被禁用）
 
 
@@ -2433,16 +3260,91 @@ func _finish_game(winner: String) -> void:
 	hud.set_save_enabled(false)   # 终局后禁止保存（战斗已结束，快照无意义）
 	hud.set_load_enabled(true)    # 终局后允许读档重开（从存档恢复）
 	if winner == TEAM_PLAYER:
+		# 战役奖励（2026-11-21）：首通判定必须先于 record_progress（写入后即非首通）
+		var first_clear: bool = not (saver.read_progress().get("cleared_levels", []) as Array).has(level_path)
 		saver.record_progress()  # 通关标记写回存档 progress.cleared_levels（玩家胜利才记录）
-		# 战役推进（阶段 5a）：延时后重载场景，新实例的选关逻辑自动选中下一未通关关；
-		# 已是最后一关则回第一关并提示"已全部通关"（pick_level_path 兜底）
-		hud.message_label.text = text_db.plain("ui.main.victory.next_level", {"text": text})
+		var granted: Array = saver.grant_rewards(level_path, catalog.load_rewards(level_path), first_clear)
+		if not granted.is_empty():
+			text = text + "\n" + text_db.plain("ui.main.victory.rewards", {"items": _format_grants(granted)})
+		# 星级挑战结算（2026-11-27 星级系统）：终局评估 → 只增不减写入 → 逐项 ★/☆ 展示 + 新达成汇总
+		if not challenge_defs.is_empty():
+			var results := ChallengeEval.evaluate(challenge_defs,
+				{"turn_no": game_manager.turn_no, "player_fallen": player_fallen})
+			var newly: Array = saver.record_challenge_result(level_path, results)
+			var star_texts: Array[String] = []
+			var new_texts: Array[String] = []
+			for ch: Dictionary in challenge_defs:
+				var desc := ChallengeEval.describe(ch, text_db)
+				if bool(results.get(ch["id"], false)):
+					star_texts.append(text_db.plain("challenge.line.done", {"text": desc}))
+				else:
+					star_texts.append(text_db.plain("challenge.line.miss", {"text": desc}))
+				if newly.has(ch["id"]):
+					new_texts.append(desc)
+			text += "\n" + "\n".join(star_texts)
+			if not new_texts.is_empty():
+				text += "\n" + text_db.plain("ui.main.victory.star_new", {"items": "、".join(new_texts)})
+		# 星级系统批次：胜利后延时返回选关界面（玩家能看刚获得的星级亮起）；
+		# 若玩家改点读档重开，本场景重载、本协程随旧实例释放作废（is_inside_tree + pending_load 双兜底）
+		hud.message_label.text = text_db.plain("ui.main.victory.back_select", {"text": text})
 		await get_tree().create_timer(2.0).timeout
-		if is_inside_tree():
-			get_tree().reload_current_scene()
+		if is_inside_tree() and game_manager.game_over and not Main.pending_load:
+			get_tree().change_scene_to_file(LEVEL_SELECT_SCENE)
+	else:
+		# 败局：终局冻结 + 读档重开之外给返回选关出口（否则败局死胡同，只能读档）
+		hud.show_back_select(true)
+
+
+## 返回选关界面（终局「返回选关」按钮 / 调试直调）：static 选关/读档标志全部复位，
+## 选关界面按存档重算通关与星级（change_scene 后重新 _ready，天然刷新）
+func return_to_level_select() -> void:
+	Main.pending_load = false
+	Main.pending_load_path = ""
+	Main.pending_level_path = ""
+	get_tree().change_scene_to_file(LEVEL_SELECT_SCENE)
+
+
+## ⚙ 菜单「返回选关」请求入口（2026-11-28：中局退出唯一出口，补终局之外无返回路径的缺口）：
+## 二次确认防误触丢局（未保存进度不可恢复），弹窗已开时重复触发只聚焦不叠层；
+## 终局后本菜单项仍可点（与败局「返回选关」按钮同出口，重复换场景无害）
+func _request_return_to_level_select() -> void:
+	_ensure_back_select_confirm()
+	if _back_select_confirm.visible:
+		return
+	_back_select_confirm.popup_centered()
+
+
+## 返回选关确认弹窗（懒建一次，复用）：OK = 放弃战斗回选关，取消/关闭 = 留在战场
+func _ensure_back_select_confirm() -> void:
+	if _back_select_confirm != null:
+		return
+	_back_select_confirm = ConfirmationDialog.new()
+	_back_select_confirm.title = text_db.plain("ui.main.back_select")
+	_back_select_confirm.dialog_text = text_db.plain("ui.back_select.confirm.text")
+	_back_select_confirm.ok_button_text = text_db.plain("ui.back_select.confirm.ok")
+	_back_select_confirm.cancel_button_text = text_db.plain("ui.back_select.confirm.cancel")
+	_back_select_confirm.confirmed.connect(return_to_level_select)
+	add_child(_back_select_confirm)
+
+
+## 战役奖励展示文本（2026-11-21）：granted = grant_rewards 实际发放列表 [{type, id}]；
+## character 类型经角色档案解析显示名（缺名回退 id），其余类型按 id 直出（端口预留期的兜底展示）
+func _format_grants(granted: Array) -> String:
+	var chars := catalog.load_characters()
+	var parts: Array[String] = []
+	for g: Variant in granted:
+		if typeof(g) != TYPE_DICTIONARY:
+			continue
+		var id := str((g as Dictionary).get("id", ""))
+		if str((g as Dictionary).get("type", "")) == "character" and chars.has(id):
+			parts.append(str((chars[id] as Dictionary).get("name", id)))
+		else:
+			parts.append(id)
+	return "、".join(parts)
 
 
 func _on_game_over(_winner: String) -> void:
 	# 状态机终局信号：此处冻结操作即可，文字在 _finish_game 中显示
 	busy = false
 	_refresh_threat_button()  # 终局禁用危险区开关（game_over 使能条件不满足）
+	_refresh_undo_button()    # 终局同步禁用悔棋（finish 前交互清零可能按未终局口径刷过）

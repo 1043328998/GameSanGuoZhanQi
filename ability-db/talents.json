@@ -157,22 +157,23 @@
   "tags": []
  },
  {
-  "category": "防御",
+  "category": "召唤",
   "createdAt": "2026-11-21T10:20:00",
-  "updatedAt": "2026-11-21T10:20:00",
-  "description": "菱形1格内每有一个其他友方，防御+{bonus}（上限+{cap}）",
+  "updatedAt": "2026-11-28T10:55:00",
+  "description": "MP 值满时消耗所有 MP，在自身周围召唤 2 名【剑卫】",
   "gameplay": {
-   "type": "ally_defense"
+   "type": "summon_full_mp",
+   "summon_character": "chr_sword_warden",
+   "summon_class": "sword_warden",
+   "count": 2.0,
+   "radius": 1.0
   },
   "icon": "ally_defense",
   "id": "ally_defense",
   "kind": "talent",
   "name": "协防",
-  "params": {
-   "bonus": 1.0,
-   "cap": 2.0
-  },
-  "rarity": "普通",
+  "params": {},
+  "rarity": "稀有",
   "status": "enabled",
   "tags": []
  },
@@ -195,5 +196,28 @@
   "rarity": "普通",
   "status": "enabled",
   "tags": []
+ },
+ {
+  "category": "防御",
+  "createdAt": "2026-11-28T10:45:00",
+  "updatedAt": "2026-11-28T10:55:00",
+  "description": "自身周围每有一个其他友方，Def+1（上限+2）",
+  "gameplay": {
+   "type": "ally_defense",
+   "radius": 1.0
+  },
+  "icon": "guard",
+  "id": "veteran_presence",
+  "kind": "passive",
+  "name": "久经沙场",
+  "params": {
+   "bonus": 1.0,
+   "cap": 2.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": [
+   "被动"
+  ]
  }
 ]

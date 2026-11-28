@@ -19,12 +19,13 @@ const SLOTS_DIR := "user://save_slots/"
 const MAX_SLOTS := 8
 const GM_SETTINGS_PATH := "user://gm_debug.json"  # GM 调试设置（默认启动关卡等）：独立于存档，不触碰存档版本
 const UI_SETTINGS_PATH := "user://ui_settings.json"  # 界面设置（信息抽屉尺度等）：独立于存档与 GM 设置
-const SAVE_VERSION := 5  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
+const SAVE_VERSION := 6  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
 # 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；
 #         v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）；
 #         v3 = 属性重命名：单位 "skill"（技）→ "technique"（技巧），逐单位改键（2026-10-29）；
 #         v4 = 移除"速"属性：逐单位删除 "speed" 键（2026-10-29）；
-#         v5 = buff 系统（阶段 B）：单位新增 "buffs" 数组 [{buff, remaining, source}]，旧档置空
+#         v5 = buff 系统（阶段 B）：单位新增 "buffs" 数组 [{buff, remaining, source}]，旧档置空；
+#         v6 = objectives v2（2026-11-21）：单位新增 "ref" 关卡锚点（kill_units 胜利条件定位键，旧档置空）
 
 var main: Main
 
@@ -34,14 +35,27 @@ static func slot_path(slot: int) -> String:
 	return SLOTS_DIR + "slot_%d.json" % slot
 
 
-## 序列化当前战斗状态并写入指定槽位；成功后在顶部提示追加"槽位N 已保存 HH:MM:SS"
-## 仅在玩家回合可操作时可达（保存按钮在 busy / game_over 时禁用，面板层再兜底）；
-## 布阵相位（2026-11-15）期间拒绝保存：单位未全部入场，存出"半场没摆完"的怪档
-func save_game(slot := 1) -> void:
-	if main != null and main.deploy_panel != null:
-		push_warning("布阵阶段未确认，禁止保存")
-		return
-	# 地形序列化走 board.serialize_terrains（Stage 2.6）：union terrains + heights，h>1 输出 "type#h"
+## 战斗状态序列化（2026-11-26 悔棋批次抽出，本体在 save_game 内联逻辑原样迁移）：
+## 完整 battle 段字典 = 棋盘尺寸/地貌 + 回合状态（turn_no/current_turn/winner/game_over）+
+## 全部存活单位最终结算值（含 buffs 快照/冷却/天赋支撑字段/AI 字段）。
+## 存档写入（save_game）与悔棋快照（battle_undo.gd）共用本出口——三同原则：能进存档的状态
+## 必能被悔棋恢复，无双份序列化口径。注意：内部数组字段为浅层 duplicate，内存快照使用方
+## 须对返回值 duplicate(true) 深拷贝（悔棋栈已做），直写 JSON 的存档路径不受影响
+## 2026-11-26 增补视觉字段（class_id/dir/sprite_art/tier）：悔棋/读档重建单位时还原朝向与
+## 贴图口径——旧档无此四键，工厂按职业名反查类定义兜底，缺省行为与增补前完全一致（免 bump 版本）
+static func _facing_to_dir(f: int) -> String:
+	match f:
+		Unit.Facing.UP:
+			return "up"
+		Unit.Facing.LEFT:
+			return "left"
+		Unit.Facing.RIGHT:
+			return "right"
+		_:  # Facing.DOWN 及一切非法值
+			return "down"
+
+
+static func serialize_battle_state(main: Main) -> Dictionary:
 	var terrains_serial: Dictionary = main.board.serialize_terrains()
 	var unit_arr: Array = []
 	for u: Unit in main.units:
@@ -51,7 +65,12 @@ func save_game(slot := 1) -> void:
 		unit_arr.append({
 			"team": u.team,
 			"name": u.unit_name,
+			"ref": u.ref_id,  # 关卡锚点（objectives v2 kill_units 定位键，2026-11-21；存档 v6 新增）
 			"class": u.cls_name,
+			"class_id": u.class_id,  # 兵种 id（能力表/类定义查找 key；旧档无此键由工厂按职业名反查兜底，2026-11-26）
+			"dir": _facing_to_dir(u.facing),  # 朝向（悔棋/读档重建还原；旧档无 = down，同旧行为）
+			"sprite_art": u.sprite_art,  # 立绘模式 static/auto/anim（旧档无 = 按类定义/缺省 auto）
+			"tier": u.tier,  # 视觉档位（旧档无 = small，同旧行为）
 			"character": u.character_id,
 			"sprite_id": u.sprite_id,
 			"portrait": u.portrait,
@@ -81,6 +100,12 @@ func save_game(slot := 1) -> void:
 			"evil_genius_stacks": u.evil_genius_stacks,
 			"death_save_used": u.death_save_used,
 			"raid_cooldown": u.raid_cooldown,
+			"ai": {  # 单角色 AI（2026-11-26；旧档无此键读回 default，不 bump 版本；radius 已废弃不写）
+				"type": u.ai_type,
+				"point": [u.ai_point.x, u.ai_point.y],
+				"turns": u.ai_turns,
+				"start_turn": u.ai_start_turn,
+			},
 			"buffs": _serialize_buffs(u),
 		})
 	var cur := "player"
@@ -89,7 +114,7 @@ func save_game(slot := 1) -> void:
 			cur = "enemy"
 		elif main.game_manager.current == GameManager.Turn.OVER:
 			cur = "over"
-	var battle := {
+	return {
 		"grid_width": main.board.grid_width,
 		"grid_height": main.board.grid_height,
 		"cell_size": main.board.cell_size,
@@ -101,8 +126,20 @@ func save_game(slot := 1) -> void:
 		"current_turn": cur,
 		"game_over": main.game_manager.game_over,
 		"winner": main.game_manager.winner,
+		"player_fallen": main.player_fallen.duplicate(),  # 我方未复活阵亡计数（星级挑战"无人阵亡"判定源；悔棋/读档随快照还原，2026-11-27）
+		"events_fired": main.event_runner.fired_list() if main.event_runner != null else [],  # 已触发事件 id 集合（关卡事件系统 2026-11-28；随悔棋/读档快照还原——悔棋回滚到事件触发点前可重新触发，方案拍板 ⑤）
 		"units": unit_arr,
 	}
+
+
+## 序列化当前战斗状态并写入指定槽位；成功后在顶部提示追加"槽位N 已保存 HH:MM:SS"
+## 仅在玩家回合可操作时可达（保存按钮在 busy / game_over 时禁用，面板层再兜底）；
+## 布阵相位（2026-11-15）期间拒绝保存：单位未全部入场，存出"半场没摆完"的怪档
+func save_game(slot := 1) -> void:
+	if main != null and main.deploy_panel != null:
+		push_warning("布阵阶段未确认，禁止保存")
+		return
+	var battle: Dictionary = serialize_battle_state(main)
 	var save := {
 		"version": SAVE_VERSION,
 		"saved_at": Time.get_datetime_string_from_system(),
@@ -224,15 +261,21 @@ func load_battle_from_save(path := SAVE_PATH) -> Dictionary:
 			_migrate_v2_to_v3(data)
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
+			_migrate_v5_to_v6(data)
 		2:
 			_migrate_v2_to_v3(data)
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
+			_migrate_v5_to_v6(data)
 		3:
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
+			_migrate_v5_to_v6(data)
 		4:
 			_migrate_v4_to_v5(data)
+			_migrate_v5_to_v6(data)
+		5:
+			_migrate_v5_to_v6(data)
 		SAVE_VERSION:
 			pass
 		_:
@@ -274,7 +317,9 @@ func on_load_pressed(slot := 1) -> void:
 		return
 	Main.pending_load = true
 	Main.pending_load_path = slot_path(slot)
-	main.get_tree().reload_current_scene()
+	# 延迟一帧再重载：按钮点击事件仍在分派中，立即重载会拆掉整棵树，
+	# 事件尾段进入 _unhandled_input 阶段时视口已不在树内，引擎报 !is_inside_tree()
+	main.get_tree().reload_current_scene.call_deferred()
 
 
 ## v1 → v2 迁移（阶段 5b）：旧档缺省字段在此显式补默认值，单位读档代码不再散落兼容分支。
@@ -323,8 +368,18 @@ func _migrate_v4_to_v5(save: Dictionary) -> void:
 	save["version"] = 5
 
 
+## v5 → v6 迁移（2026-11-21，objectives v2）：单位新增 "ref" 关卡锚点（旧档无锚点概念，置空）
+func _migrate_v5_to_v6(save: Dictionary) -> void:
+	var battle: Dictionary = save.get("battle", {})
+	for u: Variant in battle.get("units", []):
+		if typeof(u) != TYPE_DICTIONARY:
+			continue
+		(u as Dictionary)["ref"] = ""
+	save["version"] = 6
+
+
 ## 单位 buff 序列化：id/remaining/source + power（DoT 快照值，读档后不重算——施加者攻击已不可考）
-func _serialize_buffs(u: Unit) -> Array:
+static func _serialize_buffs(u: Unit) -> Array:
 	var out: Array = []
 	for b: BattleBuff in u.buffs:
 		out.append({"buff": b.id, "remaining": b.remaining, "source": b.source, "power": b.power})
@@ -346,6 +401,71 @@ func read_progress() -> Dictionary:
 		if not out.has(path):
 			out.append(path)  # 去重，防止重复通关写进重复项
 	return {"cleared_levels": out}
+
+
+# ---------------- 星级挑战（2026-11-27 星级系统批次） ----------------
+## progress.challenge_stars：{关卡路径: {挑战id: true}}——按挑战 id 记录（非只存数量），
+## 今后加挑战不冲旧成绩；星级只增不减（record 只写 true，永不清除）。
+## 旧档无此键 = 全 0 星；读-改-合并写不动其余 progress 键，免 bump 存档版本。
+
+## 读取全部星级记录；无档/无键/脏数据返回 {}（选关界面/胜利结算共用出口）
+func read_challenge_stars() -> Dictionary:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		return {}
+	var raw: Variant = ((data as Dictionary).get("progress", {}) as Dictionary).get("challenge_stars", {})
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {}
+	var out: Dictionary = {}
+	for path: Variant in (raw as Dictionary):
+		var entry: Variant = (raw as Dictionary)[path]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var ids: Dictionary = {}
+		for cid: Variant in (entry as Dictionary):
+			if str(cid) != "" and bool((entry as Dictionary)[cid]):
+				ids[str(cid)] = true
+		if not ids.is_empty():
+			out[str(path)] = ids
+	return out
+
+
+## 记录单关挑战评估结果：results = {挑战id: bool}（ChallengeEval.evaluate 产物），仅把"本次新达成"
+## 的 true 合并进档；返回本次新获得的挑战 id 列表（胜利结算"新达成"展示用）。星级只增不减，
+## 重打已达成挑战不丢星；零新增不动盘（避免为纯失败评估制造无意义写档）
+func record_challenge_result(level_path: String, results: Dictionary) -> Array:
+	var newly: Array = []
+	if level_path == "":
+		return newly
+	var stars := read_challenge_stars()
+	var entry: Dictionary = stars.get(level_path, {})
+	for cid: Variant in results:
+		if bool(results[cid]) and not entry.has(str(cid)):
+			entry[str(cid)] = true
+			newly.append(str(cid))
+	if newly.is_empty():
+		return newly
+	stars[level_path] = entry
+	var save: Dictionary = {}
+	if FileAccess.file_exists(SAVE_PATH):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+		if data != null and typeof(data) == TYPE_DICTIONARY:
+			save = data  # 保留 battle 段与 progress 其余键（同 record_progress 纪律）
+	save["version"] = SAVE_VERSION
+	var prog: Dictionary = save.get("progress", {})
+	if typeof(prog) != TYPE_DICTIONARY:
+		prog = {}
+	prog["challenge_stars"] = stars
+	save["progress"] = prog
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("星级写入失败: " + SAVE_PATH)
+		return newly
+	f.store_string(JSON.stringify(save, "  "))
+	f.close()
+	return newly
 
 
 # ---------------- 布阵记忆（2026-11-18 上阵/布阵批次） ----------------
@@ -414,6 +534,98 @@ func write_formation_memory(level_path: String, squad: Array, assign: Dictionary
 		return
 	f2.store_string(JSON.stringify(save, "  "))
 	f2.close()
+
+
+# ---------------- 拥有角色池与战役奖励（2026-11-21 战役系统一期） ----------------
+## progress.owned_characters：玩家已拥有角色 id 列表（通关奖励 character 类型写入，去重）。
+## 键存在性即开关：旧档/新档无此键 = 池未激活，布阵池退回"全部角色"现状口径（零迁移）；
+## 键一旦写入（首个角色奖励）即生效，布阵池 = 关卡白名单 ∩ 已拥有。
+
+## owned_characters 键是否在档（池激活开关；不读内容）
+func has_owned_pool() -> bool:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return false
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		return false
+	return ((data as Dictionary).get("progress", {}) as Dictionary).has("owned_characters")
+
+
+## 读取已拥有角色 id（去重保序）；无档/无键/脏数据返回 []
+func read_owned_characters() -> Array:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return []
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		return []
+	var raw: Variant = ((data as Dictionary).get("progress", {}) as Dictionary).get("owned_characters", [])
+	if typeof(raw) != TYPE_ARRAY:
+		return []
+	var out: Array = []
+	for rid: Variant in (raw as Array):
+		var s := str(rid)
+		if s != "" and not out.has(s):
+			out.append(s)
+	return out
+
+
+## 布阵池过滤（纯函数，静态可测）：池未激活 = 白名单原样（现状）；池激活 = 白名单 ∩ 已拥有
+## （保序去重）。白名单为空（= 全部角色）由调用方先展开再过滤；过滤结果为空不兜底——
+## 配置错应暴露（sync_catalogs 校验 reward/白名单角色），静默回退会架空奖励门控
+static func visible_roster(whitelist: Array, owned: Array, pool_active: bool) -> Array:
+	if not pool_active:
+		return whitelist.duplicate()
+	var out: Array = []
+	for rid: Variant in whitelist:
+		var s := str(rid)
+		if s != "" and owned.has(s) and not out.has(s):
+			out.append(s)
+	return out
+
+
+## 战役奖励发放（胜利回调，2026-11-21）：first_clear 为首通一次性档，repeat 为每次通关档；
+## 只实现 character 类型（写入 owned_characters，已拥有跳过 = 去重）；item/currency 等未知类型
+## 按拍板 #9 记 warning 跳过、不阻塞通关。整档读-改-合并写（保留 cleared_levels/布阵记忆等
+## 全部既有 progress 键——record_progress 整段覆盖前科同纪律）。返回实际发放列表供结算展示
+func grant_rewards(progress_key: String, rewards: Dictionary, first_clear: bool) -> Array:
+	var granted: Array = []
+	var pending: Array = []
+	if first_clear:
+		pending += rewards.get("first_clear", [])
+	pending += rewards.get("repeat", [])
+	if pending.is_empty():
+		return granted
+	var owned := read_owned_characters()
+	for item: Variant in pending:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		match str((item as Dictionary).get("type", "")):
+			"character":
+				var rid := str((item as Dictionary).get("id", ""))
+				if rid != "" and not owned.has(rid):
+					owned.append(rid)
+					granted.append({"type": "character", "id": rid})
+			_:
+				# 拍板 #9：道具/货币端口预留（schema 先行），结算跳过不卡通关
+				push_warning("奖励类型 '%s' 未实现，已跳过（%s）" % [str((item as Dictionary).get("type", "")), progress_key])
+	var save: Dictionary = {}
+	if FileAccess.file_exists(SAVE_PATH):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+		if data != null and typeof(data) == TYPE_DICTIONARY:
+			save = data
+	save["version"] = SAVE_VERSION
+	var prog: Dictionary = save.get("progress", {})
+	if typeof(prog) != TYPE_DICTIONARY:
+		prog = {}
+	prog["owned_characters"] = owned
+	save["progress"] = prog
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("奖励写入失败: " + SAVE_PATH)
+		return granted
+	f.store_string(JSON.stringify(save, "  "))
+	f.close()
+	return granted
 
 
 ## 读取 GM 调试设置全文；无文件/解析失败返回空字典（调用方按缺省处理）
@@ -507,6 +719,12 @@ func restore_battle_state(data: Dictionary) -> void:
 	main.game_manager.restore(str(data.get("current_turn", "player")),
 		int(data.get("turn_no", 1)), str(data.get("winner", "")),
 		bool(data.get("game_over", false)))
+	# 星级挑战未复活阵亡计数随档还原（2026-11-27；旧档无该键 = 空，与开局口径一致）
+	var fallen: Variant = data.get("player_fallen", {})
+	main.player_fallen = (fallen as Dictionary).duplicate() if typeof(fallen) == TYPE_DICTIONARY else {}
+	# 关卡事件已触发集合随档还原（2026-11-28；旧档无该键 = 空集合，once 事件按未触发重新评估）
+	if main.event_runner != null:
+		main.event_runner.restore_fired(data.get("events_fired", []))
 	main.hud.refresh_turn_label()
 	if main.game_manager.game_over:
 		# 终局存档：直接复现终局画面与冻结态（终局时保存按钮已禁用，此分支仅供调试直存）

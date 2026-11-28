@@ -11,6 +11,7 @@ extends Control
 ##   bg     背景取景：左键拖动平移取景框、滚轮缩放取景框（bg_region_changed 提交面板）
 ##   camera 初始视角（关卡页）：左键点击/拖动设中心点（camera_set_requested），右键清除
 ##   deploy 布阵配置（关卡页）：左键按面板子工具路由（deploy_click_requested），悬停合法性预览
+##   events 事件编辑（关卡页，2026-11-28 关卡事件二期）：左键拾格回填面板当前坐标字段
 ## 配色是编辑器示意级（色块 + 高度角标），真实贴图渲染归 3B SubViewport（方案 §3）。
 
 signal paint_requested(x: int, y: int)      # paint 左键 / place 左键（面板按模式路由）
@@ -23,6 +24,7 @@ signal bg_region_changed(region: Rect2i)     # bg 模式取景框变更（面板
 signal camera_set_requested(cell: Vector2i)  # camera 模式：设视角中心格（拖动连发，面板去重）
 signal camera_clear_requested()              # camera 模式：清除视角配置（回运行时默认居中）
 signal deploy_click_requested(cell: Vector2i)  # deploy 模式左键（面板按子工具路由）
+signal event_cell_clicked(cell: Vector2i)      # events 模式左键（面板路由到待回填坐标字段）
 
 const BASE_CELL := 40  # 缩放 1.0 时的格像素（纯显示，导出 cell_size 恒 64）
 
@@ -255,11 +257,15 @@ func _draw() -> void:
 		var arm := maxf(5.0, 6.0 * zoom)
 		draw_line(center + Vector2(-arm, 0), center + Vector2(arm, 0), fcol, maxf(1.2, 1.8 * zoom))
 		draw_line(center + Vector2(0, -arm), center + Vector2(0, arm), fcol, maxf(1.2, 1.8 * zoom))
-	# place/deploy 模式：悬停 footprint 预览（绿=合法 红=非法）
-	if (editor_mode == "place" or editor_mode == "deploy") and hover_cell.x >= 0:
+	# place/deploy/events 模式：悬停 footprint 预览（绿=合法 红=非法；events 恒白框纯定位提示）
+	if (editor_mode == "place" or editor_mode == "deploy" or editor_mode == "events") and hover_cell.x >= 0:
 		var prect := Rect2(pan + Vector2(hover_cell) * cs, Vector2(cs * place_size, cs * place_size))
-		draw_rect(prect, COLOR_PLACE_OK if place_valid else COLOR_PLACE_BAD)
-		draw_rect(prect, Color(1, 1, 1, 0.7), false, maxf(1.0, 1.5 * zoom))
+		if editor_mode == "events":
+			draw_rect(prect, Color(1, 1, 1, 0.25))
+			draw_rect(prect, Color(1, 1, 1, 0.8), false, maxf(1.0, 1.5 * zoom))
+		else:
+			draw_rect(prect, COLOR_PLACE_OK if place_valid else COLOR_PLACE_BAD)
+			draw_rect(prect, Color(1, 1, 1, 0.7), false, maxf(1.0, 1.5 * zoom))
 	# select 模式：拖动迁移预览
 	if editor_mode == "select" and drag_target.x >= 0 and selected_unit >= 0 \
 			and selected_unit < units.size():
@@ -325,6 +331,11 @@ func _gui_input(event: InputEvent) -> void:
 					elif editor_mode == "camera":
 						_camera_dragging = true
 						_emit_camera_set(mp)
+					elif editor_mode == "events":
+						var ec := point_to_cell(mp)
+						if ec.x >= 0:
+							event_cell_clicked.emit(ec)
+						accept_event()
 					else:
 						_on_left_press(mp)
 				else:

@@ -80,7 +80,7 @@
   "name": "策士",
   "base": {
    "hp": 6,
-   "mp": 6,
+   "mp": 4,
    "mp_regen": 2,
    "atk": 2,
    "def": 0,
@@ -203,6 +203,7 @@
   "base": {
    "hp": 10,
    "mp": 4,
+   "mp_regen": 2,
    "atk": 5,
    "move": 3,
    "range": 1,
@@ -258,12 +259,13 @@
   "name": "羽林重骑",
   "tier": "medium",
   "base": {
-   "hp": 10,
+   "hp": 12,
    "mp": 4,
    "atk": 5,
    "move": 4,
    "range": 1,
-   "def": 2
+   "mp_regen": 1,
+   "def": 1
   },
   "growth": {},
   "range_pattern": "diamond",
@@ -310,7 +312,8 @@
    "def": 1,
    "move": 2,
    "range": 2,
-   "mp_regen": 1
+   "mp_regen": 1,
+   "hp_regen": 1
   },
   "growth": {},
   "range_pattern": "cross",
@@ -320,6 +323,7 @@
  {
   "id": "xiqiang_light_cavalry",
   "name": "西羌轻骑",
+  "tier": "medium",
   "base": {
    "hp": 8,
    "mp": 0,
@@ -336,9 +340,12 @@
  {
   "id": "zhangqi",
   "name": "大将军·张奇",
+  "tier": "medium",
   "base": {
    "hp": 20,
-   "mp": 0,
+   "mp": 4,
+   "mp_regen": 1,
+   "hp_regen": 1,
    "atk": 4,
    "def": 2,
    "move": 4,
@@ -358,7 +365,8 @@
    "def": 1,
    "move": 3,
    "range": 2,
-   "mp_regen": 1
+   "mp_regen": 1,
+   "hp_regen": 1
   },
   "growth": {},
   "range_pattern": "cross",

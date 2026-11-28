@@ -33,6 +33,10 @@ signal buffs_changed(u: Unit)  # buff 施加/移除/衰减/触发式消耗（mai
 
 var team := "player"     # player / enemy
 var unit_name := "单位"
+var ref_id := ""         # 关卡内锚点 id（units[]."ref"，2026-11-21 objectives v2）：kill_units 等胜利条件的定位键，
+						 # 关卡内唯一（sync_catalogs 校验）；空 = 普通单位不参与锚点判定
+var drop_supply := 0     # 击杀悬赏（units[]."drop_supply"，辎重系统批次①）：该单位被击杀时敌方入账辎重值；
+						 # 0/缺省 = 无悬赏；仅辎重关有意义，普通关卡恒 0 不影响任何逻辑
 var hp := 10
 var max_hp := 10
 var move := 3            # 移动力（每回合最多移动格数）
@@ -50,16 +54,19 @@ var level := 1           # 等级（class 制成长公式用）
 var size := 1
 # 视觉档位（与占地 size 解耦）：只放大角色贴图/动画渲染，不改 size×size 占位与格上骨架。
 # 兵种职业 classes.json 配 "tier"（small/medium/large，缺省 small）；倍率钳制 1.0~2.0。
-# medium=1.8：实测 1.65 下（含羽林重骑）贴图仍未溢格，继续放大到观感饱满
-const TIER_SCALES := {"small": 1.0, "medium": 1.8, "large": 1.5}
-var tier_scale := 1.0   # 贴图目标边长倍率（每次生成从职业数据派生，不入存档，旧档零迁移）
+# medium=1.2：1.8/1.65/1.3 下羽林重骑等骑兵贴图逐档仍显大（11-26 用户三次实报），再降到 1.2
+const TIER_SCALES := {"small": 1.0, "medium": 1.2, "large": 1.5}
+var tier := "small"   # 视觉档位名（setup 从职业数据派生，2026-11-26 起随快照/存档序列化——
+					  # 悔棋/读档重建须还原 tier_scale，否则骑兵等 medium 单位回退 1.0 贴图缩水）
+var tier_scale := 1.0   # 贴图目标边长倍率（每次生成从职业数据派生；重建时由 tier 还原）
 var skills: Array = []   # 已装备技能 id 列表（对应 ability-db/skills.json）
 var cooldowns: Dictionary = {}  # 技能 id -> 剩余冷却回合数（0 表示可用）
 var mp := 0              # 当前法力值
 var max_mp := 0          # 法力上限（0 = 无蓝条，不创建 MP 显示）
 var mp_regen := 1        # 每回合固定回蓝（2026-11-20 框架规则：兵种表 mp_regen 字段，策士系 2、其余 1；max_mp=0 不回）
 var mp_regen_bonus := 0  # 被动 mp_regen 累加值（main.gd 回蓝公式用）
-var hp_regen := 0        # 生命恢复（2026-11-15）：行动结束时若存活，恢复该数值的生命值（heal，封顶 max_hp）
+var hp_regen := 0        # 生命恢复（2026-11-28 时点调整）：回合开始时恢复该数值的生命值（与 MP 恢复同时点
+						 # 统一结算，main._turn_start_regen；heal 封顶 max_hp，满血也飘 +N 表现）
 var buffs: Array = []    # 进行中的 BattleBuff 实例（阶段 B）：属性修正经 eff_* 读取，不改基础值
 var shield := 0          # 护盾值（土石/石拒/岩林）：take_damage 先扣护盾再扣 HP；不参与 buff 体系，
 					   # 可叠加累计，但封顶 = max_hp 的 100%（add_shield 强制截断，旧档读档亦钳制）
@@ -83,7 +90,7 @@ var talents := {}           # 固有天赋 id -> rank（ability-db/talents.json 
 							# 同天赋跨档取最高 rank = 升级语义；运行时只增不减，后续功能不可替换/移除）
 var passives := {}          # 被动技能 id -> rank（ability-db/talents.json kind="passive"；后天获得、可增删，
 							# 定义与天赋同库同 schema；结算与天赋在 ability_resolver 合并视图同口径生效）
-var moved_cells := 0        # 本回合已移动格数（冲锋/不动增幅能力用；回合开始复位）
+var moved_cells := 0        # 本行动段已移动格数（奔袭/不动增幅/冲锋击退用；回合开始复位，再行动授予时清零——分段判定，不继承上一段）
 var re_action_used := false # 武术家再行动已用过（每回合1次；回合开始复位）
 var re_action_pending := false # 再行动已授予、下一次攻击/技能伤害降低（出手后清除）
 var canto := false          # 弓骑兵突击移动态：可继续移动但不可攻击/技能（待机后清除）
@@ -98,6 +105,14 @@ var _death_counted := false     # 死亡已计入邪恶天才/奇袭通报（dea
 var guard_used := false         # 护卫承伤本回合已用（每回合 1 次；行动结束 upkeep 复位）
 var mp_spent_this_cast := 0     # 本次施法实际消耗的 MP（紧急补给"耗全部 MP 回等量 HP"用，_cast_skill 写入）
 var dying := false              # 阵亡演出中（death 播完前）：仍占格不可被选/被命中（main._remove_dead 延迟出列，2026-11-20）
+# ---- 单角色 AI（2026-11-26 AI 类型批次）：每单位独立行为类型 + 参数，调度本体在 ai_controller.gd ----
+# 关卡 JSON 单位条目可选 "ai": {"type","point","turns","radius"}；全部缺省 = default（旧行为零变化）
+var ai_type := "default"        # default / hold（坚守原地） / advance（向目标点移动） / turret（炮台） / alert（警戒）
+var ai_point := Vector2i(-1, -1)  # hold/advance 的目标坐标（锚点格）；(-1,-1) = 未设置（炮台/警戒忽略）
+var ai_turns := 0               # 生效回合数（按全局回合计，0 = 永久）；到期自动降级 default
+var ai_start_turn := 0          # 生效起始全局回合（出生/读档时落账，main._spawn_unit 写）；到期判定 = turn_no ≥ start + turns
+# 警戒区 = 自身辐射范围（可达落点 ∪ 攻击覆盖，threat_map.for_unit 同源口径，与画面危险区显示
+# 逐格一致）——不设独立半径参数：两套范围标准并存会混淆玩家、且自定义半径无可视化（设计裁定）
 
 var _body: ColorRect
 var _border_segs: Array[ColorRect] = []  # 选中框 = footprint 四边细框（Stage 2.6：大单位沿外轮廓高亮）
@@ -164,6 +179,8 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 	cell_size = p_cell_size
 	team = str(data.get("team", "player"))
 	unit_name = str(data.get("name", "单位"))
+	ref_id = str(data.get("ref", ""))
+	drop_supply = maxi(0, int(data.get("drop_supply", 0)))  # 击杀悬赏（辎重系统批次①；旧关卡/旧档无此字段 = 0）
 	hp = int(data.get("hp", 10))
 	max_hp = hp
 	move = int(data.get("move", 3))
@@ -181,10 +198,13 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 	max_mp = mp
 	# 固定回蓝：兵种表 base.mp_regen（设计.xlsx v6 口径），缺省 1
 	mp_regen = int(data.get("mp_regen", 1))
+	# 生命恢复：兵种表 base.hp_regen（设计表「HP恢复」，北地虎卫/张奇/胡敌 1/回合），缺省 0 = 不恢复
+	hp_regen = int(data.get("hp_regen", 0))
 	# 体型：缺省 1（向后兼容旧关卡/旧存档），非法值钳制 1~3
 	size = clampi(int(data.get("size", 1)), 1, 3)
 	# 视觉档位：缺省 small=1.0（旧职业/旧档无 tier 字段，行为与现状完全一致）
-	tier_scale = clampf(float(TIER_SCALES.get(str(data.get("tier", "small")), 1.0)), 1.0, 2.0)
+	tier = str(data.get("tier", "small"))
+	tier_scale = clampf(float(TIER_SCALES.get(tier, 1.0)), 1.0, 2.0)
 	# 头像基名：缺省 ""（角色档案可配；旧关卡/旧档无此字段，信息抽屉走回退链）
 	portrait = str(data.get("portrait", ""))
 
@@ -587,7 +607,7 @@ func _update_sprite() -> void:
 	# 拉伸由项目级 nearest 过滤保证像素风（project.godot default_texture_filter=0）
 	# 2026-11-19 修复：按贴图实际最长边缩放（旧口径固定除以 32px 帧边长，遇 54~78px 的
 	# 大尺寸散图会放大 ~1.7 倍溢格；32×32 旧贴图行为不变）
-	var target := float(cell_size * size - 10) * tier_scale  # ×视觉档位（骑兵 medium=1.8）
+	var target := float(cell_size * size - 10) * tier_scale  # ×视觉档位（骑兵 medium=1.2）
 	var tex_side := float(maxi(tex.get_width(), tex.get_height()))
 	var scale_factor := target / tex_side
 	_sprite.scale = Vector2(scale_factor, scale_factor)
@@ -803,6 +823,11 @@ func _group_tint() -> Color:
 ## 护盾先行吸收（罡气等伤害修正已在 combat_resolver.strike 公式层结算，这里只负责扣减）：
 ## 伤害穿透护盾的差额才扣 HP；护盾扣减不单独飘字（与伤害飘字同帧，避免双重数字噪音）
 func take_damage(amount: int) -> void:
+	# 警戒受击惊醒（2026-11-27 设计裁定）：alert 敌方受任何正伤害即转 default——普攻/技能/AoE/
+	# DoT/溅射全经本口；含被护盾全额吸收与致死被不畏死拦截的情形（"被打中了"就惊醒，不看掉没掉血）。
+	# 只改 AI 不补行动：玩家回合内无敌方行动窗口，生效于它自己下个回合的 enemy_act 调度
+	if amount > 0 and team == "enemy" and ai_type == "alert":
+		ai_type = "default"
 	# 含不畏死（陈坤仑）：致命伤害免疫一次并恢复到上限的 death_save_scale（每场战斗 1 次）——
 	# 在护盾/扣血之前拦截，任何来源（普攻/技能/DoT/溅射）的致死伤害都触发
 	if amount > 0 and hp > 0 and amount >= hp and death_save_scale > 0.0 and not death_save_used:

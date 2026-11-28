@@ -206,14 +206,15 @@ func spawn_guard_ring(world_pos: Vector2, unit_size: int) -> void:
 		tw.tween_callback(r.queue_free)
 
 
-## 技能宣告横幅（批次③）：施法者头顶金色技能名大飘字——天地劫式"宣告"演出，与伤害飘字错开
-func spawn_skill_banner(world_pos: Vector2, skill_name: String) -> void:
+## 技能/能力宣告横幅（批次③）：单位头顶金色技能名大飘字——天地劫式"宣告"演出，与伤害飘字错开
+## y_off：多条宣告同帧发出时的纵向错峰偏移（能力宣告体系 2026-11-21，负数上移），缺省 0 原行为
+func spawn_skill_banner(world_pos: Vector2, skill_name: String, y_off := 0.0) -> void:
 	var l := Label.new()
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.text = "✦ " + skill_name + " ✦"
 	l.add_theme_font_size_override("font_size", 28)
 	l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
-	l.position = world_pos + Vector2(-40, -cell_size_half() - 14)
+	l.position = world_pos + Vector2(-40, -cell_size_half() - 14 + y_off)
 	add_child(l)
 	var tw := create_tween()
 	tw.tween_property(l, "position", l.position + Vector2(0, -44), 1.1)

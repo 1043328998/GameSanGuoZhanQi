@@ -730,3 +730,174 @@ static func class_stats_text(cdef: Dictionary) -> String:
 			# JSON 读入的数字一律 float（Godot 已知坑）：整数值去小数点显示
 			parts.append("%s%s" % [spec[1], str(int(num)) if num == floor(num) else str(num)])
 	return "Lv1：" + " ".join(parts)
+
+
+# ---------------- 战役登记（2026-11-21 编辑器批次）：campaign.json 纯静态读写 ----------------
+## 原则与本体一致：不依赖编辑器 API，headless 可测；写档先 .tmp 再原子替换。
+## 全部函数接受 path 参数——测试走 user:// fixture，不碰真实 campaign.json（纪律 #29）。
+
+const CAMPAIGN_PATH := "res://data/campaign.json"
+
+
+## 读 campaign.json 原文；无文件/解析失败返回 {}（调用方按错误处理）
+static func campaign_read_raw(path := CAMPAIGN_PATH) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var data: Variant = load_json(path)
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		return {}
+	return data
+
+
+## 关内唯一锚点查重：level_path 是否已登记（任一主线章 levels / extras 内，
+## 字符串或 {path} 对象两种节点形态都算）
+static func _campaign_registered_in(raw: Dictionary, level_path: String) -> bool:
+	for ch: Variant in raw.get("chapters", []):
+		if typeof(ch) != TYPE_DICTIONARY:
+			continue
+		for e: Variant in (ch as Dictionary).get("levels", []):
+			if (typeof(e) == TYPE_STRING and str(e) == level_path) \
+					or (typeof(e) == TYPE_DICTIONARY and str((e as Dictionary).get("path", "")) == level_path):
+				return true
+	for e: Variant in raw.get("extras", []):
+		if typeof(e) == TYPE_DICTIONARY and str((e as Dictionary).get("path", "")) == level_path:
+			return true
+	return false
+
+
+## v1 扁平 → v2 章节化升级（原 levels 进单隐式章 "main"，顺序不变；幂等：已有 chapters 无操作）
+static func _campaign_upgrade_v1(raw: Dictionary) -> void:
+	if raw.has("chapters"):
+		return
+	raw["chapters"] = [{"id": "main", "name_key": "", "levels": raw.get("levels", [])}]
+	raw.erase("levels")
+	raw["version"] = 2
+
+
+## 登记关卡到战役：追加到末章 levels（幂等——已登记返回提示，不重复追加）；
+## v1 文件自动升级 v2；无章节时建默认章 ch1。返回 "" = 成功，否则错误信息（调用方弹提示）
+static func campaign_register_level(level_path: String, path := CAMPAIGN_PATH) -> String:
+	if level_path == "":
+		return "关卡尚未保存（无路径），先保存再登记"
+	var raw := campaign_read_raw(path)
+	if raw.is_empty():
+		return "campaign.json 缺失或损坏，请手工检查 " + path
+	_campaign_upgrade_v1(raw)
+	if _campaign_registered_in(raw, level_path):
+		return ""
+	var chapters: Array = raw.get("chapters", [])
+	if chapters.is_empty() or typeof(chapters[chapters.size() - 1]) != TYPE_DICTIONARY:
+		chapters.append({"id": "ch1", "name_key": "", "levels": []})
+		raw["chapters"] = chapters
+	(chapters[chapters.size() - 1] as Dictionary)["levels"].append(level_path)
+	if not raw.has("extras"):
+		raw["extras"] = []
+	if not raw.has("variants"):
+		raw["variants"] = {}
+	return "" if _campaign_write_raw(raw, path) else "campaign.json 写入失败: " + path
+
+
+## 写 campaign.json（.tmp + 原子替换，与关卡保存同纪律）
+static func _campaign_write_raw(raw: Dictionary, path: String) -> bool:
+	var text := JSON.stringify(raw, "  ")
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(text)
+	f.close()
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path)) != OK:
+		f = FileAccess.open(path, FileAccess.WRITE)
+		if f == null:
+			return false
+		f.store_string(text)
+		f.close()
+	return true
+
+
+## 读某关的奖励角色 id（{"first_clear": [...], "repeat": [...]}，仅 character 类；
+## 其余类型（item/currency 端口预留）不在此呈现，由设计者手改 campaign.json）
+static func campaign_node_rewards(level_path: String, path := CAMPAIGN_PATH) -> Dictionary:
+	var out := {"first_clear": [], "repeat": []}
+	var raw := campaign_read_raw(path)
+	if raw.is_empty():
+		return out
+	_campaign_upgrade_v1(raw)
+	var nodes: Array = []
+	for ch: Variant in raw.get("chapters", []):
+		if typeof(ch) == TYPE_DICTIONARY:
+			nodes += (ch as Dictionary).get("levels", [])
+	nodes += raw.get("extras", [])
+	for e: Variant in nodes:
+		var d: Dictionary = e if typeof(e) == TYPE_DICTIONARY else {"path": str(e)}
+		if str(d.get("path", "")) != level_path:
+			continue
+		var rw: Variant = d.get("rewards", {})
+		if typeof(rw) != TYPE_DICTIONARY:
+			continue
+		for slot: String in ["first_clear", "repeat"]:
+			for item: Variant in (rw as Dictionary).get(slot, []):
+				if typeof(item) == TYPE_DICTIONARY and str((item as Dictionary).get("type", "")) == "character":
+					var id := str((item as Dictionary).get("id", ""))
+					if id != "" and not out[slot].has(id):
+						out[slot].append(id)
+	return out
+
+
+## 写某关的奖励角色 id（直接写 campaign.json，不经关卡 dirty 流——奖励归战役文件所有）：
+## character 类条目整体替换，非 character 条目（item/currency）保留不动；
+## 两档清空 = 删 rewards 键（省键惯例）。返回 "" = 成功，否则错误信息
+static func campaign_set_rewards(level_path: String, first_ids: Array, repeat_ids: Array, path := CAMPAIGN_PATH) -> String:
+	var raw := campaign_read_raw(path)
+	if raw.is_empty():
+		return "campaign.json 缺失或损坏，请手工检查 " + path
+	_campaign_upgrade_v1(raw)
+	var found := false
+	# 逐容器改写（chapters[].levels 与 extras 内的节点可能从字符串升级为字典）
+	for ch: Variant in raw.get("chapters", []):
+		if typeof(ch) != TYPE_DICTIONARY:
+			continue
+		var levels: Array = (ch as Dictionary).get("levels", [])
+		for i: int in levels.size():
+			levels[i] = _campaign_merge_node_rewards(levels[i], level_path, first_ids, repeat_ids, found)
+			if typeof(levels[i]) == TYPE_DICTIONARY and str((levels[i] as Dictionary).get("path", "")) == level_path:
+				found = true
+	var extras: Array = raw.get("extras", [])
+	for i: int in extras.size():
+		extras[i] = _campaign_merge_node_rewards(extras[i], level_path, first_ids, repeat_ids, found)
+		if typeof(extras[i]) == TYPE_DICTIONARY and str((extras[i] as Dictionary).get("path", "")) == level_path:
+			found = true
+	if not found:
+		return "关卡未登记到战役，请先「登记到战役」"
+	if not raw.has("variants"):
+		raw["variants"] = {}
+	return "" if _campaign_write_raw(raw, path) else "campaign.json 写入失败: " + path
+
+
+## 单节点奖励合并：path 命中的节点，character 类条目替换为 ids（去重去空），非 character 保留；
+## 两档全空 → 删 rewards 键；字符串节点命中时升级为字典。found 仅作类型参考，不短路
+static func _campaign_merge_node_rewards(node: Variant, level_path: String,
+		first_ids: Array, repeat_ids: Array, _found: bool) -> Variant:
+	var d: Dictionary = node if typeof(node) == TYPE_DICTIONARY else {"path": str(node)}
+	if str(d.get("path", "")) != level_path:
+		return node
+	var old: Variant = d.get("rewards", {})
+	var old_rewards: Dictionary = old if typeof(old) == TYPE_DICTIONARY else {}
+	var merged := {}
+	for slot: String in ["first_clear", "repeat"]:
+		var ids: Array = first_ids if slot == "first_clear" else repeat_ids
+		var kept: Array = []
+		for item: Variant in old_rewards.get(slot, []):
+			if typeof(item) == TYPE_DICTIONARY and str((item as Dictionary).get("type", "")) != "character":
+				kept.append(item)  # item/currency 等端口预留条目，编辑器不碰
+		for rid: Variant in ids:
+			var s := str(rid)
+			if s != "" and not kept.has({"type": "character", "id": s}):
+				kept.append({"type": "character", "id": s})
+		if not kept.is_empty():
+			merged[slot] = kept
+	if merged.is_empty():
+		d.erase("rewards")
+	else:
+		d["rewards"] = merged
+	return d

@@ -2,7 +2,8 @@ class_name CharacterStatusPanel
 extends Node
 ## 角色信息抽屉·中区（2026-11-02 整合图定版）：属性+天赋区，全部槽位按整合图实测锚定
 ## （相对中区容器，容器 = 窗口宽 0.3433~0.6157、整高）。底板归抽屉窗口根统一整合图，本区透明。
-##   6 小横槽（2列×3行）= 攻/防/技/移/生命恢复/法力恢复（2026-11-15：射程下线，新增两恢复槽）
+##   6 小横槽（2列×3行）= 攻/射程/生命恢复 与 防/移/法力恢复（2026-11-28：射程槽文本化，
+##   「菱形N格/十字N格/弓兵N格」，口径同设计表；生命恢复随 hp_regen 装配实际生效）
 ##   圆形槽         = 单位天赋图标（多条天赋时点击圆环循环切换）
 ##   圆右宽槽       = 天赋效果描述（名称+正文）
 ##   底宽槽         = Buff 信息栏（2026-11-08 右区迁入）：状态前缀 + 增益绿框/减益红框芯片
@@ -12,7 +13,7 @@ extends Node
 ##        status.icon_db = main.icon_db; status.build(parent)；status.open_unit(u) / open(data) / close_panel()
 
 # 属性图标 id（IconDB.CATEGORY_STATS 目录）→ 中文名（2026-11-15：射程槽下线，
-# 新增 生命恢复/法力恢复；两恢复槽暂无正式图标，走首字兜底）
+# 新增 生命恢复/法力恢复；两恢复槽图标 2026-11-28 补齐：hp_regen 医疗十字 / mp_regen 水滴）
 const STAT_CN := {
 	"atk": "攻击", "def": "防御", "range": "射程", "move": "移动",
 	"hp_regen": "生命恢复", "mp_regen": "法力恢复",
@@ -84,7 +85,7 @@ func build(parent: Node) -> void:
 			chip.custom_minimum_size = Vector2(UITheme.SPX(20), UITheme.SPX(20))
 			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			chip.add_theme_stylebox_override("panel", UITheme.chip_style(Color(0.10, 0.12, 0.10), Color(0, 0, 0, 0)))
-			# 图标：stats 目录正式图；缺失（如两恢复槽暂无图标）回退中文首字占位
+			# 图标：stats 目录正式图（六枚已齐，2026-11-28）；缺失时回退中文首字占位
 			var tex := icon_db.get_icon(IconDB.CATEGORY_STATS, stat_id)
 			if tex != null:
 				var icon := TextureRect.new()
@@ -206,8 +207,10 @@ func build(parent: Node) -> void:
 ## 数据字典填充（演示/外部组装用；字段缺省容错；身份字段在左区展示，此处忽略）
 func open(data: Dictionary) -> void:
 	var stats: Dictionary = data.get("stats", {})
+	# 射程槽文本化（2026-11-28 设计表口径）：数字 + 形状 → 「菱形N格/十字N格/弓兵N格」
+	var range_txt := _range_text(str(data.get("range_pattern", "diamond")), int(stats.get("range", 1)))
 	for stat_id in STAT_IDS:
-		_stat_values[stat_id].text = str(stats.get(stat_id, "-"))
+		_stat_values[stat_id].text = range_txt if stat_id == "range" else str(stats.get(stat_id, "-"))
 		# 演示数据无基础值对照，一律默认色（变色走 open_unit 的 eff/base 对照）
 		_stat_values[stat_id].add_theme_color_override("default_color", UITheme.COLOR_TEXT)
 	_talents = data.get("talents", [])
@@ -240,6 +243,10 @@ func open_unit(u: Unit) -> void:
 		var base := int(bases[stat_id])
 		if stat_id == "def":
 			_stat_values[stat_id].text = _def_value_bb(eff, base, terrain_def)
+		elif stat_id == "range":
+			# 射程槽文本化：数字 + range_pattern → 「菱形N格/十字N格/弓兵N格」（设计表口径）
+			_stat_values[stat_id].text = _range_text(u.range_pattern, u.range)
+			_stat_values[stat_id].add_theme_color_override("default_color", _stat_delta_color(eff, base))
 		else:
 			_stat_values[stat_id].text = str(eff)
 			_stat_values[stat_id].add_theme_color_override("default_color", _stat_delta_color(eff, base))
@@ -255,6 +262,20 @@ func close_panel() -> void:
 		_tip_layer().hide_tip()
 	_pinned_tip = null
 	panel.visible = false
+
+
+## 射程文本化（设计表口径，2026-11-28 属性面板射程槽数字 → 文本）：数字 + range_pattern →
+## diamond=菱形N格 / cross=十字N格 / hollow_diamond=弓兵N格（菱形N镂空内圈，弓兵兵种）/ ring=环形N格；
+## 未知/空形状回退菱形（Rules.norm_range_pattern 同口径）
+static func _range_text(pattern: String, rng: int) -> String:
+	match Rules.norm_range_pattern(pattern):
+		"cross":
+			return "十字%d格" % rng
+		"hollow_diamond":
+			return "弓兵%d格" % rng
+		"ring":
+			return "环形%d格" % rng
+	return "菱形%d格" % rng
 
 
 ## 属性数值颜色：生效值高于基础值 = 增益（绿），低于 = 减益（红），持平 = 默认正文色

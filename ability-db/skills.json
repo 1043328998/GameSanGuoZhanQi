@@ -5,20 +5,20 @@
   "description": "选择射程内格子（含敌方所在格），对菱形1格内所有单位造成【/攻击-2/】点伤害并施加【碎甲】1回合（不分敌我）",
   "gameplay": {
    "effects": [
-    {
-     "area": "diamond",
-     "area_size": 1.0,
-     "atk_scale": 1.0,
-     "damage_type": "physical",
-     "friendly_fire": true,
-     "func": "aoe_damage",
-     "power": -2.0
-    },
-    {
-     "buff": "sunder_armor",
-     "func": "apply_buff",
-     "to": "aoe_victims"
-    }
+	{
+	 "area": "diamond",
+	 "area_size": 1.0,
+	 "atk_scale": 1.0,
+	 "damage_type": "physical",
+	 "friendly_fire": true,
+	 "func": "aoe_damage",
+	 "power": -2.0
+	},
+	{
+	 "buff": "sunder_armor",
+	 "func": "apply_buff",
+	 "to": "aoe_victims"
+	}
    ],
    "type": "active"
   },
@@ -42,12 +42,12 @@
   "description": "对目标造成【/攻击+3/】点伤害（策士系无视防御；单体技能触发反击）",
   "gameplay": {
    "effects": [
-    {
-     "atk_scale": 1.0,
-     "damage_type": "magical",
-     "func": "damage",
-     "power": 3.0
-    }
+	{
+	 "atk_scale": 1.0,
+	 "damage_type": "magical",
+	 "func": "damage",
+	 "power": 3.0
+	}
    ],
    "type": "active"
   },
@@ -71,19 +71,20 @@
   "description": "对面向3×3范围所有单位造成【/攻击-1/】点伤害并击退1格（不分敌我）",
   "gameplay": {
    "effects": [
-    {
-     "area": "line_wide",
-     "area_size": 3.0,
-     "atk_scale": 1.0,
-     "damage_type": "magical",
-     "friendly_fire": true,
-     "func": "aoe_damage",
-     "power": -1.0
-    },
-    {
-     "distance": 1.0,
-     "func": "knockback"
-    }
+	{
+	 "area": "line_wide",
+	 "area_size": 3.0,
+	 "atk_scale": 1.0,
+	 "damage_type": "magical",
+	 "friendly_fire": true,
+	 "func": "aoe_damage",
+	 "power": -1.0
+	},
+	{
+	 "distance": 1.0,
+	 "friendly_fire": true,
+	 "func": "knockback"
+	}
    ],
    "type": "active"
   },
@@ -107,10 +108,10 @@
   "description": "消耗自身全部 MP，恢复等量 HP",
   "gameplay": {
    "effects": [
-    {
-     "flat_from_caster": "mp_spent",
-     "func": "heal"
-    }
+	{
+	 "flat_from_caster": "mp_spent",
+	 "func": "heal"
+	}
    ],
    "type": "active"
   },
@@ -135,11 +136,11 @@
   "description": "恢复友方【/攻击+2/】点生命",
   "gameplay": {
    "effects": [
-    {
-     "atk_scale": 1.0,
-     "func": "heal",
-     "power": 2.0
-    }
+	{
+	 "atk_scale": 1.0,
+	 "func": "heal",
+	 "power": 2.0
+	}
    ],
    "type": "active"
   },
@@ -163,11 +164,11 @@
   "description": "目标获得【虚弱】1回合（攻击-1）",
   "gameplay": {
    "effects": [
-    {
-     "buff": "wither",
-     "func": "apply_buff",
-     "to": "target"
-    }
+	{
+	 "buff": "wither",
+	 "func": "apply_buff",
+	 "to": "target"
+	}
    ],
    "type": "active"
   },
@@ -191,12 +192,12 @@
   "description": "对射程内敌方造成【6-防御】点伤害（镂空射程；单体技能触发反击）",
   "gameplay": {
    "effects": [
-    {
-     "atk_scale": 0.0,
-     "damage_type": "physical",
-     "func": "damage",
-     "power": 6.0
-    }
+	{
+	 "atk_scale": 0.0,
+	 "damage_type": "physical",
+	 "func": "damage",
+	 "power": 6.0
+	}
    ],
    "type": "active"
   },
@@ -205,25 +206,25 @@
   "name": "蓄力一击",
   "params": {
    "cooldown": 0.0,
-   "mp_cost": 2.0,
+   "mp_cost": 3.0,
    "range": 2.0,
    "target": "unit_enemy"
   },
   "rarity": "普通",
   "status": "enabled",
   "tags": [],
-  "updatedAt": "2026-11-19T23:30:00"
+  "updatedAt": "2026-11-28T10:40:00"
  },
  {
   "category": "辅助",
   "createdAt": "2026-11-19T00:00:00",
-  "description": "与菱形2格内任一单位（不分敌我）交换位置，自身恢复【2】点HP",
+  "description": "与菱形2格内任一单位（不分敌我）交换位置，自身恢复【4】点HP",
   "gameplay": {
    "effects": [
-    {
-     "func": "swap",
-     "power": 2.0
-    }
+	{
+	 "func": "swap",
+	 "power": 4.0
+	}
    ],
    "type": "active"
   },
@@ -247,13 +248,13 @@
   "description": "沿面向突刺5格：穿越的所有单位受到【/攻击-1/】点伤害（不分敌我），停在最后空格",
   "gameplay": {
    "effects": [
-    {
-     "atk_scale": 1.0,
-     "damage_type": "physical",
-     "func": "dash_strike",
-     "power": -1.0,
-     "reach": 5.0
-    }
+	{
+	 "atk_scale": 1.0,
+	 "damage_type": "physical",
+	 "func": "dash_strike",
+	 "power": -1.0,
+	 "reach": 5.0
+	}
    ],
    "type": "active"
   },
@@ -277,15 +278,15 @@
   "description": "对面向直线2格内所有单位造成【/攻击-1/】点伤害（不分敌我）",
   "gameplay": {
    "effects": [
-    {
-     "area": "line",
-     "area_size": 2.0,
-     "atk_scale": 1.0,
-     "damage_type": "physical",
-     "friendly_fire": true,
-     "func": "aoe_damage",
-     "power": -1.0
-    }
+	{
+	 "area": "line",
+	 "area_size": 2.0,
+	 "atk_scale": 1.0,
+	 "damage_type": "physical",
+	 "friendly_fire": true,
+	 "func": "aoe_damage",
+	 "power": -1.0
+	}
    ],
    "type": "active"
   },
@@ -309,21 +310,21 @@
   "description": "对自身菱形1格内所有单位造成【/攻击-1/】点伤害并施加【断足】1回合（不分敌我，不含自身）",
   "gameplay": {
    "effects": [
-    {
-     "area": "diamond",
-     "area_size": 1.0,
-     "atk_scale": 1.0,
-     "damage_type": "physical",
-     "except_self": true,
-     "friendly_fire": true,
-     "func": "aoe_damage",
-     "power": -1.0
-    },
-    {
-     "buff": "maim",
-     "func": "apply_buff",
-     "to": "aoe_victims"
-    }
+	{
+	 "area": "diamond",
+	 "area_size": 1.0,
+	 "atk_scale": 1.0,
+	 "damage_type": "physical",
+	 "except_self": true,
+	 "friendly_fire": true,
+	 "func": "aoe_damage",
+	 "power": -1.0
+	},
+	{
+	 "buff": "maim",
+	 "func": "apply_buff",
+	 "to": "aoe_victims"
+	}
    ],
    "type": "active"
   },
@@ -347,12 +348,12 @@
   "description": "对目标造成【/防御+2/】点伤害并击退1格，若目标被阻挡则施加【脱力】1回合",
   "gameplay": {
    "effects": [
-    {
-     "blocked_buff": "exhaustion",
-     "func": "def_plus_strike",
-     "knock_distance": 1.0,
-     "plus": 2.0
-    }
+	{
+	 "blocked_buff": "exhaustion",
+	 "func": "def_plus_strike",
+	 "knock_distance": 1.0,
+	 "plus": 2.0
+	}
    ],
    "type": "active"
   },
@@ -376,11 +377,11 @@
   "description": "自身获得【列阵】1回合（防御+1，无法被击退）",
   "gameplay": {
    "effects": [
-    {
-     "buff": "formation",
-     "func": "apply_buff",
-     "to": "self"
-    }
+	{
+	 "buff": "formation",
+	 "func": "apply_buff",
+	 "to": "self"
+	}
    ],
    "type": "active"
   },

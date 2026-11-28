@@ -225,4 +225,7 @@ func _do_save(slot: int) -> void:
 func _do_load(slot: int) -> void:
 	Main.pending_load = true
 	Main.pending_load_path = SaveSystem.slot_path(slot)
-	main.get_tree().reload_current_scene()
+	# 延迟一帧再重载：当前点击事件仍在分派中，立即重载会把整棵树连同视口一起拆掉，
+	# 事件尾段进入 _unhandled_input 阶段时视口已不在树内，引擎报
+	# "Condition '!is_inside_tree()' is true"（viewport.cpp _push_unhandled_input_internal）
+	main.get_tree().reload_current_scene.call_deferred()

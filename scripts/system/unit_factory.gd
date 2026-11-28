@@ -7,6 +7,16 @@ extends RefCounted
 
 ## 生成单个单位；出生点非法返回 null（内部 push_warning 并附原始 udata）
 ## buff_defs：读档分支重建单位身上的 buff 实例用（阶段 B）；正常开局传空字典即可
+## 按中文职业名反查兵种 id（class_defs 以 id 键控、值为含 "name" 的字典；供读档/悔棋重建兜底）
+static func _class_id_by_name(class_defs: Dictionary, cls_name: String) -> String:
+	if cls_name == "":
+		return ""
+	for cid: Variant in class_defs:
+		if str(class_defs[cid].get("name", "")) == cls_name:
+			return str(cid)
+	return ""
+
+
 static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, buff_defs: Dictionary, from_save: bool, talent_defs: Dictionary = {}) -> Unit:
 	# 角色档案展开（character 引用）：档案字段为默认值，关卡同名字段覆盖（team/x/y/level 等），
 	# 档案未知的 id 按关卡内联配置生成并告警——与"未知职业退回显式数值"同策略，不阻断开局
@@ -26,7 +36,27 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		# 不重算职业公式、不叠被动（保存值已含被动加成，再叠会翻倍），
 		# 保证"存什么读回什么"严格一致。
 		# 注意：setup 会把 max_hp=max(原hp)、max_mp=mp、cooldowns 全置 0、moved 不设，全部必须显式覆盖
-		u.setup(udata, board.cell_size)
+		# 2026-11-26 悔棋实证修复：旧档/旧快照的 "class" 存的是中文职业名（cls_name），而类定义/
+		# 能力表全按兵种 id 键控——直接回写会让 class_id/sprite_art/tier 静默失效（悔棋后骑兵
+		# 贴图缩回 1.0、static 立绘翻成动画、触发类能力查不到类定义 effects）。新档/新快照显式带
+		# class_id/dir/sprite_art/tier；此处对缺键按职业名反查类定义兜底补全（懒拷贝，显式键优先）。
+		var sdata: Dictionary = udata
+		var scls := str(udata.get("class_id", ""))
+		if (scls == "" or not class_defs.has(scls)) or not udata.has("tier") or not udata.has("sprite_art"):
+			if scls == "" or not class_defs.has(scls):
+				# "class" 值按 id 直查优先（旧测试/GM 写英文 id），查不到再按中文职业名反查（真旧存档口径）
+				var raw_cls := str(udata.get("class", ""))
+				scls = raw_cls if class_defs.has(raw_cls) else _class_id_by_name(class_defs, raw_cls)
+			if scls != "" and class_defs.has(scls):
+				if sdata == udata:
+					sdata = udata.duplicate()
+				sdata["class_id"] = scls
+				if not sdata.has("tier"):
+					sdata["tier"] = str(class_defs[scls].get("tier", "small"))
+				if not sdata.has("sprite_art"):
+					sdata["sprite_art"] = str(class_defs[scls].get("sprite_art", "auto"))
+		var sdef: Dictionary = class_defs.get(scls, {})
+		u.setup(sdata, board.cell_size)
 		u.max_hp = int(udata.get("max_hp", u.hp))
 		u.max_mp = int(udata.get("max_mp", u.mp))
 		u.hp = int(udata.get("hp", u.max_hp))
@@ -36,31 +66,35 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		var saved_regen := int(udata.get("mp_regen", -1))
 		if saved_regen >= 0:
 			u.mp_regen = saved_regen
-		elif class_defs.has(str(udata.get("class", ""))):
-			u.mp_regen = int(class_defs[str(udata.get("class", ""))].get("base", {}).get("mp_regen", 1))
+		elif not sdef.is_empty():
+			u.mp_regen = int(sdef.get("base", {}).get("mp_regen", 1))
 		u.atk = int(udata.get("atk", u.atk))
 		u.def = int(udata.get("def", u.def))
 		u.move = int(udata.get("move", u.move))
 		u.range = int(udata.get("range", u.range))
-		# 射程形状：存档显式值 > 职业定义 > setup 缺省（旧档无此字段，由职业定义兜底还原）
+		# 射程形状：存档显式值 > 职业定义（按 id 或职业名反查）> setup 缺省（旧档无此字段，由职业定义兜底还原）
 		var saved_pattern := str(udata.get("range_pattern", ""))
-		if saved_pattern == "" and class_defs.has(str(udata.get("class", ""))):
-			saved_pattern = str(class_defs[str(udata.get("class", ""))].get("range_pattern", ""))
+		if saved_pattern == "" and not sdef.is_empty():
+			saved_pattern = str(sdef.get("range_pattern", ""))
 		if saved_pattern != "":
 			u.range_pattern = Rules.norm_range_pattern(saved_pattern)
 		u.level = int(udata.get("level", 1))
 		u.cls_name = str(udata.get("class", ""))
-		u.class_id = str(udata.get("class", ""))  # 能力表 key 一并还原（旧档无 class 则为空，能力不生效）
+		u.class_id = str(sdata.get("class_id", udata.get("class", "")))  # 能力表 key 一并还原（显式 class_id > 旧档中文职业名兜底；反骑/触发类能力查找依赖此键）
 		u.character_id = str(udata.get("character", ""))  # 角色档案引用还原（v3 起存档写入；旧档为空）
 		u.sprite_id = str(udata["sprite_id"])  # 贴图基名一并存档还原（读档后朝向贴图不丢；v1 旧档缺省在迁移钩子补 ""，见 save_system.gd）
-		# 立绘模式随兵种定义还原（不进存档 schema；classes.json 的 sprite_art 字段，缺省 auto）
-		var saved_cls := str(udata.get("class", ""))
-		if class_defs.has(saved_cls):
-			u.sprite_art = str(class_defs[saved_cls].get("sprite_art", "auto"))
+		# 立绘模式：存档/快照显式值 > 类定义（按 id 或职业名反查）> 缺省 auto
+		u.sprite_art = str(sdata.get("sprite_art", sdef.get("sprite_art", "auto")))
 		u.size = clampi(int(udata["size"]), 1, 3)  # 体型（v1 旧档缺省在迁移钩子补 1）
 		u.moved = bool(udata.get("moved", false))
 		u.mp_regen_bonus = int(udata.get("mp_regen_bonus", 0))
-		u.hp_regen = int(udata.get("hp_regen", 0))  # 生命恢复（2026-11-15；旧档无此字段 = 0，向后兼容）
+		# 生命恢复还原：存档显式值 > 职业定义兜底（同 mp_regen 口径）——旧档/旧快照无此字段时
+		# 直接给 0 会让老单位永远不触发恢复（2026-11-28 实报修复：按职业 base.hp_regen 还原）
+		var saved_hpr := int(udata.get("hp_regen", -1))
+		if saved_hpr >= 0:
+			u.hp_regen = saved_hpr
+		elif not sdef.is_empty():
+			u.hp_regen = int(sdef.get("base", {}).get("hp_regen", 0))
 		# 英雄天赋支撑字段还原（2026-11-14；旧档无这些字段 = 出厂默认值，向后兼容）
 		u.evil_genius_stacks = int(udata.get("evil_genius_stacks", 0))
 		u.death_save_used = bool(udata.get("death_save_used", false))
@@ -137,6 +171,10 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			if u.sprite_id.is_empty():
 				u.sprite_id = cid
 			u.sprite_art = str(cdef.get("sprite_art", "auto"))  # 立绘模式：auto/anim/static（兵种编辑器端口，见 unit.gd）
+			# 视觉档位随兵种定义生效（classes.json 根键 tier；2026-11-26 修复——原实现只搬 base 键，
+			# tier 从未进 setup，骑兵 medium=1.2 全链静默失效。显式 JSON/档案值优先）
+			if not eff.has("tier"):
+				eff["tier"] = str(cdef.get("tier", "small"))
 			u.setup(eff, board.cell_size)
 			# 射程形状取职业定义（class_grades.json → classes.json range_pattern；显式 JSON 可覆盖）
 			u.range_pattern = Rules.norm_range_pattern(str(cdef.get("range_pattern", u.range_pattern)))
@@ -173,6 +211,20 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		u.setup(eff, board.cell_size)
 		u._apply_passives(skill_defs)
 	u.position = board.grid_to_world(cell)
+	# 单角色 AI 配置透传（2026-11-26 AI 类型批次）：关卡/存档 "ai" 段统一解析，缺省 = default 零变化；
+	# ai_start_turn 存的是绝对全局回合（读档原样还原，过期判定不随存档漂移），
+	# 缺省 0 由 main._spawn_unit 在出生瞬间落账为当前 turn_no（GM 战斗中加人同样适用）
+	var ai_cfg: Variant = udata.get("ai", {})
+	if typeof(ai_cfg) == TYPE_DICTIONARY:
+		u.ai_type = str(ai_cfg.get("type", "default"))
+		var ai_pt: Variant = ai_cfg.get("point", null)
+		if typeof(ai_pt) == TYPE_ARRAY and (ai_pt as Array).size() >= 2:
+			u.ai_point = Vector2i(int(ai_pt[0]), int(ai_pt[1]))
+		elif typeof(ai_pt) == TYPE_DICTIONARY:
+			u.ai_point = Vector2i(int(ai_pt.get("x", -1)), int(ai_pt.get("y", -1)))
+		u.ai_turns = maxi(0, int(ai_cfg.get("turns", 0)))
+		u.ai_start_turn = int(ai_cfg.get("start_turn", 0))
+		# 旧档/旧关 ai.radius 键读入即忽略：警戒触发区恒 = 自身危险区（2026-11-26 设计裁定，无独立半径）
 	# 出生朝向（2026-11-15 布阵批次）：关卡/布阵槽位 dir（up/down/left/right）映射四向枚举，
 	# 经 restore_facing 刷贴图；缺省/未知 = DOWN（面向玩家，与 Unit 出厂一致）
 	match str(udata.get("dir", "")):

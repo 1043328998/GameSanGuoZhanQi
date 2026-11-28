@@ -162,6 +162,10 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 func do_attack(attacker: Unit, target: Unit) -> void:
 	attacker.face_toward(board.world_to_grid(target.position))  # 攻击时面向目标
 	attacker.play_action("attack")  # 批次③：普攻动作（无动画层零副作用）
+	# ---- 攻击前能力宣告（2026-11-21 框架）：命中的攻击前天赋（奔袭/蓄势等）金色横幅——
+	# 判定与 calc_damage 的 attack_bonus 同一份明细，宣告的天赋必定已计入本次伤害（预估=结算）
+	if abilities != null:
+		abilities.announce_pre_attack(attacker, target)
 	# ---- 正手攻击步 ----
 	var dmg := calc_damage(attacker, target)
 	# 护卫（2026-11-19 框架裁定）：同队护卫在菱形 radius 内且本回合未承伤过时代为承受；

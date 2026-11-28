@@ -224,32 +224,211 @@ func _resolve_scenes(data: Dictionary, level_path: String) -> Dictionary:
 	return {"data": data}
 
 
-## 读取战役配置（阶段 5a）：levels 为关卡路径数组；
-## 文件缺失/格式错退化为只含第一关的保底列表
-func load_campaign() -> Array:
-	if not FileAccess.file_exists(CAMPAIGN_PATH):
-		push_error("战役配置不存在: " + CAMPAIGN_PATH)
-		return ["res://data/levels/Map1001.json"]
-	var f := FileAccess.open(CAMPAIGN_PATH, FileAccess.READ)
-	var data = JSON.parse_string(f.get_as_text())
-	if data == null or typeof(data) != TYPE_DICTIONARY:
-		push_error("战役配置解析失败: " + CAMPAIGN_PATH)
-		return ["res://data/levels/Map1001.json"]
+# 战役配置缺失/损坏/空主线时的保底单关（行为自阶段 5a 起逐字不变）
+const FALLBACK_LEVELS: Array = ["res://data/levels/Map1001.json"]
+
+
+## 读取战役配置并展平为主线关卡路径有序列表（阶段 5a 语义；v2 章节化 2026-11-21 兼容）：
+## v1（扁平 levels）与 v2（chapters[].levels）统一经 load_campaign_model 归一后取主线章节节点顺序；
+## 外传 extras / 变体 variants 不进自动推进链（外传条件解锁、变体依附主关，选关界面二期挂接）。
+## 文件缺失/解析失败/主线为空 = 保底列表（push_error + 行为同 v1 时代）
+func load_campaign(path := CAMPAIGN_PATH) -> Array:
+	var model := load_campaign_model(path)
 	var levels: Array = []
-	for p: Variant in data.get("levels", []):
-		levels.append(str(p))
+	for ch: Dictionary in model.get("chapters", []):
+		for node: Dictionary in ch.get("nodes", []):
+			levels.append(str(node.get("path", "")))
 	if levels.is_empty():
-		push_error("战役配置 levels 为空: " + CAMPAIGN_PATH)
-		return ["res://data/levels/Map1001.json"]
+		push_error("战役配置 levels 为空: " + path)
+		return FALLBACK_LEVELS.duplicate()
 	return levels
 
 
+## 战役模型归一（v2 章节化，2026-11-21）：
+## {version, chapters: [{id, name_key, nodes: [{path, rewards}]}],
+##  extras: [{path, unlock, rewards}], variants: {进度键: {id, name_key, overrides, rewards}}}
+## 节点元素兼容字符串（裸路径）/对象（{path, rewards}）两种写法——v1 字符串数组读取直通；
+## v1 扁平 levels = 单隐式章（id="main"）；解析失败/无 chapters = 保底单关模型。
+## rewards 归一 = {"first_clear": [...], "repeat": [...]}（缺省/脏数据 = 两档空数组）；
+## 节点 path 为空 = 配置错，告警并跳过（不进推进链）。
+func load_campaign_model(path := CAMPAIGN_PATH) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		push_error("战役配置不存在: " + path)
+		return _fallback_campaign_model()
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		push_error("战役配置解析失败: " + path)
+		return _fallback_campaign_model()
+	var d: Dictionary = data
+	if not d.has("chapters"):
+		# v1 扁平格式（无 chapters，无论有没有 version 字段）
+		return _norm_campaign_v1(d)
+	return _norm_campaign_v2(d)
+
+
+## 保底模型：单隐式章 + 保底关（与 load_campaign 的错误回退同口径）
+func _fallback_campaign_model() -> Dictionary:
+	return {"version": 1, "chapters": [{"id": "main", "name_key": "",
+		"nodes": [{"path": str(FALLBACK_LEVELS[0]), "rewards": _norm_rewards({})}]}],
+		"extras": [], "variants": {}}
+
+
+## v1 扁平 levels → 模型：单隐式章，顺序不变
+func _norm_campaign_v1(d: Dictionary) -> Dictionary:
+	var nodes: Array = []
+	for e: Variant in d.get("levels", []):
+		var node := _norm_campaign_node(e)
+		if str(node.get("path", "")) != "":
+			nodes.append(node)
+		else:
+			push_warning("campaign v1 levels 含空路径条目，已跳过: " + str(e))
+	return {"version": 1, "chapters": [{"id": "main", "name_key": "", "nodes": nodes}],
+		"extras": [], "variants": {}}
+
+
+## v2 章节化 → 模型：chapters（主线，有序=推进链）/ extras（外传，条件解锁）/ variants（挑战变体）
+func _norm_campaign_v2(d: Dictionary) -> Dictionary:
+	var chapters: Array = []
+	for ch: Variant in d.get("chapters", []):
+		if typeof(ch) != TYPE_DICTIONARY:
+			push_warning("campaign chapters 含非字典条目，已跳过: " + str(ch))
+			continue
+		var nodes: Array = []
+		for e: Variant in (ch as Dictionary).get("levels", []):
+			var node := _norm_campaign_node(e)
+			if str(node.get("path", "")) != "":
+				# 主线节点解锁条件（2026-11-27 星级系统选关界面）：字典条目可带 unlock 段，
+				# 缺省 {} = 恒开放（Battle0001~0003 天然全开）；字符串裸路径同缺省
+				if typeof(e) == TYPE_DICTIONARY:
+					node["unlock"] = (e as Dictionary).get("unlock", {})
+					# 地图据点坐标（2026-11-28 地图式选关改版）：map_pos = [x, y] 归一化比例
+					# 坐标（相对地图纹理，钳 0~1）；map_unit = 据点代表角色 id（缺省取关卡首个敌方）
+					var mp: Variant = (e as Dictionary).get("map_pos", null)
+					if mp is Array and (mp as Array).size() >= 2:
+						node["map_pos"] = Vector2(clampf(float(mp[0]), 0.0, 1.0),
+							clampf(float(mp[1]), 0.0, 1.0))
+					var mu := str((e as Dictionary).get("map_unit", ""))
+					if mu != "":
+						node["map_unit"] = mu
+				nodes.append(node)
+			else:
+				push_warning("campaign 章节 %s 含空路径节点，已跳过: %s" % [str((ch as Dictionary).get("id", "?")), str(e)])
+		chapters.append({"id": str((ch as Dictionary).get("id", "ch%d" % (chapters.size() + 1))),
+			"name_key": str((ch as Dictionary).get("name_key", "")),
+			"nodes": nodes})
+	var extras: Array = []
+	for e: Variant in d.get("extras", []):
+		if typeof(e) != TYPE_DICTIONARY:
+			push_warning("campaign extras 含非字典条目，已跳过: " + str(e))
+			continue
+		var node := _norm_campaign_node(e)
+		if str(node.get("path", "")) == "":
+			push_warning("campaign extras 含空路径节点，已跳过: " + str(e))
+			continue
+		node["unlock"] = (e as Dictionary).get("unlock", {})
+		extras.append(node)
+	var variants := {}
+	var raw_variants: Variant = d.get("variants", {})
+	if typeof(raw_variants) == TYPE_DICTIONARY:
+		for key: Variant in (raw_variants as Dictionary):
+			var vv: Variant = (raw_variants as Dictionary)[key]
+			if typeof(vv) != TYPE_DICTIONARY:
+				push_warning("campaign variants[%s] 非字典，已跳过" % str(key))
+				continue
+			variants[str(key)] = {
+				"id": str((vv as Dictionary).get("id", "")),
+				"name_key": str((vv as Dictionary).get("name_key", "")),
+				"overrides": (vv as Dictionary).get("overrides", {}),
+				"rewards": _norm_rewards((vv as Dictionary).get("rewards", {})),
+			}
+	return {"version": 2, "chapters": chapters, "extras": extras, "variants": variants}
+
+
+## 战役节点归一：字符串 = 裸路径；字典 = {path, rewards}；其余 = 空路径（调用方跳过）
+func _norm_campaign_node(v: Variant) -> Dictionary:
+	if typeof(v) == TYPE_STRING:
+		return {"path": str(v), "rewards": _norm_rewards({})}
+	if typeof(v) == TYPE_DICTIONARY:
+		return {"path": str((v as Dictionary).get("path", "")),
+			"rewards": _norm_rewards((v as Dictionary).get("rewards", {}))}
+	return {"path": "", "rewards": _norm_rewards({})}
+
+
+## 关卡节点是否解锁（2026-11-27 选关界面）：unlock.clear_all 列出的关卡全部通关才开放；
+## 无 unlock / 非字典 / clear_all 非数组 = 恒开放（主线前三关缺省全开口径）。
+## cleared = progress.cleared_levels（关卡路径数组）。
+static func is_node_unlocked(node: Dictionary, cleared: Array) -> bool:
+	var u: Variant = node.get("unlock", {})
+	if typeof(u) != TYPE_DICTIONARY:
+		return true
+	var need: Variant = (u as Dictionary).get("clear_all", [])
+	if typeof(need) != TYPE_ARRAY:
+		return true
+	for p: Variant in (need as Array):
+		if not cleared.has(str(p)):
+			return false
+	return true
+
+
+## 节点地图坐标（2026-11-28 地图式选关改版）：map_pos = 归一化比例坐标（相对地图纹理）；
+## 缺省按节点序横向均分（0.15~0.85 带，纵向居中）——旧配置（无 map_pos）不炸。
+static func node_map_pos(node: Dictionary, index: int, count: int) -> Vector2:
+	var p: Variant = node.get("map_pos", null)
+	if p is Vector2:
+		return p
+	var x := 0.5 if count <= 1 else 0.15 + 0.7 * float(index) / float(count - 1)
+	return Vector2(x, 0.5)
+
+
+## 奖励定义归一：{"first_clear": [...], "repeat": [...]}；条目清洗为 {type, id, n}（type/id 强制字符串）
+func _norm_rewards(v: Variant) -> Dictionary:
+	var out := {"first_clear": [], "repeat": []}
+	if typeof(v) != TYPE_DICTIONARY:
+		return out
+	for slot: String in ["first_clear", "repeat"]:
+		var raw: Variant = (v as Dictionary).get(slot, [])
+		if typeof(raw) != TYPE_ARRAY:
+			continue
+		for item: Variant in (raw as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				push_warning("rewards.%s 含非字典条目，已跳过: %s" % [slot, str(item)])
+				continue
+			var id := str((item as Dictionary).get("id", ""))
+			var type := str((item as Dictionary).get("type", ""))
+			if type == "" or id == "":
+				push_warning("rewards.%s 条目缺 type/id，已跳过: %s" % [slot, str(item)])
+				continue
+			out[slot].append({"type": type, "id": id,
+				"n": maxi(1, int((item as Dictionary).get("n", 1)))})
+	return out
+
+
+## 查战役节点奖励（2026-11-21）：进度键 = 关卡路径，变体 = "路径#变体id"；
+## 主线章节 → 外传 → 变体依次查，返回归一 rewards（查不到 = 两档空数组，大部分节点无奖励）。
+## 每局胜利结算只调一次，直读文件不加缓存（CatalogDB 无状态纪律）；
+## path 缺省真实战役配置；测试可传 fixture 路径（纪律 #29：输入钉死）
+func load_rewards(progress_key: String, path := CAMPAIGN_PATH) -> Dictionary:
+	var model := load_campaign_model(path)
+	for ch: Dictionary in model.get("chapters", []):
+		for node: Dictionary in ch.get("nodes", []):
+			if str(node.get("path", "")) == progress_key:
+				return node.get("rewards", _norm_rewards({}))
+	for node: Dictionary in model.get("extras", []):
+		if str(node.get("path", "")) == progress_key:
+			return node.get("rewards", _norm_rewards({}))
+	var variants: Dictionary = model.get("variants", {})
+	if variants.has(progress_key):
+		return (variants[progress_key] as Dictionary).get("rewards", _norm_rewards({}))
+	return _norm_rewards({})
+
+
 ## 战役选关（阶段 5a）：debug_override 非空为调试覆盖直接用；
-## 否则选 cleared 之外的第一关，全部通关则回第一关（all_cleared=true，提示文案由调用方追加）
-func pick_level_path(debug_override: String, cleared: Array) -> Dictionary:
+## 否则选 cleared 之外的第一关，全部通关则回第一关（all_cleared=true，提示文案由调用方追加）。
+## path 缺省真实战役配置；测试可传 fixture 路径（纪律 #29：输入钉死）
+func pick_level_path(debug_override: String, cleared: Array, path := CAMPAIGN_PATH) -> Dictionary:
 	if debug_override != "":
 		return {"path": debug_override, "all_cleared": false}
-	var levels := load_campaign()
+	var levels := load_campaign(path)
 	for p: String in levels:
 		if not cleared.has(p):
 			return {"path": p, "all_cleared": false}

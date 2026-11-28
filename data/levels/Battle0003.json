@@ -1,0 +1,75 @@
+{
+  "ai_profile": "standard",
+  "challenges": [
+    {
+      "id": "star_no_death",
+      "type": "no_death"
+    }
+  ],
+  "name": "技巧",
+  "objectives": {
+    "defeat": "我方全灭",
+    "must_survive": [],
+    "turn_limit": 4,
+    "victory": "敌方全灭"
+  },
+  "scenes": [
+    "res://assets/scenes/林间小路.json"
+  ],
+  "units": [
+    {
+      "character": "chr_sword_warden",
+      "dir": "left",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 6.0,
+      "y": 5.0
+    },
+    {
+      "character": "chr_sword_warden",
+      "dir": "left",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 6.0,
+      "y": 6.0
+    },
+    {
+      "character": "chr_heavy_guard",
+      "dir": "left",
+      "level": 1,
+      "scene": 0.0,
+      "size": 1,
+      "team": "enemy",
+      "x": 10,
+      "y": 8
+    },
+    {
+      "character": "chr_bow_soldier",
+      "dir": "left",
+      "level": 1,
+      "scene": 0.0,
+      "size": 1,
+      "team": "enemy",
+      "x": 11,
+      "y": 7
+    },
+    {
+      "character": "chr_imperial_guard",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "player",
+      "x": 3.0,
+      "y": 5.0
+    },
+    {
+      "character": "chr_white_strategist",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "player",
+      "x": 3.0,
+      "y": 6.0
+    }
+  ]
+}

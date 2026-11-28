@@ -1,0 +1,50 @@
+{
+  "background": {
+    "path": "res://assets/maps/Map0003.png",
+    "region": [
+      0.0,
+      0.0,
+      5504.0,
+      3072.0
+    ]
+  },
+  "cell_size": 64.0,
+  "grid_height": 10.0,
+  "grid_width": 16.0,
+  "name": "旷野",
+  "terrains": {
+    "0,0": "obstacle",
+    "0,1": "obstacle",
+    "0,2": "obstacle",
+    "0,3": "obstacle",
+    "1,0": "obstacle",
+    "1,1": "obstacle",
+    "1,2": "obstacle",
+    "10,5": "obstacle",
+    "10,6": "obstacle",
+    "10,7": "obstacle",
+    "2,0": "obstacle",
+    "2,1": "obstacle",
+    "2,2": "obstacle",
+    "3,0": "obstacle",
+    "3,1": "obstacle",
+    "4,0": "obstacle",
+    "4,1": "obstacle",
+    "5,0": "obstacle",
+    "5,1": "obstacle",
+    "5,6": "obstacle",
+    "6,0": "obstacle",
+    "6,5": "obstacle",
+    "6,6": "obstacle",
+    "6,7": "obstacle",
+    "7,5": "obstacle",
+    "7,6": "obstacle",
+    "7,7": "obstacle",
+    "8,5": "obstacle",
+    "8,6": "obstacle",
+    "8,7": "obstacle",
+    "9,5": "obstacle",
+    "9,6": "obstacle",
+    "9,7": "obstacle"
+  }
+}

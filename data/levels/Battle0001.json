@@ -1,0 +1,66 @@
+{
+  "challenges": [
+    {
+      "id": "star_turns",
+      "turns": 2,
+      "type": "turn_limit"
+    }
+  ],
+  "name": "冲锋",
+  "objectives": {
+    "defeat": "我方全灭",
+    "must_survive": [],
+    "turn_limit": 4,
+    "victory": "敌方全灭"
+  },
+  "scenes": [
+    "res://assets/scenes/BattleSence0001_scene.json"
+  ],
+  "units": [
+    {
+      "character": "chr_yulin_heavy_cavalry",
+      "dir": "right",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "player",
+      "x": 5.0,
+      "y": 2.0
+    },
+    {
+      "character": "chr_xiqiang_light_cavalry",
+      "dir": "right",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "player",
+      "x": 4.0,
+      "y": 3.0
+    },
+    {
+      "character": "chr_tactician_fire",
+      "dir": "left",
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 9,
+      "y": 2
+    },
+    {
+      "character": "chr_bow_soldier",
+      "dir": "left",
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 11,
+      "y": 2
+    },
+    {
+      "character": "chr_heavy_guard",
+      "dir": "left",
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 9,
+      "y": 3
+    }
+  ]
+}

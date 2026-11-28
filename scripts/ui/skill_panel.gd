@@ -20,7 +20,7 @@ var icon_db: IconDB
 
 # 右区留白内边距（显示像素；右区木面无槽位，内容离框边距）
 # 右边距 30→26：4 列 × 140 + 3×8 = 584 ≤ 587.6（净宽 651.6−38−26）恰好容纳；下边距 22 收纵向预算
-const INSET := Vector4(38, 30, 26, 22)   # 左 上 右 下
+const INSET := Vector4(38, 64, 26, 22)   # 左 上 右 下
 # 技能单元（minimap_frame 原图 822×662，圆/铭牌相对位置实测自原图像素）
 # 2026-11-20 整体放大 1.3×（108→140 / 92→120，字号同步；1.5× 实机过大回调）
 const CELL_W := 140                       # frame 显示宽（1080p px）
@@ -481,6 +481,29 @@ func _collect_unit_passives(u: Unit) -> Array:
 			"desc": CharacterStatusPanel._fill_desc_params(str(tdef.get("desc", "")), tdef),
 			"icon": str(raw.get("icon", ""))})
 	return out
+
+
+## 竖排节标题条（RAIL_X/RAIL_W 留白条带内）：CJK 逐字换行成一列 + 暗底衬条；尺寸/锚点由调用方自理
+func _mk_rail(text: String) -> PanelContainer:
+	var rail := PanelContainer.new()
+	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.10, 0.11, 0.10, 0.78)
+	st.set_corner_radius_all(UITheme.RADIUS_BADGE)
+	rail.add_theme_stylebox_override("panel", st)
+	var l := Label.new()
+	# CJK 逐字换行成竖排（comment 口径：竖排条「主动」「被动」）
+	var vertical: Array = []
+	for i in text.length():
+		vertical.append(text[i])
+	l.text = "\n".join(vertical)
+	l.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	l.add_theme_color_override("font_color", COLOR_HEAD)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rail.add_child(l)
+	return rail
 
 
 func _mk_label(text: String, size: int, color: Color) -> Label:

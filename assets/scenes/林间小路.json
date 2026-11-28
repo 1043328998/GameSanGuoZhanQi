@@ -2,15 +2,15 @@
   "background": {
     "path": "res://assets/maps/Road03.png",
     "region": [
-      192,
-      0,
-      5120,
-      3072
+      192.0,
+      0.0,
+      5120.0,
+      3072.0
     ]
   },
-  "cell_size": 64,
-  "grid_height": 12,
-  "grid_width": 20,
+  "cell_size": 64.0,
+  "grid_height": 12.0,
+  "grid_width": 20.0,
   "name": "林间小路",
   "terrains": {
     "0,0": "obstacle",

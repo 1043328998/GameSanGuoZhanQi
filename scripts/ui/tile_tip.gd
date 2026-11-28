@@ -97,6 +97,26 @@ func _fill(cell: Vector2i) -> void:
 		var team_color := UITheme.COLOR_TEAM_PLAYER if u.team == Main.TEAM_PLAYER else UITheme.COLOR_TEAM_ENEMY
 		var team := tr.plain("drawer.team.player") if u.team == Main.TEAM_PLAYER else tr.plain("drawer.team.enemy")
 		_add_line(tr.plain("terrain.unit.line", {"name": u.unit_name, "team": team}), team_color)
+		# 敌方 AI 类型标签（2026-11-27）：非默认类型才标注，default 不显示免噪音；
+		# 设了回合数则附剩余回合计数（全局回合口径，与 ai_controller 到期判定同源）
+		var ai_label := _ai_label(u, tr)
+		if ai_label != "":
+			_add_line(ai_label, Color(1.0, 0.75, 0.4))
+
+
+## 敌方单位 AI 状态签：玩家单位 / default / 未知类型 → 空串不显示；
+## 有回合数 → "坚守原地（2）"；无回合数 → "炮台"（2026-11-28 与信息抽屉同口径简化）
+func _ai_label(u: Unit, tr: TextDB) -> String:
+	if u.team == Main.TEAM_PLAYER:
+		return ""
+	var key := "ai.type.%s" % u.ai_type
+	if u.ai_type == "" or u.ai_type == "default" or not tr.has(key):
+		return ""
+	var tname := tr.plain(key)
+	if u.ai_turns > 0 and main.game_manager != null:
+		var remain: int = maxi(0, u.ai_start_turn + u.ai_turns - main.game_manager.turn_no)
+		return tr.plain("ai.line_turns", {"type": tname, "n": remain})
+	return tr.plain("ai.line", {"type": tname})
 
 
 func _add_line(text: String, color: Color) -> void:

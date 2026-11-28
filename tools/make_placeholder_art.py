@@ -278,8 +278,9 @@ def icon_color(category: str, icon_id: str):
 
 
 def _stat_glyph(d: ImageDraw.ImageDraw, stat_id: str):
-    """属性五枚象形符（深 0.12,0.09,0.04 同文字色），无字体依赖：
-    atk 交叉双剑 / def 盾 / technique 四角星 / move 右箭头 / range 同心靶。"""
+    """属性象形符（深 0.12,0.09,0.04 同文字色），无字体依赖：
+    atk 交叉双剑 / def 盾 / technique 四角星 / move 右箭头 / range 同心靶 /
+    hp_regen 医疗十字（生命恢复）/ mp_regen 水滴（法力恢复，2026-11-28 补两恢复槽）。"""
     dark = (31, 23, 10)
     if stat_id == "atk":  # 双剑交叉（两条加粗对角线）
         for t in range(9, 23):
@@ -292,6 +293,12 @@ def _stat_glyph(d: ImageDraw.ImageDraw, stat_id: str):
         d.polygon([(16, 4), (19, 13), (28, 16), (19, 19), (16, 28), (13, 19), (4, 16), (13, 13)], fill=dark)
     elif stat_id == "move":  # 右箭头（移动）
         d.polygon([(6, 13), (20, 13), (20, 8), (27, 16), (20, 24), (20, 19), (6, 19)], fill=dark)
+    elif stat_id == "hp_regen":  # 医疗十字（生命恢复，粗加号）
+        d.rectangle([13, 7, 18, 25], fill=dark)
+        d.rectangle([7, 13, 24, 18], fill=dark)
+    elif stat_id == "mp_regen":  # 水滴（法力恢复：尖顶 + 圆底）
+        d.polygon([(16, 6), (21, 15), (11, 15)], fill=dark)
+        d.ellipse([9, 13, 23, 27], fill=dark)
     else:  # range 同心靶（射程）
         d.ellipse([8, 8, 24, 24], outline=dark)
         d.ellipse([12, 12, 20, 20], outline=dark)
@@ -336,7 +343,7 @@ def make_icons():
         border = ICON_BORDER["debuff"] if is_debuff else ICON_BORDER["buff"]
         _draw_icon("buffs", b["id"], lambda d, deb: _buff_glyph(d, deb), border, out, is_debuff)
         made.append(out)
-    for sid in ("atk", "def", "technique", "move", "range"):
+    for sid in ("atk", "def", "technique", "move", "range", "hp_regen", "mp_regen"):
         out = ICON_DIR / "stats" / f"{sid}.png"
         _draw_icon("stats", sid, lambda d, s=sid: _stat_glyph(d, s), None, out)
         made.append(out)

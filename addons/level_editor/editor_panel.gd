@@ -12,6 +12,8 @@ extends VBoxContainer
 const LevelData = preload("res://addons/level_editor/level_data.gd")
 const SceneData = preload("res://addons/level_editor/scene_data.gd")
 const LevelCanvas = preload("res://addons/level_editor/level_canvas.gd")
+const EventSection = preload("res://addons/level_editor/event_section.gd")
+const DialogSection = preload("res://addons/level_editor/dialog_section.gd")
 
 # 文档类型：level = 关卡 JSON（levels/）；scene = 场景 JSON（assets/scenes/）
 var doc_type := "level"
@@ -62,6 +64,20 @@ var _obj_row: HBoxContainer
 var _obj_victory: LineEdit
 var _obj_defeat: LineEdit
 var _obj_limit: SpinBox
+# 胜利类型行（objectives v2，2026-11-21）：机器判定 win.type + 参数控件（按类型显隐）
+var _obj_win_row: HBoxContainer
+var _obj_win_type: OptionButton
+var _obj_win_refs: LineEdit       # kill_units：锚点 id，逗号分隔
+var _obj_win_turns: SpinBox       # survive_turns：坚守回合数
+var _obj_win_cells: LineEdit      # reach_cell：目标格 "x,y;x,y"
+var _obj_win_all: OptionButton    # reach_cell：全部占据 / 任一抵达
+# 战役行（2026-11-21 批次）：登记到 campaign.json（末章，幂等）+ 本关奖励角色编辑（直写 campaign.json）
+var _campaign_row: HBoxContainer
+var _campaign_register_btn: Button
+var _campaign_state: Label
+var _auto_register_check: CheckButton  # 「保存时自动登记」开关：勾选后保存成功即登记（幂等），状态存 EditorSettings
+var _reward_first: LineEdit       # 首通奖励：角色 id，逗号分隔
+var _reward_repeat: LineEdit      # 重刷奖励：角色 id，逗号分隔
 var _scene_row: HBoxContainer      # 场景引用列表条（关卡页）：页签 + 添加/移除
 var _scene_opt: OptionButton
 var _bg_dlg: FileDialog
@@ -84,12 +100,29 @@ var _ins_team: OptionButton
 var _ins_level: SpinBox
 var _ins_size: OptionButton
 var _ins_dir: OptionButton
+var _ins_ref: LineEdit       # 关卡内唯一锚点 id（objectives v2 kill_units 定位用，空 = 省键）
+# 单角色 AI 行（2026-11-26 AI 类型批次）：精确到单位的敌方 AI 配置，写入单位 "ai" 段
+#（type/point/turns；全缺省 = 删键省存，与 dir/ref 同惯例。无 radius：警戒区恒 = 自身危险区）
+var _ins_ai_row: HFlowContainer    # 单角色 AI 行（HFlow：整行 min 宽 = 最宽子控件，避免行宽撑爆 dock 列宽）
+var _ins_ai_type: OptionButton
+var _ins_ai_pt_box: HBoxContainer   # 目标点 x/y 组（坚守/前进可见；-1 = 未设置）
+var _ins_ai_x: SpinBox
+var _ins_ai_y: SpinBox
+var _ins_ai_turns: SpinBox          # 生效回合数（全局回合计；0 = 永久，全类型可用）
+# AI 总览（2026-11-27 批次）：当前场景敌方单位 AI 配置一览——非默认配置琥珀高亮、
+# 缺目标点/目标点不可停留标红；点行跳「选择」模式并选中该单位（检查器直达改配置）
+var _ai_sum_row: VBoxContainer
+var _ai_sum_toggle: Button
+var _ai_sum_list: ItemList
+var _ai_sum_open := false
 var _ins_x: SpinBox
 var _ins_y: SpinBox
 # 视角/布阵行（关卡页，camera/deploy 模式可见；2026-11-15 批次）
 var _camera_row: HBoxContainer     # 视角行：当前中心坐标 + 清除
 var _camera_label: Label
 var _deploy_bar: VBoxContainer     # 布阵配置条：启用/上限/角色池/子工具
+var _ev_scroll: ScrollContainer    # 事件编辑区滚动壳（2026-11-28 关卡事件二期收尾）
+var _ev_section: VBoxContainer     # 事件编辑区本体（EventSection）
 var _deploy_enable: CheckBox
 var _deploy_cap: SpinBox
 var _deploy_cap_warn: Label
@@ -259,6 +292,11 @@ func _build_ui() -> void:
 		b.text = spec[0]
 		b.pressed.connect(spec[1])
 		bar.add_child(b)
+	# 对话表编辑页（2026-11-28 三期）：弹窗自治（自带保存/重载），不占文档流
+	var dlg_btn := Button.new()
+	dlg_btn.text = "对话表"
+	dlg_btn.pressed.connect(_on_dialog_table_pressed)
+	bar.add_child(dlg_btn)
 	# 文档类型页签（关卡/场景）：分层后两类 JSON 各归其位，编辑器双页签编辑
 	_doc_opt = OptionButton.new()
 	for spec: Array in [["level", "关卡"], ["scene", "场景"]]:
@@ -323,6 +361,85 @@ func _build_ui() -> void:
 	_profile_box.add_child(_profile_opt)
 	_obj_row.add_child(_profile_box)
 	add_child(_obj_row)
+	# 胜利类型行（objectives v2，2026-11-21）：win.type 机器判定 + 按类型显隐的参数控件；
+	# 展示层文案仍在上一行「胜利」文本框（victory 键），二者分离不互相覆盖
+	_obj_win_row = HBoxContainer.new()
+	_obj_win_row.add_child(_mk_label("胜利类型"))
+	_obj_win_type = OptionButton.new()
+	for spec: Array in [["eliminate_all", "歼灭所有敌人"], ["kill_units", "击杀指定单位"],
+			["survive_turns", "坚守回合"], ["reach_cell", "抵达目标格"]]:
+		_obj_win_type.add_item(spec[1])
+		_obj_win_type.set_item_metadata(_obj_win_type.item_count - 1, spec[0])
+	_obj_win_type.item_selected.connect(_on_obj_win_type_selected)
+	_obj_win_row.add_child(_obj_win_type)
+	_obj_win_refs = LineEdit.new()
+	_obj_win_refs.custom_minimum_size.x = 90
+	_obj_win_refs.placeholder_text = "锚点id,逗号分隔"
+	_obj_win_refs.tooltip_text = "kill_units：要击杀的单位锚点（单位检查器 ref 字段），至少一个"
+	_obj_win_refs.text_changed.connect(func(_t: String) -> void: _commit_win_from_fields())
+	_obj_win_row.add_child(_obj_win_refs)
+	_obj_win_turns = SpinBox.new()
+	_obj_win_turns.min_value = 1
+	_obj_win_turns.max_value = 99
+	_obj_win_turns.prefix = "坚守 "
+	_obj_win_turns.suffix = " 回合"
+	_obj_win_turns.tooltip_text = "survive_turns：撑满 N 个完整敌我轮次即胜（进入第 N+1 回合判定）"
+	_obj_win_turns.value_changed.connect(func(_v: float) -> void: _commit_win_from_fields())
+	_obj_win_row.add_child(_obj_win_turns)
+	_obj_win_cells = LineEdit.new()
+	_obj_win_cells.custom_minimum_size.x = 80
+	_obj_win_cells.placeholder_text = "x,y;x,y"
+	_obj_win_cells.tooltip_text = "reach_cell：目标格列表，分号分隔"
+	_obj_win_cells.text_changed.connect(func(_t: String) -> void: _commit_win_from_fields())
+	_obj_win_row.add_child(_obj_win_cells)
+	_obj_win_all = OptionButton.new()
+	_obj_win_all.add_item("全占满")
+	_obj_win_all.add_item("任一抵达")
+	_obj_win_all.item_selected.connect(func(_i: int) -> void: _commit_win_from_fields())
+	_obj_win_row.add_child(_obj_win_all)
+	add_child(_obj_win_row)
+	# 战役行（2026-11-21 批次）：登记 + 奖励角色编辑。奖励归 campaign.json 所有，
+	# 编辑直写该文件（不经关卡 dirty 流）；item/currency 端口预留条目不在此呈现（手改 JSON）
+	_campaign_row = HBoxContainer.new()
+	_campaign_row.add_child(_mk_label("战役"))
+	_campaign_register_btn = Button.new()
+	_campaign_register_btn.text = "登记到战役"
+	_campaign_register_btn.tooltip_text = "把关卡路径追加到 campaign.json 末章（幂等；v1 旧格式自动升级 v2）"
+	_campaign_register_btn.pressed.connect(_on_campaign_register)
+	_campaign_row.add_child(_campaign_register_btn)
+	_campaign_state = Label.new()
+	_campaign_row.add_child(_campaign_state)
+	_auto_register_check = CheckButton.new()
+	_auto_register_check.text = "保存时自动登记"
+	_auto_register_check.tooltip_text = "勾选后：保存关卡成功即自动登记到 campaign.json 末章（幂等，已登记不重复写）；勾选状态记忆在编辑器设置里"
+	# 编辑器设置只在编辑器进程内可用：headless 测试（-s SceneTree）实例化本面板时
+	# EditorInterface.get_editor_settings 不存在，会让 _ready 中途抛错、整面板不可用
+	# （campaign 行 2026-11-21 批次实报：facing/画布用例全部静默中断）。守卫后开关缺省关，
+	# 编辑器内行为不变
+	var ers: EditorSettings = EditorInterface.get_editor_settings() if Engine.is_editor_hint() else null
+	if ers != null and ers.has_setting("level_editor/auto_register_on_save"):
+		_auto_register_check.button_pressed = bool(ers.get_setting("level_editor/auto_register_on_save"))
+	_auto_register_check.toggled.connect(func(on: bool) -> void:
+		if Engine.is_editor_hint():
+			EditorInterface.get_editor_settings().set_setting("level_editor/auto_register_on_save", on))
+	_campaign_row.add_child(_auto_register_check)
+	_campaign_row.add_child(_mk_label("首通奖励"))
+	_reward_first = LineEdit.new()
+	_reward_first.custom_minimum_size.x = 80
+	_reward_first.placeholder_text = "角色id,逗号分隔"
+	_reward_first.tooltip_text = "首通一次性奖励（character 类，直写 campaign.json；留空清空该档）"
+	_reward_first.focus_exited.connect(func() -> void: _on_reward_commit())
+	_reward_first.text_submitted.connect(func(_t: String) -> void: _on_reward_commit())
+	_campaign_row.add_child(_reward_first)
+	_campaign_row.add_child(_mk_label("重刷奖励"))
+	_reward_repeat = LineEdit.new()
+	_reward_repeat.custom_minimum_size.x = 80
+	_reward_repeat.placeholder_text = "角色id,逗号分隔"
+	_reward_repeat.tooltip_text = "每次通关奖励（character 类，直写 campaign.json；留空清空该档）"
+	_reward_repeat.focus_exited.connect(func() -> void: _on_reward_commit())
+	_reward_repeat.text_submitted.connect(func(_t: String) -> void: _on_reward_commit())
+	_campaign_row.add_child(_reward_repeat)
+	add_child(_campaign_row)
 	_bg_dlg = FileDialog.new()
 	_bg_dlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_bg_dlg.access = FileDialog.ACCESS_RESOURCES
@@ -413,6 +530,8 @@ func _build_ui() -> void:
 	_build_inspector()
 	_build_camera_row()
 	_build_deploy_bar()
+	_build_ai_summary()
+	_build_event_section()
 	# 画布
 	canvas = LevelCanvas.new()
 	canvas.size_flags_vertical = SIZE_EXPAND_FILL
@@ -426,6 +545,7 @@ func _build_ui() -> void:
 	canvas.camera_set_requested.connect(_on_camera_set)
 	canvas.camera_clear_requested.connect(_on_camera_clear)
 	canvas.deploy_click_requested.connect(_on_deploy_click)
+	canvas.event_cell_clicked.connect(_on_event_cell_clicked)
 	# 角色引用单位的显示名归面板解析（画布纯视图不持目录）
 	canvas.unit_display = func(u: Dictionary) -> Dictionary:
 		var rid := str(u.get("character", ""))
@@ -436,7 +556,7 @@ func _build_ui() -> void:
 		return {"name": str(u.get("name", u.get("class", "?"))), "team": str(u.get("team", "player"))}
 	add_child(canvas)
 	# 检查器挂在 canvas 之后（VBox 底部侧）：显隐只改 canvas 底边余量，画布原点/棋盘格不动，
-	# 根治“点选单位/空格（select 模式取消选中）时检查器显隐把画布顶得上下跳”（2026-11-27 实报）
+	# 根治"点选单位/空格（select 模式取消选中）时检查器显隐把画布顶得上下跳"（2026-11-27 实报）
 	add_child(_inspector)
 	# 尺寸行（场景页）
 	_size_row = HBoxContainer.new()
@@ -570,12 +690,13 @@ func _build_inspector() -> void:
 	_ins_team.item_selected.connect(func(_i: int) -> void: _apply_inspector())
 	row1.add_child(_ins_team)
 	_inspector.add_child(row1)
-	var row2 := HFlowContainer.new()   # 同上：等级/体型/朝向/锚点/删除 横排累加 min 宽会顶宽 dock
+	var row2 := HFlowContainer.new()   # 同上：等级/体型/朝向/锚点/删除 共 12 个子控件，横排累加 min 宽约 700px 会顶宽 dock
 	row2.add_child(_mk_label("等级"))
 	_ins_level = SpinBox.new()
 	_ins_level.min_value = 1
 	_ins_level.max_value = 20
 	_ins_level.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_wire_spin_focus_commit(_ins_level)  # 同失焦提交口径（2026-11-27）
 	row2.add_child(_ins_level)
 	row2.add_child(_mk_label("体型"))
 	_ins_size = _mk_size_opt()
@@ -585,6 +706,13 @@ func _build_inspector() -> void:
 	_ins_dir = _mk_dir_opt()
 	_ins_dir.item_selected.connect(func(_i: int) -> void: _apply_inspector())
 	row2.add_child(_ins_dir)
+	row2.add_child(_mk_label("ref"))
+	_ins_ref = LineEdit.new()
+	_ins_ref.custom_minimum_size.x = 55
+	_ins_ref.placeholder_text = "锚点"
+	_ins_ref.tooltip_text = "关卡内唯一锚点 id（胜利类型=击杀指定单位 时的定位键），留空 = 普通单位"
+	_ins_ref.text_changed.connect(func(_t: String) -> void: _apply_inspector())
+	row2.add_child(_ins_ref)
 	row2.add_child(_mk_label("锚点"))
 	_ins_x = SpinBox.new()
 	_ins_x.min_value = 0
@@ -604,8 +732,62 @@ func _build_inspector() -> void:
 	del_btn.pressed.connect(_on_delete_selected)
 	row2.add_child(del_btn)
 	_inspector.add_child(row2)
+	# ---- 单角色 AI 行（2026-11-26 AI 类型批次）：整行仅敌方单位可见 ----
+	_ins_ai_row = HFlowContainer.new()   # 同上：AI 行敌方/玩家切换显隐时不再顶宽 dock
+	_ins_ai_row.add_child(_mk_label("AI"))
+	_ins_ai_type = OptionButton.new()
+	for spec: Array in [["default", "默认"], ["hold", "坚守原地"], ["advance", "向目标点移动"],
+			["turret", "炮台"], ["alert", "警戒"]]:
+		_ins_ai_type.add_item(spec[1])
+		_ins_ai_type.set_item_metadata(_ins_ai_type.item_count - 1, spec[0])
+	_ins_ai_type.tooltip_text = "坚守/前进需配目标点（-1 = 未设置，退化为炮台/默认）；警戒触发区 = 自身危险区（与画面危险区显示一致）；回合 0 = 永久，到期自动转默认"
+	# 换类型先写回（按旧类型口径收集字段）再刷显隐，避免残留 point 被下一类型误收
+	_ins_ai_type.item_selected.connect(func(_i: int) -> void:
+		_apply_inspector()
+		_refresh_ai_row_ui())
+	_ins_ai_row.add_child(_ins_ai_type)
+	_ins_ai_pt_box = HBoxContainer.new()
+	_ins_ai_pt_box.add_child(_mk_label("目标点"))
+	_ins_ai_x = _mk_coord_spin("x ")
+	_ins_ai_x.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_ins_ai_pt_box.add_child(_ins_ai_x)
+	_ins_ai_y = _mk_coord_spin("y ")
+	_ins_ai_y.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_ins_ai_pt_box.add_child(_ins_ai_y)
+	_ins_ai_row.add_child(_ins_ai_pt_box)
+	_ins_ai_row.add_child(_mk_label("回合"))
+	_ins_ai_turns = SpinBox.new()
+	_ins_ai_turns.min_value = 0
+	_ins_ai_turns.max_value = 99
+	_ins_ai_turns.tooltip_text = "生效回合数（全局回合计），0 = 永久；到期自动转默认"
+	_ins_ai_turns.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_ins_ai_row.add_child(_ins_ai_turns)
+	# 失焦提交（2026-11-27 实报修复）：引擎 SpinBox 只认 Enter 提交，点击别处静默丢输入
+	_wire_spin_focus_commit(_ins_ai_x)
+	_wire_spin_focus_commit(_ins_ai_y)
+	_wire_spin_focus_commit(_ins_ai_turns)
+	_inspector.add_child(_ins_ai_row)
 	_inspector.visible = false
 	# 注意：此处不 add_child——挂到 VBox 的顺序在 _build_ui 里紧随 canvas 之后（见该处注释）
+
+
+## SpinBox 失焦提交：引擎行为 = 行内文本仅 Enter 提交，失焦静默丢弃（2026-11-27 实报：
+## 输入回合数后点别处即复原，被迫每改一次按一次 Enter）——失焦时手动把文本写回 value，
+## 值相同不触发 value_changed，天然无副作用
+func _wire_spin_focus_commit(s: SpinBox) -> void:
+	var le := s.get_line_edit()
+	le.focus_exited.connect(func() -> void:
+		s.value = le.text.to_float())
+
+
+## AI 目标点坐标 SpinBox（-1 = 未设置语义）
+func _mk_coord_spin(prefix: String) -> SpinBox:
+	var s := SpinBox.new()
+	s.min_value = -1
+	s.max_value = 99
+	s.prefix = prefix
+	s.tooltip_text = "-1 = 未设置"
+	return s
 
 
 ## 视角行（camera 模式可见，关卡页）：当前中心格坐标 + 清除（右键同效）
@@ -729,6 +911,81 @@ func _build_deploy_bar() -> void:
 	_apply_deploy_tool_ui()
 
 
+## AI 总览条（2026-11-27 批次，关卡页常驻）：折叠按钮 + 列表；构建后内容经 _refresh_ai_summary 填
+## 事件编辑区（2026-11-28 关卡事件二期收尾，方案 §5）：events 段可视化编辑。
+## 挂 ScrollContainer 滚动壳（条目深时可滚）；可见性同 camera/deploy 由模式流管理。
+## 对话表编辑弹窗（2026-11-28 三期）：首次点击懒构建；Window 关闭 = 隐藏（编辑态保留，
+## 未保存修改在窗内状态行提示，重载有丢弃确认）。与关卡文档流完全无关，不占 dirty。
+var _dlg_window: Window = null
+var _dlg_section: DialogSection = null
+
+
+func _on_dialog_table_pressed() -> void:
+	if _dlg_window == null:
+		_dlg_window = Window.new()
+		_dlg_window.title = "对话表编辑（data/dialogs.json）"
+		_dlg_window.size = Vector2i(560, 540)
+		_dlg_window.close_requested.connect(func() -> void: _dlg_window.hide())
+		var sc := ScrollContainer.new()
+		sc.size_flags_horizontal = SIZE_EXPAND_FILL
+		sc.size_flags_vertical = SIZE_EXPAND_FILL
+		_dlg_section = DialogSection.new()
+		_dlg_section.size_flags_horizontal = SIZE_EXPAND_FILL
+		sc.add_child(_dlg_section)
+		_dlg_window.add_child(sc)
+		add_child(_dlg_window)
+	_dlg_section.refresh()  # 未改动才从盘重载；有改动保留现场
+	_dlg_window.popup_centered()
+
+
+func _build_event_section() -> void:
+	_ev_scroll = ScrollContainer.new()
+	_ev_scroll.name = "EventScroll"
+	_ev_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	_ev_section = EventSection.new()
+	_ev_section.size_flags_horizontal = SIZE_EXPAND_FILL
+	_ev_section.setup(
+		func() -> Dictionary: return data.doc if data != null else {},
+		func() -> void: _mark_dirty(),
+		func(t: String) -> void: _set_msg(t),
+		func() -> Array:
+			var out: Array = []
+			for c: Variant in _characters:
+				if typeof(c) == TYPE_DICTIONARY and str((c as Dictionary).get("id", "")) != "":
+					out.append(str((c as Dictionary)["id"]))
+			return out,
+		func() -> Array:
+			var out: Array = []
+			for c: Variant in _classes:
+				if typeof(c) == TYPE_DICTIONARY and str((c as Dictionary).get("id", "")) != "":
+					out.append(str((c as Dictionary)["id"]))
+			return out)
+	_ev_scroll.add_child(_ev_section)
+	_ev_scroll.visible = false
+	add_child(_ev_scroll)
+
+
+func _build_ai_summary() -> void:
+	_ai_sum_row = VBoxContainer.new()
+	_ai_sum_row.name = "AiSummaryRow"
+	_ai_sum_toggle = Button.new()
+	_ai_sum_toggle.text = "AI 总览"
+	_ai_sum_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ai_sum_toggle.tooltip_text = "当前场景敌方单位 AI 配置一览；红 = 配置有误（缺目标点/目标点不可停留）；点行选中该单位"
+	_ai_sum_toggle.pressed.connect(func() -> void:
+		_ai_sum_open = not _ai_sum_open
+		_refresh_ai_summary())
+	_ai_sum_row.add_child(_ai_sum_toggle)
+	_ai_sum_list = ItemList.new()
+	_ai_sum_list.custom_minimum_size = Vector2(0, 140)
+	_ai_sum_list.size_flags_vertical = SIZE_EXPAND_FILL
+	_ai_sum_list.allow_reselect = true
+	_ai_sum_list.item_selected.connect(_on_ai_sum_selected)
+	_ai_sum_list.visible = false
+	_ai_sum_row.add_child(_ai_sum_list)
+	add_child(_ai_sum_row)
+
+
 # ---------------- 文档绑定（关卡页 / 场景页） ----------------
 
 func _bind_level(d: RefCounted, path: String) -> void:
@@ -744,6 +1001,8 @@ func _bind_level(d: RefCounted, path: String) -> void:
 	_obj_victory.text = str(obj.get("victory", ""))
 	_obj_defeat.text = str(obj.get("defeat", ""))
 	_obj_limit.value = int(obj.get("turn_limit", 0))
+	_refresh_win_ui()
+	_refresh_campaign_ui()
 	_refresh_scene_tabs()
 	_refresh_camera_label()
 	_refresh_deploy_ui()
@@ -802,6 +1061,16 @@ func _refresh_scene_tabs() -> void:
 
 # ---------------- 页签切换与可见性 ----------------
 
+## 弹窗被「返回关卡页」与「移除场景」复用：弹出前清空旧连接。
+## ONE_SHOT 连接只有信号真正触发才断开（如按取消后 confirmed 仍残留），
+## 不清空会导致再次 connect 时报 "Signal is already connected"。
+func _reset_remove_scene_dlg_connections() -> void:
+	for cb: Dictionary in _remove_scene_dlg.confirmed.get_connections():
+		_remove_scene_dlg.confirmed.disconnect(cb.callable)
+	for cb: Dictionary in _remove_scene_dlg.canceled.get_connections():
+		_remove_scene_dlg.canceled.disconnect(cb.callable)
+
+
 func _on_doc_type_selected(i: int) -> void:
 	if _doc_opt == null or i < 0 or i >= _doc_opt.item_count:
 		return
@@ -814,6 +1083,7 @@ func _on_doc_type_selected(i: int) -> void:
 		_remove_scene_label.text = "场景有未保存修改。\n确定 = 保存并返回关卡页；取消 = 留在场景页。"
 		# 复用确认弹窗：文案按本次语义替换
 		_remove_scene_dlg.title = "返回关卡页"
+		_reset_remove_scene_dlg_connections()
 		_remove_scene_dlg.confirmed.connect(_on_leave_scene_save_confirmed, CONNECT_ONE_SHOT)
 		_remove_scene_dlg.canceled.connect(_on_leave_scene_save_canceled, CONNECT_ONE_SHOT)
 		_remove_scene_dlg.popup_centered()
@@ -878,7 +1148,7 @@ func _switch_doc_type(t: String) -> void:
 func _rebuild_mode_opt() -> void:
 	_mode_opt.clear()
 	var specs: Array = [["place", "单位放置"], ["select", "选择/迁移"],
-		["camera", "视角"], ["deploy", "布阵"]] if doc_type == "level" \
+		["camera", "视角"], ["deploy", "布阵"], ["events", "事件"]] if doc_type == "level" \
 		else [["paint", "地形笔刷"], ["bg", "背景取景"]]
 	for spec: Array in specs:
 		_mode_opt.add_item(spec[1])
@@ -894,14 +1164,21 @@ func _apply_doc_type_ui() -> void:
 	_brush_row.visible = is_scene
 	_size_row.visible = is_scene
 	_obj_row.visible = not is_scene
+	_obj_win_row.visible = not is_scene
+	_campaign_row.visible = not is_scene
 	_profile_box.visible = not is_scene
 	_scene_row.visible = not is_scene
+	_ai_sum_row.visible = not is_scene
 	# 单位面板/检查器/视角行/布阵条由模式流管理；切页签先收起
 	_palette.visible = false
 	_inspector.visible = false
 	_bg_tools.visible = false
 	_camera_row.visible = false
 	_deploy_bar.visible = false
+	_ev_scroll.visible = false
+	if _ev_section != null:
+		_ev_section.cancel_pick()
+	_refresh_ai_summary()  # 切页签即时收展总览（2026-11-27 批次）
 
 
 func _mark_dirty() -> void:
@@ -930,6 +1207,7 @@ func _update_status() -> void:
 		current_path if current_path != "" else "（未保存%s）" % ("·随关卡保存" if scene_shared else ""),
 		" ●" if dirty else "",
 		active.get_grid_width(), active.get_grid_height()] + extra
+	_refresh_ai_summary()  # AI 总览随状态栏同一出口刷新（2026-11-27 批次）
 
 
 # ---------------- 模式与笔刷 ----------------
@@ -944,6 +1222,10 @@ func _on_mode_selected(i: int) -> void:
 	_bg_tools.visible = editor_mode == "bg" and doc_type == "scene"
 	_camera_row.visible = editor_mode == "camera" and doc_type == "level"
 	_deploy_bar.visible = editor_mode == "deploy" and doc_type == "level"
+	_ev_scroll.visible = editor_mode == "events" and doc_type == "level"
+	if editor_mode == "events":
+		_ev_section.refresh()
+		_set_msg("事件编辑：坐标旁📍可在画布拾格；⚠ 行为配置问题清单")
 	if editor_mode == "bg":
 		if _active_doc() != null and _active_doc().get_background().is_empty():
 			_set_msg("⚠ 先在「背景」行选择图片，再取景")
@@ -959,6 +1241,8 @@ func _on_mode_selected(i: int) -> void:
 		_on_selection_changed(-1)
 	else:
 		_inspector.visible = canvas.selected_unit >= 0
+	if editor_mode != "events" and _ev_section != null:
+		_ev_section.cancel_pick()  # 离开事件模式取消未完成的📍拾格，防残留提示
 
 
 func _on_palette_character(i: int) -> void:
@@ -1063,6 +1347,15 @@ func _apply_deploy_tool_ui() -> void:
 
 
 ## deploy 模式画布点击：按子工具路由到 LevelData API
+## 画布 events 模式左键：路由给事件编辑区的待回填坐标字段（📍 拾格）；
+## 无拾格目标时提示操作方式（不静默吞掉）
+func _on_event_cell_clicked(cell: Vector2i) -> void:
+	if _ev_section == null:
+		return
+	if not _ev_section.apply_cell_pick(cell):
+		_set_msg("事件编辑：先点坐标旁的 📍 再拾格")
+
+
 func _on_deploy_click(cell: Vector2i) -> void:
 	if doc_type != "level" or data == null:
 		return
@@ -1229,8 +1522,10 @@ func _on_selection_changed(index: int) -> void:
 	_ins_level.value = int(u.get("level", prof.get("level", 1)))
 	_select_metadata(_ins_size, clampi(int(u.get("size", 1)), 1, 3))
 	_select_metadata(_ins_dir, str(u.get("dir", "down")))
+	_ins_ref.text = str(u.get("ref", ""))
 	_ins_x.value = int(u.get("x", 0))
 	_ins_y.value = int(u.get("y", 0))
+	_backfill_ai(u)
 	_updating = false
 	_set_msg("")
 
@@ -1242,6 +1537,130 @@ func _select_metadata(opt: OptionButton, meta: Variant) -> void:
 			return
 
 
+## 选中单位时回填 AI 行（_updating 已由调用方置 true，纯 set_value_no_signal/select 不触发写回）
+func _backfill_ai(u: Dictionary) -> void:
+	if _ins_ai_type == null:
+		return
+	var ai: Variant = u.get("ai", {})
+	if typeof(ai) != TYPE_DICTIONARY:
+		ai = {}
+	_select_metadata(_ins_ai_type, str(ai.get("type", "default")))
+	var pt: Variant = ai.get("point", null)
+	if typeof(pt) == TYPE_ARRAY and (pt as Array).size() >= 2:
+		_ins_ai_x.set_value_no_signal(int(pt[0]))
+		_ins_ai_y.set_value_no_signal(int(pt[1]))
+	elif typeof(pt) == TYPE_DICTIONARY:
+		_ins_ai_x.set_value_no_signal(int(pt.get("x", -1)))
+		_ins_ai_y.set_value_no_signal(int(pt.get("y", -1)))
+	else:
+		_ins_ai_x.set_value_no_signal(-1)
+		_ins_ai_y.set_value_no_signal(-1)
+	_ins_ai_turns.set_value_no_signal(int(ai.get("turns", 0)))
+	_refresh_ai_row_ui()
+
+
+## AI 行显隐：整行仅敌方单位（玩家单位无 AI 概念）；目标点输入仅坚守/前进；
+## 回合数全类型可见。团队下拉变化时经 _apply_inspector → 此处联动
+func _refresh_ai_row_ui() -> void:
+	if _ins_ai_row == null or _ins_ai_type == null:
+		return
+	var is_enemy := _ins_team != null and _ins_team.selected >= 0 \
+		and str(_ins_team.get_item_metadata(_ins_team.selected)) == "enemy"
+	_ins_ai_row.visible = is_enemy
+	var t := str(_ins_ai_type.get_item_metadata(_ins_ai_type.selected)) \
+		if _ins_ai_type.selected >= 0 else "default"
+	_ins_ai_pt_box.visible = t == "hold" or t == "advance"
+
+
+## 检查器 AI 行 → 单位 "ai" 段（省键：全缺省 = null 删键；point 仅坚守/前进收。
+## 无 radius：警戒触发区恒 = 自身危险区（与画面危险区显示同口径，2026-11-26 设计裁定））
+func _collect_ai_field() -> Variant:
+	var t := "default"
+	if _ins_ai_type != null and _ins_ai_type.selected >= 0:
+		t = str(_ins_ai_type.get_item_metadata(_ins_ai_type.selected))
+	var ai := {}
+	if t != "default":
+		ai["type"] = t
+	if (t == "hold" or t == "advance") and int(_ins_ai_x.value) >= 0 and int(_ins_ai_y.value) >= 0:
+		ai["point"] = [int(_ins_ai_x.value), int(_ins_ai_y.value)]
+	# 回合数仅非默认类型收集：default 到期降级是 no-op，写进 JSON 只是噪音
+	if t != "default" and int(_ins_ai_turns.value) > 0:
+		ai["turns"] = int(_ins_ai_turns.value)
+	return ai if not ai.is_empty() else null
+
+
+## AI 总览刷新（挂 _update_status 单一出口：放置/删除/迁移/检查器提交/换场景全经此刷新）。
+## 口径：当前场景（= 本场战斗）敌方单位全列——default 灰显、已配置琥珀、错误标红
+func _refresh_ai_summary() -> void:
+	if _ai_sum_toggle == null or _ai_sum_list == null:
+		return
+	var show := _ai_sum_open and doc_type == "level"
+	_ai_sum_toggle.visible = doc_type == "level"
+	_ai_sum_list.visible = show
+	if not show or data == null or canvas == null:
+		return
+	var type_names := {"hold": "坚守原地", "advance": "向目标点移动", "turret": "炮台", "alert": "警戒"}
+	var rows := []          # [text, color, 子列表下标]
+	var configured := 0
+	var warn := 0
+	for i: int in data.get_units().size():
+		var u: Dictionary = data.get_units()[i]
+		if str(u.get("team", "player")) != "enemy":
+			continue
+		var ai: Dictionary = u.get("ai", {}) if typeof(u.get("ai", {})) == TYPE_DICTIONARY else {}
+		var t := str(ai.get("type", "default"))
+		var disp: Dictionary = canvas.unit_display.call(u)
+		var text := "%s (%d,%d)" % [str(disp.get("name", "?")), int(u.get("x", 0)), int(u.get("y", 0))]
+		var color := Color(1, 1, 1, 0.45)
+		if t != "default":
+			configured += 1
+			color = Color(1.0, 0.75, 0.4)
+			var detail: String = type_names.get(t, t)
+			var pt: Variant = ai.get("point", null)
+			if t == "hold" or t == "advance":
+				if pt == null or (typeof(pt) == TYPE_ARRAY and (pt as Array).size() < 2):
+					detail += " · ⚠缺目标点"
+					color = Color(1.0, 0.45, 0.4)
+					warn += 1
+				else:
+					var p := Vector2i(int((pt as Array)[0]), int((pt as Array)[1]))
+					detail += " → (%d,%d)" % [p.x, p.y]
+					if data.scene == null or not data.scene.terrain_placement_valid(p, 1):
+						detail += " · ⚠不可停留"
+						color = Color(1.0, 0.45, 0.4)
+						warn += 1
+			var turns := int(ai.get("turns", 0))
+			if turns > 0:
+				detail += " · %d回合" % turns
+			text += "　" + detail
+		rows.append([text, color, i])
+	_ai_sum_toggle.text = "AI 总览（敌方 %d · 已配 %d%s）" % [rows.size(), configured,
+		" · ⚠%d" % warn if warn > 0 else ""]
+	_ai_sum_list.clear()
+	for r: Array in rows:
+		_ai_sum_list.add_item(str(r[0]))
+		_ai_sum_list.set_item_custom_fg_color(_ai_sum_list.item_count - 1, r[1])
+		_ai_sum_list.set_item_metadata(_ai_sum_list.item_count - 1, int(r[2]))
+
+
+## 点总览行 → 切「选择」模式并选中该单位（检查器直达，等同画布点选）
+func _on_ai_sum_selected(idx: int) -> void:
+	if _ai_sum_list == null or idx < 0 or data == null:
+		return
+	var uidx := int(_ai_sum_list.get_item_metadata(idx))
+	_ai_sum_list.deselect_all()
+	if _mode_opt != null:
+		for i: int in _mode_opt.item_count:
+			if str(_mode_opt.get_item_metadata(i)) == "select":
+				_mode_opt.select(i)
+				_on_mode_selected(i)
+				break
+	if uidx >= 0 and uidx < data.get_units().size():
+		canvas.selected_unit = uidx
+		canvas.queue_redraw()
+		_on_selection_changed(uidx)
+
+
 ## 属性检查器提交：锚点/体型变更先过出生校验，非法则回退并提示
 func _apply_inspector() -> void:
 	if _updating:
@@ -1249,7 +1668,7 @@ func _apply_inspector() -> void:
 	# 控件空值守卫：@tool 热重载后旧检查器信号仍可触发，此时成员变量已重置为 null
 	if _ins_x == null or _ins_y == null or _ins_size == null \
 			or _ins_team == null or _ins_character == null or _ins_level == null \
-			or _ins_dir == null:
+			or _ins_dir == null or _ins_ref == null or _ins_ai_type == null:
 		return
 	var idx: int = canvas.selected_unit
 	if doc_type != "level" or data == null or idx < 0 or idx >= data.get_units().size():
@@ -1269,13 +1688,17 @@ func _apply_inspector() -> void:
 		"size": sz,
 		"x": anchor.x,
 		"y": anchor.y,
-		# 朝向重置回缺省（down）时删键省存，与关卡 JSON 省键惯例一致
+		# 朝向重置回缺省（down）时删键省存，与关卡 JSON 省键惯例一致；ref 同理（空 = 删键）
 		"dir": null if str(_ins_dir.get_item_metadata(_ins_dir.selected)) == "down" \
 			else str(_ins_dir.get_item_metadata(_ins_dir.selected)),
+		"ref": null if _ins_ref.text.strip_edges().is_empty() else _ins_ref.text.strip_edges(),
+		# 单角色 AI 段（2026-11-26）：全缺省 = null 删键；玩家单位同样省键（AI 是敌方概念）
+		"ai": _collect_ai_field(),
 	}
 	if rid != "":
 		fields["character"] = rid
 	data.update_unit(idx, fields)
+	_refresh_ai_row_ui()  # 团队下拉切换时联动 AI 行整行显隐
 	_mark_dirty()
 	_update_status()
 
@@ -1386,8 +1809,7 @@ func _on_scene_remove_clicked() -> void:
 		i + 1, str(paths[i]).get_file(), n]
 	_remove_scene_dlg.title = "移除场景"
 	# 防止与"返回关卡页"复用的 ONE_SHOT 连接叠加：先断开再弹
-	for cb: Dictionary in _remove_scene_dlg.confirmed.get_connections():
-		_remove_scene_dlg.confirmed.disconnect(cb.callable)
+	_reset_remove_scene_dlg_connections()
 	_remove_scene_dlg.confirmed.connect(_on_scene_remove_confirmed, CONNECT_ONE_SHOT)
 	_remove_scene_dlg.popup_centered()
 
@@ -1555,6 +1977,11 @@ func _do_save(path: String) -> void:
 		level_path = path
 		dirty = false
 		_update_status()
+		_refresh_campaign_ui()  # 保存后路径确定，刷新登记/奖励行可编辑态
+		# 保存时自动登记（可选开关）：已登记则跳过（幂等）；消息与刷新复用手动登记入口
+		if _auto_register_check != null and _auto_register_check.button_pressed \
+				and not LevelData._campaign_registered_in(LevelData.campaign_read_raw(), level_path):
+			_on_campaign_register()
 
 
 func _on_name_changed(text: String) -> void:
@@ -1619,3 +2046,161 @@ func _on_obj_limit_changed(v: float) -> void:
 	if doc_type == "level" and data != null:
 		_objectives()["turn_limit"] = int(v)
 		_mark_dirty()
+
+
+# ---------------- 胜利类型（objectives v2，2026-11-21）：win.type 编辑回调 ----------------
+
+## 当前选中的 win.type（OptionButton metadata；未选中回退 eliminate_all）
+func _current_win_type() -> String:
+	if _obj_win_type == null or _obj_win_type.selected < 0:
+		return "eliminate_all"
+	return str(_obj_win_type.get_item_metadata(_obj_win_type.selected))
+
+
+## 按类型显隐参数控件
+func _win_params_apply(t: String) -> void:
+	_obj_win_refs.visible = t == "kill_units"
+	_obj_win_turns.visible = t == "survive_turns"
+	_obj_win_cells.visible = t == "reach_cell"
+	_obj_win_all.visible = t == "reach_cell"
+
+
+func _on_obj_win_type_selected(_i: int) -> void:
+	_win_params_apply(_current_win_type())
+	_commit_win_from_fields()
+
+
+## 参数控件统一提交：按类型组装 win 字典写回 objectives；
+# eliminate_all = 删 win 键省存（缺省即歼灭，与省键惯例一致）；
+# reach_cell 的 all 缺省 true（省键），选「任一抵达」才写 "all": false
+func _commit_win_from_fields() -> void:
+	if _updating or doc_type != "level" or data == null or _obj_win_type == null:
+		return
+	var t := _current_win_type()
+	match t:
+		"kill_units":
+			_write_win({"type": "kill_units", "unit_refs": _parse_id_list(_obj_win_refs.text)})
+		"survive_turns":
+			_write_win({"type": "survive_turns", "turns": maxi(1, int(_obj_win_turns.value))})
+		"reach_cell":
+			var win := {"type": "reach_cell", "cells": _parse_cells(_obj_win_cells.text)}
+			if _obj_win_all.selected != 0:
+				win["all"] = false
+			_write_win(win)
+		_:
+			_write_win({"type": "eliminate_all"})
+
+
+## win 字典写入：eliminate_all 删键（省存），其余整体替换
+func _write_win(win: Dictionary) -> void:
+	var obj := _objectives()
+	if str(win.get("type", "eliminate_all")) == "eliminate_all":
+		obj.erase("win")
+	else:
+		obj["win"] = win
+	_mark_dirty()
+
+
+## 绑定/切关时从 objectives.win 回填类型与参数控件（_updating 守卫防回写）
+func _refresh_win_ui() -> void:
+	if _obj_win_type == null:
+		return
+	_updating = true
+	var win: Variant = (data.doc.get("objectives", {}) as Dictionary).get("win", {})
+	var t := "eliminate_all"
+	if typeof(win) == TYPE_DICTIONARY:
+		t = str((win as Dictionary).get("type", "eliminate_all"))
+	_select_metadata(_obj_win_type, t)
+	_win_params_apply(t)
+	if t == "kill_units" and typeof(win) == TYPE_DICTIONARY:
+		var refs: Array = []
+		for r: Variant in (win as Dictionary).get("unit_refs", []):
+			var s := str(r)
+			if s != "" and not refs.has(s):
+				refs.append(s)
+		_obj_win_refs.text = ", ".join(PackedStringArray(refs))
+	if t == "survive_turns" and typeof(win) == TYPE_DICTIONARY:
+		_obj_win_turns.value = int((win as Dictionary).get("turns", 5))
+	if t == "reach_cell" and typeof(win) == TYPE_DICTIONARY:
+		_obj_win_cells.text = _format_cells((win as Dictionary).get("cells", []))
+		_obj_win_all.select(0 if bool((win as Dictionary).get("all", true)) else 1)
+	_updating = false
+
+
+## 逗号分隔 id 清洗：去空白、去空、去重（保序）
+func _parse_id_list(text: String) -> Array:
+	var out: Array = []
+	for part: String in text.split(",", false):
+		var s := part.strip_edges()
+		if s != "" and not out.has(s):
+			out.append(s)
+	return out
+
+
+## "x,y;x,y" → [[x,y], ...]（非法段跳过）
+func _parse_cells(text: String) -> Array:
+	var out: Array = []
+	for seg: String in text.split(";", false):
+		var xy := seg.split(",", false)
+		if xy.size() < 2:
+			continue
+		out.append([int(xy[0].strip_edges()), int(xy[1].strip_edges())])
+	return out
+
+
+## [[x,y], ...] → "x,y;x,y"（回填展示）
+func _format_cells(cells: Array) -> String:
+	var parts: Array[String] = []
+	for c: Variant in cells:
+		if typeof(c) == TYPE_ARRAY and (c as Array).size() >= 2:
+			parts.append("%d,%d" % [int(c[0]), int(c[1])])
+	return ";".join(parts)
+
+
+# ---------------- 战役登记与奖励（2026-11-21 批次）：直写 campaign.json ----------------
+
+## 刷新战役行：登记态 + 奖励角色编辑框（未登记/未保存时禁用编辑）
+func _refresh_campaign_ui() -> void:
+	if _campaign_state == null:
+		return
+	if doc_type != "level" or data == null:
+		_campaign_row.visible = false
+		return
+	_campaign_row.visible = true
+	if level_path == "":
+		_campaign_state.text = "未保存"
+		_campaign_register_btn.disabled = true
+		_reward_first.editable = false
+		_reward_repeat.editable = false
+		return
+	var registered: bool = LevelData._campaign_registered_in(LevelData.campaign_read_raw(), level_path)
+	_campaign_register_btn.disabled = registered
+	_campaign_state.text = "已登记✓" if registered else "未登记"
+	var rw := LevelData.campaign_node_rewards(level_path)
+	_updating = true
+	_reward_first.text = ", ".join(PackedStringArray(rw.get("first_clear", [])))
+	_reward_repeat.text = ", ".join(PackedStringArray(rw.get("repeat", [])))
+	_updating = false
+	_reward_first.editable = registered
+	_reward_repeat.editable = registered
+
+
+func _on_campaign_register() -> void:
+	if level_path == "":
+		return
+	var err := LevelData.campaign_register_level(level_path)
+	_set_msg("⚠ " + err if err != "" else "已登记到战役末章（campaign.json）")
+	_refresh_campaign_ui()
+
+
+## 奖励编辑提交（focus 离开或回车）：两个框一起写（函数按档合并，未改档原值回写无损）
+func _on_reward_commit() -> void:
+	if _updating or level_path == "":
+		return
+	var err := LevelData.campaign_set_rewards(level_path,
+		_parse_id_list(_reward_first.text), _parse_id_list(_reward_repeat.text))
+	if err != "":
+		_set_msg("⚠ " + err)
+	else:
+		_set_msg("奖励已写入 campaign.json")
+	_refresh_campaign_ui()

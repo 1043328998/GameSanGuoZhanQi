@@ -29,6 +29,7 @@ var icon_db: IconDB  # main 在 build() 前注入；图标/头像解析唯一出
 var ui_layer: CanvasLayer      # LAYER_HUD：顶栏 / 指令菜单 / 目标卡
 var popup_layer: CanvasLayer   # LAYER_POPUP：预估面板（main 挂）/ 中央信息 / 图例气泡 / 角色信息窗口 / tooltip 层
 var message_label: Label
+var back_select_button: Button  # 终局「返回选关」出口（星级系统批次；胜利局隐藏，败局显示）
 
 # 三个自治组件（本体在各自文件）
 var top_bar: TopBar
@@ -72,10 +73,11 @@ func build() -> void:
 	command_menu.icon_db = icon_db
 	command_menu.build(ui_layer)
 
-	# 关卡目标卡 + 开局横幅（批次④）：HUD 层，目标数据读 game_manager.objectives
+	# 回合计数 + 回合弹板 + 胜负条件窗口 + 开局横幅（批次④ → 2026-11-25 布局重构）：
+	# 计数在 ui 层正上方；弹板/窗口/横幅在 popup 层（浮于 HUD 之上，不挡棋盘操作）
 	objectives = ObjectiveHud.new()
 	objectives.main = main
-	objectives.build(ui_layer)
+	objectives.build(ui_layer, popup_layer)
 
 	# 角色信息窗口（左/中/右三区拼合，底板各用各的 UI 资源；开关与白框归本窗口自治）
 	info_window = CharacterInfoWindow.new()
@@ -99,6 +101,23 @@ func build() -> void:
 	message_label.visible = false
 	message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	popup_layer.add_child(message_label)
+
+	# 终局「返回选关」按钮（星级系统批次）：败局信息条下方常驻出口，胜利局自动返回不显示；
+	# 点击经 main.return_to_level_select 换场景（场景切换归 main，HUD 不持场景逻辑）
+	back_select_button = Button.new()
+	back_select_button.text = main.text_db.plain("ui.main.back_select")
+	back_select_button.set_anchors_preset(Control.PRESET_CENTER)
+	back_select_button.offset_left = -UITheme.SPX(90)
+	back_select_button.offset_top = UITheme.SPX(96)
+	back_select_button.offset_right = UITheme.SPX(90)
+	back_select_button.offset_bottom = UITheme.SPX(146)
+	var back_styles := UITheme.secondary_button_styles()
+	for style_key: String in back_styles:
+		back_select_button.add_theme_stylebox_override(style_key, back_styles[style_key])
+	back_select_button.add_theme_font_size_override("font_size", UITheme.FONT_EMPH)
+	back_select_button.visible = false
+	back_select_button.pressed.connect(main.return_to_level_select)
+	popup_layer.add_child(back_select_button)
 
 	# 图例气泡（浮层，右下贴底边）：默认隐藏，show_legend 驱动
 	_legend_panel = PanelContainer.new()
@@ -166,6 +185,13 @@ func show_error(text: String) -> void:
 	message_label.text = text
 	message_label.modulate = Color(1.0, 0.35, 0.3)
 	message_label.visible = true
+
+
+## 终局「返回选关」按钮显隐（星级系统批次）：败局由 main._finish_game 打开；
+## 重开/读档场景重载后按钮随新实例重建，默认隐藏
+func show_back_select(on: bool) -> void:
+	if back_select_button != null:
+		back_select_button.visible = on
 
 
 ## 查看单位信息：角色信息窗口整体升起并绑定该单位（白框归属在窗口内统一管理）

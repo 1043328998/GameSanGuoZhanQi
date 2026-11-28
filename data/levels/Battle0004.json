@@ -1,0 +1,442 @@
+{
+  "ai_profile": "standard",
+  "camera": {
+    "cx": 14,
+    "cy": 16
+  },
+  "deploy": {
+    "cap": 5,
+    "roster": [],
+    "slots": [
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 13,
+        "y": 16
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 14,
+        "y": 16
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 15,
+        "y": 16
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 13,
+        "y": 17
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 14,
+        "y": 17
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 15,
+        "y": 17
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 5,
+        "y": 17
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 6,
+        "y": 17
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 23,
+        "y": 16
+      },
+      {
+        "dir": "up",
+        "scene": 0,
+        "x": 24,
+        "y": 16
+      }
+    ]
+  },
+  "events": [
+    {
+      "actions": [
+        {
+          "dialog": "dlg_ch1_ambush",
+          "type": "dialog",
+          "typewriter": true
+        }
+      ],
+      "id": "evt_001",
+      "once": true,
+      "trigger": {
+        "type": "level_start"
+      }
+    }
+  ],
+  "name": "终局",
+  "objectives": {
+    "defeat": "我方全灭",
+    "must_survive": [],
+    "turn_limit": 15,
+    "victory": "敌主副将阵亡"
+  },
+  "scenes": [
+    "res://assets/scenes/城池.json"
+  ],
+  "supply": {
+    "cap": 99.0,
+    "deploy_cost": 6.0,
+    "deploy_points": [
+      [
+        13.0,
+        18.0
+      ],
+      [
+        14.0,
+        18.0
+      ],
+      [
+        15.0,
+        18.0
+      ]
+    ],
+    "enabled": true,
+    "per_turn": {
+      "reinforce": 0.0,
+      "skill": 1.0
+    },
+    "point_per_turn": 1.0,
+    "points": [
+      {
+        "income": 2.0,
+        "once_bonus": 3.0,
+        "x": 7.0,
+        "y": 10.0
+      },
+      {
+        "income": 2.0,
+        "once_bonus": 3.0,
+        "x": 14.0,
+        "y": 10.0
+      },
+      {
+        "income": 2.0,
+        "once_bonus": 3.0,
+        "x": 22.0,
+        "y": 10.0
+      }
+    ],
+    "reserve_roster": [],
+    "respawn": {
+      "cooldown": 3.0,
+      "cost": 8.0,
+      "enabled": true
+    },
+    "skills": [
+      {
+        "cost": 4.0,
+        "effects": [
+          {
+            "func": "heal",
+            "power": 12.0
+          }
+        ],
+        "id": "field_medic",
+        "name": "战场急救",
+        "target": "unit"
+      },
+      {
+        "cost": 5.0,
+        "effects": [
+          {
+            "func": "cleanse"
+          }
+        ],
+        "id": "purify",
+        "name": "净化军令",
+        "target": "unit"
+      },
+      {
+        "cost": 6.0,
+        "effects": [
+          {
+            "buff": "keen_edge",
+            "func": "apply_buff",
+            "turns": 2.0
+          }
+        ],
+        "id": "war_banner",
+        "name": "战旗激励",
+        "target": "unit"
+      },
+      {
+        "cost": 8.0,
+        "effects": [
+          {
+            "buff": "weaken",
+            "func": "apply_buff",
+            "to": "aoe_foes",
+            "turns": 2.0
+          }
+        ],
+        "id": "miasma",
+        "name": "瘴气打击",
+        "radius": 1.0,
+        "range": 3.0,
+        "target": "cell",
+        "team_filter": "foe"
+      }
+    ],
+    "start": 5.0,
+    "turn_income": 2.0
+  },
+  "units": [
+    {
+      "ai": {
+        "turns": 2.0,
+        "type": "alert"
+      },
+      "character": "chr_tactician_fire",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 13.0,
+      "y": 9.0
+    },
+    {
+      "ai": {
+        "turns": 2.0,
+        "type": "alert"
+      },
+      "character": "chr_tactician_fire",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 15.0,
+      "y": 9.0
+    },
+    {
+      "ai": {
+        "turns": 2.0,
+        "type": "alert"
+      },
+      "character": "chr_heavy_guard",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 14.0,
+      "y": 10.0
+    },
+    {
+      "ai": {
+        "turns": 4.0,
+        "type": "alert"
+      },
+      "character": "chr_light_cavalry",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 2.0,
+      "y": 8.0
+    },
+    {
+      "ai": {
+        "turns": 4.0,
+        "type": "alert"
+      },
+      "character": "chr_light_cavalry",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 1.0,
+      "y": 8.0
+    },
+    {
+      "ai": {
+        "turns": 3.0,
+        "type": "alert"
+      },
+      "character": "chr_lancer",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 25.0,
+      "y": 8.0
+    },
+    {
+      "ai": {
+        "turns": 3.0,
+        "type": "alert"
+      },
+      "character": "chr_bow_soldier",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 23.0,
+      "y": 8.0
+    },
+    {
+      "ai": {
+        "turns": 6.0,
+        "type": "alert"
+      },
+      "character": "chr_hudi",
+      "drop_supply": 5.0,
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 26.0,
+      "y": 3.0
+    },
+    {
+      "ai": {
+        "turns": 6.0,
+        "type": "alert"
+      },
+      "character": "chr_tactician_fire",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 2.0,
+      "y": 1.0
+    },
+    {
+      "ai": {
+        "turns": 6.0,
+        "type": "alert"
+      },
+      "character": "chr_heavy_guard",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 3.0,
+      "y": 2.0
+    },
+    {
+      "ai": {
+        "turns": 6.0,
+        "type": "alert"
+      },
+      "character": "chr_sword_warden",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 2.0,
+      "y": 3.0
+    },
+    {
+      "ai": {
+        "turns": 5.0,
+        "type": "turret"
+      },
+      "character": "chr_bow_soldier",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 8.0,
+      "y": 5.0
+    },
+    {
+      "ai": {
+        "turns": 5.0,
+        "type": "alert"
+      },
+      "character": "chr_sword_warden",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 9.0,
+      "y": 6.0
+    },
+    {
+      "ai": {
+        "turns": 6.0,
+        "type": "turret"
+      },
+      "character": "chr_lancer",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 25.0,
+      "y": 4.0
+    },
+    {
+      "ai": {
+        "turns": 6.0,
+        "type": "alert"
+      },
+      "character": "chr_lancer",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 27.0,
+      "y": 4.0
+    },
+    {
+      "ai": {
+        "turns": 8.0,
+        "type": "alert"
+      },
+      "character": "chr_zhangqi",
+      "drop_supply": 10.0,
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 14.0,
+      "y": 1.0
+    },
+    {
+      "character": "chr_light_cavalry",
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 6,
+      "y": 13
+    },
+    {
+      "character": "chr_sword_warden",
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 23,
+      "y": 12
+    },
+    {
+      "character": "chr_bow_soldier",
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 24,
+      "y": 12
+    }
+  ]
+}

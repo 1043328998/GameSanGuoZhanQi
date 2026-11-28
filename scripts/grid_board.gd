@@ -103,6 +103,7 @@ var highlight_layer: TileMapLayer   # 范围高亮层（交互反馈；绘制在
 var badges_visible := true          # 信息角标层开关（GM/热键切换；截图可关，画面=纯净美术地图）
 var grid_lines_visible := true      # 地图格线层开关（F7 切换；与角标独立，纯装饰）
 var _badge_node: CellBadge = null   # 信息角标层（高度级 + 特殊地块角标，_build_tileset 挂载）
+var _support_node: SupportPointMarks = null  # 支援点机关角标层（2026-11-28 拍板③：辎重部署落脚点常驻标记，_build_tileset 挂载）
 var _grid_lines_node: GridLines = null  # 地图格线层（格子边线，_build_tileset 挂载）
 var _cursor_node: CellCursor = null # 格子光标层（批次①：点击白框 + 选中黄锚标，_build_tileset 挂载）
 var _attack_marks_node: AttackableMarks = null  # 可攻击标记层（2026-11-15：敌方占格锁定角标动画，_build_tileset 挂载）
@@ -292,6 +293,14 @@ func serialize_terrains() -> Dictionary:
 		else:
 			result["%d,%d" % [cell.x, cell.y]] = tid if h <= 1 else "%s#%d" % [tid, h]
 	return result
+
+
+## 支援点机关角标数据注入（2026-11-28 拍板③）：entries = [{"cell": Vector2i, "used": bool}]，
+## 由 main._refresh_support_point_marks 在开局/部署成功/回合边界三处调用；空表 = 全清
+##（无 supply 段关卡恒空表）。角标是玩法语义（落脚点）而非纯信息，不随 set_badges_visible 隐藏
+func set_support_points(entries: Array) -> void:
+	if _support_node != null:
+		_support_node.set_entries(entries)
 
 
 ## 信息角标层开关（GM 面板/热键调用）：关闭后画面 = 纯净美术底图 + 交互高亮
@@ -559,6 +568,13 @@ func _build_tileset() -> void:
 	_badge_node.visible = badges_visible
 	add_child(_badge_node)
 
+	# 支援点机关角标层（2026-11-28 拍板③）：辎重增援/复阵落脚点的常驻标记（左下角军旗角标），
+	# 可用 = 蓝 / 本回合已部署 = 暗灰；数据由 main.set_support_points 经 _refresh_support_point_marks 注入
+	_support_node = SupportPointMarks.new()
+	_support_node.cell_size = cell_size
+	_support_node.z_index = 2
+	add_child(_support_node)
+
 	# 地图格线层：整盘格子边线（细半透明深线，纯装饰；开关见 set_grid_lines_visible）
 	_grid_lines_node = GridLines.new()
 	_grid_lines_node.board = self
@@ -777,6 +793,54 @@ class CellBadge:
 				]), Color(col, 0.9))
 			_:
 				draw_circle(c, s, Color(col, 0.9))
+
+
+# ---------------- 支援点机关角标内部类（2026-11-28 拍板③） ----------------
+
+## 支援点机关角标层：辎重增援/复阵的唯一落脚点标记——每格左下角画「军旗角标」
+## （深色底板 + 语义色描边 + 旗杆三角旗），可用 = 蓝（同移动高亮色号）、本回合已部署 = 暗灰。
+## 纯 _draw 绘制（Node2D），不进 TileSet；数据由 main 注入（set_support_points），
+## 选中态蓝高亮（HL_MOVE 铺地）与本角标同色系同源，落点语义一致
+class SupportPointMarks:
+	extends Node2D
+
+	var cell_size := 64
+	var entries: Array = []   # [{"cell": Vector2i, "used": bool}]
+
+	const COLOR_OK := Color(0.30, 0.55, 1.00)    # 可用：移动高亮同色系蓝
+	const COLOR_USED := Color(0.40, 0.40, 0.44)  # 本回合已部署：暗灰
+	const PLATE_BG := Color(0.09, 0.11, 0.15, 0.72)  # 深色底板（压底图、衬亮色描边）
+
+	func set_entries(v: Array) -> void:
+		entries = v
+		queue_redraw()
+
+	func _draw() -> void:
+		for e: Dictionary in entries:
+			var cell: Vector2i = e.get("cell", Vector2i(-1, -1))
+			if cell.x < 0 or cell.y < 0:
+				continue
+			var used := bool(e.get("used", false))
+			var col: Color = COLOR_USED if used else COLOR_OK
+			var o := Vector2(cell * cell_size)
+			var s := cell_size * 0.30                 # 角标板边长（左下角，与高度/地貌角标错位）
+			var inset := 3.0
+			var plate := Rect2(o + Vector2(inset, cell_size - s - inset), Vector2(s, s))
+			draw_rect(plate, PLATE_BG, true)
+			draw_rect(plate, Color(col, 0.90), false, maxf(1.0, cell_size * 0.022))
+			# 军旗：旗杆 + 右指三角旗（居中于板，读作"可投放落脚点"）
+			var cx := plate.get_center().x
+			var top := plate.position.y + s * 0.16
+			var bottom := plate.position.y + s * 0.84
+			var lw := maxf(1.5, cell_size * 0.024)
+			draw_line(Vector2(cx, top), Vector2(cx, bottom), Color(col, 0.95), lw)
+			var fw := s * 0.36
+			var fh := s * 0.28
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(cx, top),
+				Vector2(cx + fw, top + fh * 0.5),
+				Vector2(cx, top + fh),
+			]), Color(col, 0.95))
 
 
 # ---------------- 格子光标内部类（批次①） ----------------

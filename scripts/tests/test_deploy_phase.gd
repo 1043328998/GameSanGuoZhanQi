@@ -7,6 +7,8 @@ extends SceneTree
 ## ④ 拖拽交互：拖角色到格子 = 上阵（战场即时生成预览单位：序列帧/贴图 + 血条）、达上限拖角色
 ##    到空槽拒绝、达上限拖角色到已占槽 = 替换（被替换者回池、人数不变）、拖场上单位换位/交换、
 ##    原地轻点看详情、拖回棋盘外取消上阵
+## ④b 详情卡补全（2026-11-28）：点敌人 = 详情卡切单位视图（松键路由 on_canvas_click，再点收起）、
+##    角色/单位视图的技能天赋描述【/攻击N%/】实化（预览单位/职业预览属性两口径）
 ## ⑤ 快速布阵（无记忆 → 职业多样性自动选将 + 按槽位序落位）
 ## ⑥ 确认：单位生成（朝向 = 槽位 dir）、相位收起、busy 恢复；布阵记忆已写入 savegame
 ## ⑦ 记忆还原：新面板按记忆 start → 场上摆放与确认前一致
@@ -153,6 +155,48 @@ func _run() -> void:
 	release.position = motion.position
 	m._unhandled_input(release)
 	_check(not m.panning, "松开左键 = 平移结束")
+	# 相位内点敌人查看信息（2026-11-28 详情补全批次）：按下走点选起点记录（面板不接管拖拽），
+	# 松键由 main 路由 on_canvas_click → 详情卡切单位视图；再点同一敌人收起
+	var enemy: Unit = _find_unit("chr_lancer")
+	var scr_enemy: Vector2 = m.get_canvas_transform() * m.board.grid_to_world(Vector2i(8, 1))
+	press.position = scr_enemy
+	m._unhandled_input(press)
+	_check(m._left_press_pos == scr_enemy, "按在敌人上 = 记录点选起点（面板不接管拖拽）")
+	release.position = scr_enemy
+	m._unhandled_input(release)
+	_check(dp._view_unit == enemy and dp._selected == "", "松键点敌人 = 详情卡切单位视图")
+	_check(dp._d_name.text == enemy.unit_name and dp._d_sub.text.contains("敌方"),
+		"单位视图：名称/敌方签正确（name=%s sub=%s）" % [dp._d_name.text, dp._d_sub.text])
+	_check(dp._d_list.get_child_count() > 0, "单位视图：技能/天赋条目列表非空")
+	var enemy_desc_filled := false
+	for c: Node in dp._d_list.get_children():
+		if not (c is Container):
+			continue
+		for sub: Node in (c as Container).get_children():
+			if sub is RichTextLabel and (sub as RichTextLabel).text.contains("【") \
+					and not (sub as RichTextLabel).text.contains("【/"):
+				enemy_desc_filled = true
+	_check(enemy_desc_filled, "单位视图：【/攻击-1/】已按单位实化（对穿描述含【数字】）")
+	press.position = scr_enemy
+	m._unhandled_input(press)
+	release.position = scr_enemy
+	m._unhandled_input(release)
+	_check(dp._view_unit == null, "再点同一敌人 = 收起单位视图")
+	# 角色详情卡补全：技能/天赋逐条「名称+描述」，未摆位用职业预览属性实化【/…/】
+	dp._selected = "chr_lancer"
+	dp._refresh_detail()
+	_check(dp._d_list.get_child_count() > 0, "角色详情卡：技能/天赋条目列表非空")
+	var char_desc_filled := false
+	for c: Node in dp._d_list.get_children():
+		if not (c is Container):
+			continue
+		for sub: Node in (c as Container).get_children():
+			if sub is RichTextLabel and (sub as RichTextLabel).text.contains("【") \
+					and not (sub as RichTextLabel).text.contains("【/"):
+				char_desc_filled = true
+	_check(char_desc_filled, "角色详情卡：【/攻击-1/】已按预览属性实化（无 Unit 上下文口径）")
+	dp._selected = ""
+	dp._refresh_detail()
 	dp.drag_begin(r2)  # 已上阵 → 场上拖拽
 	dp.drag_end(Vector2i(6, 6))
 	_check(dp._assign == {1: r1, 2: r2}, "拖场上单位到空槽 = 换位")

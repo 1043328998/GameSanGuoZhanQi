@@ -46,6 +46,8 @@ func _run() -> void:
 	_test_deploy()
 	_test_size_tiers()
 	await _test_unit_facing()  # 敌方朝向入口（2026-11-20 批次）：数据层 + 完整 UI 路径
+	await _test_unit_ai()  # 单角色 AI（2026-11-26 AI 类型批次）：数据层 + 完整 UI 路径
+	await _test_ai_summary()  # AI 总览（2026-11-27 批次）：行文本/三色口径/标红/摘要计数/点行跳转
 	await _test_board_background()
 	await _test_cell_flags()
 	await _test_canvas_input_path()  # 协程必须 await：否则 _run 不等它，quit() 先跑，用例停在首个 await 之后
@@ -439,6 +441,158 @@ func _test_unit_facing() -> void:
 	p._ins_dir.select(1)  # 下 = 缺省
 	p._ins_dir.item_selected.emit(1)
 	_check(not p.data.get_units()[0].has("dir"), "检查器重置回 down：删键省存")
+	p.queue_free()
+	await process_frame
+
+
+## 单角色 AI（2026-11-26 AI 类型批次）：
+## ① 数据层：add_unit 带 ai 段保留 / update_unit 改 / null = 删键 / 关卡 JSON 往返
+## ② 完整 UI 路径：select 选中敌方单位 → 检查器 AI 行回填/显隐 → 改类型写回（省键口径）→ 玩家单位整行隐藏
+func _test_unit_ai() -> void:
+	# ---- ① 数据层 ----
+	var d: RefCounted = LevelData.create("AI关", 12, 10)
+	d.add_unit({"team": "enemy", "character": "chr_titan", "x": 2, "y": 2,
+		"ai": {"type": "hold", "point": [9, 9], "turns": 3}})
+	_check(str(d.get_units()[0]["ai"]["type"]) == "hold", "add_unit 保留 ai 段")
+	d.update_unit(0, {"ai": {"type": "turret"}})
+	_check(str(d.get_units()[0]["ai"]["type"]) == "turret"
+		and not d.get_units()[0]["ai"].has("point"), "update_unit 整体换 ai 段（旧 point 不残留）")
+	d.save_to_file(TMP)
+	var r: RefCounted = LevelData.load_from_file(TMP)
+	_check(r != null and str(r.get_units()[0]["ai"]["type"]) == "turret", "ai 段随关卡 JSON 往返")
+	d.update_unit(0, {"ai": null})
+	_check(not d.get_units()[0].has("ai"), "update_unit null = 删 ai 段（重置回默认省存）")
+	# ---- ② 完整 UI 路径 ----
+	var p = EditorPanel.new()
+	root.add_child(p)
+	await process_frame
+	await process_frame  # _ready 建 UI
+	p.data.add_unit({"team": "enemy", "character": "chr_titan", "x": 2, "y": 2})
+	p.data.add_unit({"team": "player", "character": "chr_titan", "x": 5, "y": 2})
+	p.canvas.zoom = 1.0
+	p.canvas.pan = Vector2(20, 20)
+	p.editor_mode = "select"
+	p.canvas.editor_mode = "select"
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	# 敌方单位 (2,2)：点选后 AI 行可见并回填缺省（default / 未设置 / 0 / 0）
+	ev.position = Vector2(120, 120)
+	p.canvas._gui_input(ev)
+	ev.pressed = false
+	p.canvas._gui_input(ev)
+	_check(p.canvas.selected_unit == 0, "点选敌方单位")
+	_check(p._ins_ai_row.visible
+		and str(p._ins_ai_type.get_item_metadata(p._ins_ai_type.selected)) == "default"
+		and int(p._ins_ai_x.value) == -1 and int(p._ins_ai_turns.value) == 0,
+		"敌方选中：AI 行可见，缺省回填（默认/-1/0）")
+	# 改类型 = 坚守（索引 1）→ 写回 type；目标点组显隐跟随类型
+	p._ins_ai_type.select(1)
+	p._ins_ai_type.item_selected.emit(1)
+	var ai: Dictionary = p.data.get_units()[0].get("ai", {})
+	_check(str(ai.get("type")) == "hold", "检查器改 AI 类型写回（坚守）")
+	_check(p._ins_ai_pt_box.visible, "坚守：目标点组可见")
+	# 填目标点 + 回合数 → 写回（emit 已在类型切换时挂好，SpinBox 直接赋值触发 value_changed）
+	p._ins_ai_x.value = 9
+	p._ins_ai_y.value = 9
+	p._ins_ai_turns.value = 3
+	ai = p.data.get_units()[0].get("ai", {})
+	_check(str(ai.get("point")) == "[9, 9]" and int(ai.get("turns", 0)) == 3,
+		"检查器填目标点/回合写回 ai 段")
+	# 失焦提交（2026-11-27 实报修复）：SpinBox 只认 Enter，输入后点别处须自动写回不丢
+	p._ins_ai_turns.get_line_edit().grab_focus()
+	p._ins_ai_turns.get_line_edit().text = "7"
+	p._ins_ref.grab_focus()  # 模拟点击别处 → 失焦提交
+	await process_frame
+	ai = p.data.get_units()[0].get("ai", {})
+	_check(int(ai.get("turns", 0)) == 7, "SpinBox 失焦提交：回合数写回不丢")
+	p._ins_ai_x.get_line_edit().grab_focus()
+	p._ins_ai_x.get_line_edit().text = "8"
+	p._ins_ref.grab_focus()
+	await process_frame
+	ai = p.data.get_units()[0].get("ai", {})
+	_check(str(ai.get("point")) == "[8, 9]", "SpinBox 失焦提交：目标点写回不丢")
+	# 等级 SpinBox 同口径（2026-11-27 顺批）
+	p._ins_level.get_line_edit().grab_focus()
+	p._ins_level.get_line_edit().text = "6"
+	p._ins_ref.grab_focus()
+	await process_frame
+	_check(int(p.data.get_units()[0].get("level", 0)) == 6, "等级 SpinBox 失焦提交写回")
+	# 切警戒（索引 4）→ point 不再收纳（类型切换即按新类型收集）；目标点组隐藏（无半径参数）
+	p._ins_ai_type.select(4)
+	p._ins_ai_type.item_selected.emit(4)
+	ai = p.data.get_units()[0].get("ai", {})
+	_check(str(ai.get("type")) == "alert" and not ai.has("point") and int(ai.get("turns", 0)) == 7,
+		"警戒：point 不收纳、turns 保留（失焦提交后的 7）")
+	_check(not p._ins_ai_pt_box.visible, "警戒：目标点组隐藏")
+	# 切回默认（索引 0）→ 删键省存
+	p._ins_ai_type.select(0)
+	p._ins_ai_type.item_selected.emit(0)
+	_check(not p.data.get_units()[0].has("ai"), "检查器重置回默认：删 ai 段省存")
+	# 玩家单位 (5,2)：AI 行整行隐藏
+	ev.pressed = true
+	ev.position = Vector2(240, 120)
+	p.canvas._gui_input(ev)
+	ev.pressed = false
+	p.canvas._gui_input(ev)
+	_check(p.canvas.selected_unit == 1 and not p._ins_ai_row.visible, "玩家单位：AI 行隐藏")
+	p.queue_free()
+	await process_frame
+
+
+## AI 总览（2026-11-27 批次）：敌方单位全列（玩家不列入）/ 三色口径（默认灰·已配琥珀·错误红）/
+## 缺目标点与目标点不可停留标红 / 折叠按钮摘要计数 / 点行跳「选择」模式选中该单位
+func _test_ai_summary() -> void:
+	var p = EditorPanel.new()
+	root.add_child(p)
+	await process_frame
+	await process_frame  # _ready 建 UI
+	# 折叠态缺省收起；关卡页常驻可见
+	_check(p._ai_sum_toggle.visible and not p._ai_sum_list.visible, "总览：按钮常驻、列表缺省收起")
+	# 铺 5 敌方 + 1 玩家：默认 / 坚守带点 / 坚守缺点 / 前进点落障碍 / 炮台带回合
+	p.data.add_unit({"team": "enemy", "character": "chr_titan", "x": 0, "y": 0})
+	p.data.add_unit({"team": "enemy", "character": "chr_titan", "x": 2, "y": 0,
+		"ai": {"type": "hold", "point": [5, 5]}})
+	p.data.add_unit({"team": "enemy", "character": "chr_titan", "x": 4, "y": 0,
+		"ai": {"type": "hold"}})
+	p.data.add_unit({"team": "enemy", "character": "chr_titan", "x": 6, "y": 0,
+		"ai": {"type": "advance", "point": [9, 0]}})
+	p.data.set_terrain(9, 0, "obstacle", 1)  # 前进目标点落障碍 → 不可停留标红
+	p.data.add_unit({"team": "enemy", "character": "chr_titan", "x": 8, "y": 2,
+		"ai": {"type": "turret", "turns": 3}})
+	p.data.add_unit({"team": "player", "character": "chr_titan", "x": 10, "y": 0})
+	p._ai_sum_open = true
+	p._refresh_ai_summary()
+	_check(p._ai_sum_list.visible, "总览：展开后列表可见")
+	_check(p._ai_sum_list.item_count == 5, "敌方 5 个全列（玩家单位不列入）")
+	var texts: Array = []
+	var colors: Array = []
+	for i: int in p._ai_sum_list.item_count:
+		texts.append(p._ai_sum_list.get_item_text(i))
+		colors.append(p._ai_sum_list.get_item_custom_fg_color(i))
+	_check(not (texts[0] as String).contains("　") and (texts[0] as String).contains("(0,0)"),
+		"行0 默认：无 AI 明细")
+	_check((texts[1] as String).contains("坚守原地 → (5,5)"), "行1 坚守：目标点明细")
+	_check((texts[2] as String).contains("坚守原地 · ⚠缺目标点"), "行2 坚守缺点：缺目标点警示")
+	_check((texts[3] as String).contains("向目标点移动 → (9,0) · ⚠不可停留"),
+		"行3 前进点落障碍：不可停留警示")
+	_check((texts[4] as String).contains("炮台 · 3回合"), "行4 炮台：回合数明细")
+	_check(colors[0] == Color(1, 1, 1, 0.45), "行0 灰（默认）")
+	_check(colors[1] == Color(1.0, 0.75, 0.4) and colors[4] == Color(1.0, 0.75, 0.4),
+		"行1/行4 琥珀（已配置）")
+	_check(colors[2] == Color(1.0, 0.45, 0.4) and colors[3] == Color(1.0, 0.45, 0.4),
+		"行2/行3 红（配置有误）")
+	_check(p._ai_sum_toggle.text == "AI 总览（敌方 5 · 已配 4 · ⚠2）", "按钮摘要计数（敌方/已配/警示）")
+	# 行下标 = 子列表下标，供点行跳转
+	_check(int(p._ai_sum_list.get_item_metadata(1)) == 1, "行内挂载子列表下标")
+	# 点行 → 切「选择」模式并选中该单位（检查器直达）
+	p._on_ai_sum_selected(1)
+	_check(p.editor_mode == "select" and p.canvas.selected_unit == 1 and p._inspector.visible,
+		"点行跳转：切选择模式并选中该单位")
+	# 场景页：整条隐藏
+	p.doc_type = "scene"
+	p._apply_doc_type_ui()
+	_check(not p._ai_sum_row.visible, "场景页：总览整条隐藏")
 	p.queue_free()
 	await process_frame
 
