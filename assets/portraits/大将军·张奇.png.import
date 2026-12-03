@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://4ynwu5lik14k"
-path="res://.godot/imported/大将军·张奇.png-04b6a270c1dd3deaa1a3643768c8b09c.ctex"
+uid="uid://dwpbe3aqj7lre"
+path="res://.godot/imported/大将军·张奇.png-1b2406112ef3cdd7640d1dfc969cb97f.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/portraits/大将军·张奇.png"
-dest_files=["res://.godot/imported/大将军·张奇.png-04b6a270c1dd3deaa1a3643768c8b09c.ctex"]
+dest_files=["res://.godot/imported/大将军·张奇.png-1b2406112ef3cdd7640d1dfc969cb97f.ctex"]
 
 [params]
 

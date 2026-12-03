@@ -1,13 +1,126 @@
 {
-  "dlg_ch1_ambush": {
+  "dlg_0001": {
     "lines": [
-      { "side": "left", "speaker": "胡敌", "portrait": "左将军·胡敌",
-        "text": "前方有埋伏，小心推进。" },
-      { "side": "right", "speaker": "张奇", "portrait": "大将军·张奇",
-        "text": "全军止步，弓手上前探查。" },
-      { "text": "（山谷中传来一阵异响……）" },
-      { "side": "left", "speaker": "胡敌", "show_portrait": false,
-        "text": "（胡敌抬手示意停步）" }
+      {
+        "portrait": "大将军·张奇",
+        "side": "right",
+        "speaker": "大将军",
+        "text": "哼，朝廷的鹰犬！"
+      },
+      {
+        "portrait": "大将军·张奇",
+        "side": "right",
+        "speaker": "大将军",
+        "text": "左将军，为我掩护左翼。"
+      }
+    ]
+  },
+  "dlg_0002": {
+    "lines": [
+      {
+        "portrait": "左将军·胡敌",
+        "side": "left",
+        "speaker": "左将军",
+        "text": "在下领命！"
+      },
+      {
+        "portrait": "左将军·胡敌",
+        "side": "left",
+        "speaker": "胡敌",
+        "text": "随我进驻营地！"
+      }
+    ]
+  },
+  "dlg_0003": {
+    "lines": [
+      {
+        "portrait": "大将军·张奇",
+        "side": "right",
+        "speaker": "大将军",
+        "text": "预备队准备！"
+      },
+      {
+        "show_portrait": false,
+        "side": "left",
+        "speaker": "",
+        "text": "第8回合时敌人援军抵达。占领左上角的辎重点，阻止敌人援军到达"
+      }
+    ]
+  },
+  "dlg_0004": {
+    "lines": [
+      {
+        "portrait": "大将军·张奇",
+        "side": "right",
+        "speaker": "大将军",
+        "text": "正面接敌，左将军，派遣支援前往。"
+      },
+      {
+        "portrait": "左将军·胡敌",
+        "side": "left",
+        "speaker": "左将军",
+        "text": "末将认为..."
+      },
+      {
+        "portrait": "大将军·张奇",
+        "side": "right",
+        "speaker": "大将军",
+        "text": "莫要踌躇，敌人应是正面突破斩首，速速支援！"
+      },
+      {
+        "portrait": "左将军·胡敌",
+        "side": "left",
+        "speaker": "左将军",
+        "text": "...遵命！"
+      }
+    ]
+  },
+  "dlg_0005": {
+    "lines": [
+      {
+        "portrait": "大将军·张奇",
+        "side": "right",
+        "speaker": "大将军",
+        "text": "敌人尝试从左翼偷袭，稳住左翼，坚守住营地。"
+      },
+      {
+        "portrait": "左将军·胡敌",
+        "side": "left",
+        "speaker": "左将军",
+        "text": "遵命！"
+      }
+    ]
+  },
+  "dlg_0007": {
+    "lines": [
+      {
+        "show_portrait": false,
+        "side": "left",
+        "speaker": "",
+        "text": "占领敌军支援点！敌方援军无法抵达。"
+      },
+      {
+        "portrait": "大将军·张奇",
+        "side": "left",
+        "speaker": "大将军",
+        "text": "后方为何被突破了！？预备队无法抵达？！"
+      },
+      {
+        "portrait": "大将军·张奇",
+        "side": "left",
+        "speaker": "大将军",
+        "text": "......敌人是怎么发现我们的预备队的动向的..."
+      }
+    ]
+  },
+  "dlg_0008": {
+    "lines": [
+      {
+        "show_portrait": false,
+        "side": "left",
+        "speaker": "",
+        "text": "敌方援军抵达！"
+      }
     ]
   }
 }

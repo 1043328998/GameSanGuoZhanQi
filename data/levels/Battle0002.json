@@ -43,50 +43,32 @@
     {
       "character": "chr_light_cavalry",
       "dir": "left",
-      "level": 1,
+      "level": 1.0,
       "scene": 0.0,
-      "size": 1,
+      "size": 1.0,
       "team": "enemy",
-      "x": 11,
-      "y": 3
+      "x": 11.0,
+      "y": 3.0
     },
     {
       "character": "chr_light_cavalry",
       "dir": "left",
-      "level": 1,
+      "level": 1.0,
       "scene": 0.0,
-      "size": 1,
+      "size": 1.0,
       "team": "enemy",
-      "x": 11,
-      "y": 4
-    },
-    {
-      "character": "chr_lancer",
-      "dir": "right",
-      "level": 1,
-      "scene": 0.0,
-      "size": 1,
-      "team": "enemy",
-      "x": 2,
-      "y": 4
+      "x": 11.0,
+      "y": 4.0
     },
     {
       "character": "chr_sword_warden",
       "dir": "right",
-      "level": 1,
-      "scene": 0.0,
-      "size": 1,
-      "team": "enemy",
-      "x": 2,
-      "y": 5
-    },
-    {
-      "character": "chr_tactician_fire",
+      "level": 1.0,
       "scene": 0.0,
       "size": 1.0,
       "team": "enemy",
-      "x": 5.0,
-      "y": 0.0
+      "x": 2.0,
+      "y": 5.0
     },
     {
       "character": "chr_bow_soldier",
@@ -95,6 +77,26 @@
       "team": "enemy",
       "x": 6.0,
       "y": 0.0
+    },
+    {
+      "character": "chr_sword_warden",
+      "dir": "right",
+      "level": 1,
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 2,
+      "y": 4
+    },
+    {
+      "character": "chr_bow_soldier",
+      "dir": "right",
+      "level": 1,
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 5,
+      "y": 0
     }
   ]
 }

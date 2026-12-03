@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://whxmppa3vci5"
-path="res://.godot/imported/左将军·胡敌.png-32fe97ced77b42105ca6e7405b12d3aa.ctex"
+uid="uid://bcmxp446ana8w"
+path="res://.godot/imported/左将军·胡敌.png-0e90c1e80b1a81ba7b59419d7d7d5979.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/portraits/左将军·胡敌.png"
-dest_files=["res://.godot/imported/左将军·胡敌.png-32fe97ced77b42105ca6e7405b12d3aa.ctex"]
+dest_files=["res://.godot/imported/左将军·胡敌.png-0e90c1e80b1a81ba7b59419d7d7d5979.ctex"]
 
 [params]
 

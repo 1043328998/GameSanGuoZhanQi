@@ -1,0 +1,752 @@
+{
+  "camera": {
+    "cx": 5,
+    "cy": 15
+  },
+  "deploy": {
+    "cap": 5,
+    "roster": [
+      "chr_imperial_guard",
+      "chr_white_strategist",
+      "chr_shenji_camp",
+      "chr_yulin_heavy_cavalry",
+      "chr_xiandeng_huben",
+      "chr_beidi_huwei",
+      "chr_xiqiang_light_cavalry"
+    ],
+    "slots": [
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 9,
+        "y": 15
+      },
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 10,
+        "y": 15
+      },
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 9,
+        "y": 16
+      },
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 10,
+        "y": 16
+      },
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 0,
+        "y": 14
+      },
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 1,
+        "y": 14
+      },
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 0,
+        "y": 15
+      },
+      {
+        "dir": "right",
+        "scene": 0,
+        "x": 1,
+        "y": 15
+      }
+    ]
+  },
+  "events": [
+    {
+      "actions": [
+        {
+          "cell": [
+            12.0,
+            1.0
+          ],
+          "duration": 0.5,
+          "type": "camera",
+          "wait": true
+        },
+        {
+          "dialog": "dlg_0001",
+          "type": "dialog",
+          "typewriter": true
+        },
+        {
+          "cell": [
+            1.0,
+            7.0
+          ],
+          "duration": 0.5,
+          "type": "camera",
+          "wait": true
+        },
+        {
+          "dialog": "dlg_0002",
+          "type": "dialog",
+          "typewriter": true
+        },
+        {
+          "cell": [
+            1.0,
+            7.0
+          ],
+          "duration": 0.5,
+          "type": "camera"
+        },
+        {
+          "type": "face",
+          "units": [
+            {
+              "dir": "left",
+              "ref": "402"
+            },
+            {
+              "dir": "left",
+              "ref": "411"
+            },
+            {
+              "dir": "left",
+              "ref": "412"
+            },
+            {
+              "dir": "left",
+              "ref": "413"
+            }
+          ]
+        },
+        {
+          "type": "move",
+          "units": [
+            {
+              "ref": "402",
+              "to": [
+                2.0,
+                7.0
+              ]
+            },
+            {
+              "ref": "411",
+              "to": [
+                1.0,
+                8.0
+              ]
+            },
+            {
+              "ref": "412",
+              "to": [
+                3.0,
+                8.0
+              ]
+            },
+            {
+              "ref": "413",
+              "to": [
+                2.0,
+                6.0
+              ]
+            }
+          ]
+        }
+      ],
+      "id": "evt_001",
+      "once": true,
+      "trigger": {
+        "type": "level_start"
+      }
+    },
+    {
+      "actions": [
+        {
+          "dialog": "dlg_0003",
+          "type": "dialog",
+          "typewriter": true
+        }
+      ],
+      "id": "evt_002",
+      "once": true,
+      "trigger": {
+        "team": "",
+        "turn": 4.0,
+        "type": "turn_start"
+      }
+    },
+    {
+      "actions": [
+        {
+          "dialog": "dlg_0008",
+          "type": "dialog",
+          "typewriter": true
+        },
+        {
+          "type": "summon",
+          "units": [
+            {
+              "character": "chr_heavy_cavalry",
+              "ref": "",
+              "team": "enemy",
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "character": "chr_heavy_cavalry",
+              "ref": "",
+              "team": "enemy",
+              "x": 0.0,
+              "y": 1.0
+            },
+            {
+              "character": "chr_heavy_cavalry",
+              "ref": "",
+              "team": "enemy",
+              "x": 1.0,
+              "y": 1.0
+            },
+            {
+              "character": "chr_heavy_cavalry",
+              "ref": "",
+              "team": "enemy",
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      ],
+      "group": "yuanjun",
+      "id": "evt_005",
+      "once": true,
+      "trigger": {
+        "team": "",
+        "turn": 8.0,
+        "type": "turn_start"
+      }
+    },
+    {
+      "actions": [
+        {
+          "dialog": "dlg_0004",
+          "type": "dialog",
+          "typewriter": true
+        },
+        {
+          "ai": {
+            "area": [
+              [
+                7.0,
+                10.0
+              ],
+              [
+                12.0,
+                9.0
+              ]
+            ],
+            "next": "default",
+            "type": "guard"
+          },
+          "refs": [
+            "411",
+            "412",
+            "413"
+          ],
+          "team": "enemy",
+          "type": "set_ai"
+        }
+      ],
+      "group": "retreat_branch",
+      "id": "evt_003",
+      "once": true,
+      "trigger": {
+        "refs": [
+          "421",
+          "422"
+        ],
+        "type": "unit_died"
+      }
+    },
+    {
+      "actions": [
+        {
+          "dialog": "dlg_0005",
+          "type": "dialog",
+          "typewriter": true
+        },
+        {
+          "ai": {
+            "area": [
+              [
+                0.0,
+                12.0
+              ],
+              [
+                5.0,
+                5.0
+              ]
+            ],
+            "type": "guard"
+          },
+          "refs": [
+            "411",
+            "412",
+            "413"
+          ],
+          "team": "enemy",
+          "type": "set_ai"
+        }
+      ],
+      "group": "retreat_branch",
+      "id": "evt_004",
+      "once": true,
+      "trigger": {
+        "cells": [
+          [
+            0.0,
+            12.0
+          ],
+          [
+            0.0,
+            11.0
+          ],
+          [
+            1.0,
+            11.0
+          ],
+          [
+            2.0,
+            11.0
+          ],
+          [
+            0.0,
+            10.0
+          ],
+          [
+            1.0,
+            10.0
+          ],
+          [
+            2.0,
+            10.0
+          ],
+          [
+            3.0,
+            10.0
+          ],
+          [
+            1.0,
+            9.0
+          ],
+          [
+            0.0,
+            8.0
+          ],
+          [
+            2.0,
+            8.0
+          ],
+          [
+            0.0,
+            9.0
+          ],
+          [
+            2.0,
+            9.0
+          ],
+          [
+            3.0,
+            9.0
+          ],
+          [
+            1.0,
+            8.0
+          ],
+          [
+            3.0,
+            8.0
+          ]
+        ],
+        "count": 1.0,
+        "team": "player",
+        "type": "unit_reached_cell"
+      }
+    },
+    {
+      "actions": [
+        {
+          "dialog": "dlg_0007",
+          "type": "dialog",
+          "typewriter": true
+        }
+      ],
+      "group": "yuanjun",
+      "id": "evt_007",
+      "once": true,
+      "trigger": {
+        "cells": [
+          [
+            2.0,
+            0.0
+          ]
+        ],
+        "refs": [],
+        "team": "player",
+        "type": "unit_reached_cell"
+      }
+    }
+  ],
+  "name": "终局",
+  "objectives": {
+    "defeat": "我方全灭",
+    "must_survive": [],
+    "turn_limit": 10,
+    "victory": "击败敌方首领",
+    "win": {
+      "type": "kill_units",
+      "unit_refs": [
+        "401",
+        "402"
+      ]
+    }
+  },
+  "scenes": [
+    "res://assets/scenes/城池02.json"
+  ],
+  "supply": {
+    "cap": 10,
+    "deploy_cost": 5,
+    "deploy_points": [
+      [
+        9,
+        17
+      ],
+      [
+        10,
+        17
+      ],
+      [
+        0,
+        16
+      ],
+      [
+        1,
+        16
+      ]
+    ],
+    "enabled": true,
+    "per_turn": {
+      "reinforce": 1,
+      "skill": 1
+    },
+    "point_per_turn": 1,
+    "points": [
+      {
+        "income": 1,
+        "once_bonus": 1,
+        "x": 2,
+        "y": 7
+      },
+      {
+        "income": 1,
+        "once_bonus": 1,
+        "x": 9,
+        "y": 7
+      },
+      {
+        "income": 1,
+        "once_bonus": 1,
+        "x": 2,
+        "y": 0
+      }
+    ],
+    "reserve_roster": [],
+    "respawn": {
+      "cooldown": 3,
+      "cost": 4,
+      "enabled": true
+    },
+    "skills": [
+      {
+        "cost": 4.0,
+        "effects": [
+          {
+            "func": "heal",
+            "power": 12.0
+          }
+        ],
+        "id": "field_medic",
+        "name": "战场急救",
+        "target": "unit"
+      },
+      {
+        "cost": 4.0,
+        "effects": [
+          {
+            "buff": "keen_edge",
+            "func": "apply_buff",
+            "turns": 2.0
+          }
+        ],
+        "id": "war_banner",
+        "name": "战旗激励",
+        "target": "unit"
+      },
+      {
+        "cost": 4.0,
+        "effects": [
+          {
+            "buff": "weaken",
+            "func": "apply_buff",
+            "to": "aoe_foes",
+            "turns": 2.0
+          }
+        ],
+        "id": "miasma",
+        "name": "瘴气打击",
+        "radius": 1.0,
+        "range": 3.0,
+        "target": "cell",
+        "team_filter": "foe"
+      }
+    ],
+    "start": 1,
+    "turn_income": 1
+  },
+  "units": [
+    {
+      "ai": {
+        "turns": 7.0,
+        "type": "alert"
+      },
+      "character": "chr_zhangqi",
+      "level": 1.0,
+      "ref": "401",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 12,
+      "y": 2
+    },
+    {
+      "ai": {
+        "turns": 5.0,
+        "type": "alert"
+      },
+      "character": "chr_lancer",
+      "dir": "right",
+      "level": 1.0,
+      "ref": "411",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 5.0,
+      "y": 6.0
+    },
+    {
+      "ai": {
+        "turns": 5.0,
+        "type": "alert"
+      },
+      "character": "chr_lancer",
+      "dir": "right",
+      "level": 1.0,
+      "ref": "412",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 7.0,
+      "y": 6.0
+    },
+    {
+      "ai": {
+        "turns": 5.0,
+        "type": "alert"
+      },
+      "character": "chr_hudi",
+      "dir": "right",
+      "level": 1.0,
+      "ref": "402",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 6.0,
+      "y": 5.0
+    },
+    {
+      "ai": {
+        "turns": 3.0,
+        "type": "alert"
+      },
+      "character": "chr_bow_soldier",
+      "dir": "right",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 9.0,
+      "y": 7.0
+    },
+    {
+      "ai": {
+        "turns": 3.0,
+        "type": "alert"
+      },
+      "character": "chr_bow_soldier",
+      "dir": "right",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 10.0,
+      "y": 7.0
+    },
+    {
+      "ai": {
+        "turns": 3.0,
+        "type": "alert"
+      },
+      "character": "chr_heavy_guard",
+      "dir": "right",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 7.0,
+      "y": 8.0
+    },
+    {
+      "ai": {
+        "turns": 3.0,
+        "type": "alert"
+      },
+      "character": "chr_sword_warden",
+      "dir": "right",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 12.0,
+      "y": 8.0
+    },
+    {
+      "ai": {
+        "turns": 10.0,
+        "type": "alert"
+      },
+      "character": "chr_light_cavalry",
+      "dir": "right",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 2.0,
+      "y": 0.0
+    },
+    {
+      "ai": {
+        "turns": 5.0,
+        "type": "alert"
+      },
+      "character": "chr_tactician_fire",
+      "dir": "right",
+      "level": 1.0,
+      "ref": "413",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 6.0,
+      "y": 4.0
+    },
+    {
+      "ai": {
+        "turns": 1.0,
+        "type": "alert"
+      },
+      "character": "chr_sword_warden",
+      "dir": "right",
+      "level": 1.0,
+      "ref": "421",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 9.0,
+      "y": 12.0
+    },
+    {
+      "ai": {
+        "turns": 1.0,
+        "type": "alert"
+      },
+      "character": "chr_sword_warden",
+      "dir": "right",
+      "level": 1.0,
+      "ref": "422",
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 10.0,
+      "y": 12.0
+    },
+    {
+      "ai": {
+        "turns": 7.0,
+        "type": "alert"
+      },
+      "character": "chr_heavy_cavalry",
+      "dir": "right",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 11.0,
+      "y": 3.0
+    },
+    {
+      "ai": {
+        "turns": 7.0,
+        "type": "alert"
+      },
+      "character": "chr_heavy_cavalry",
+      "dir": "right",
+      "level": 1.0,
+      "scene": 0.0,
+      "size": 1.0,
+      "team": "enemy",
+      "x": 13.0,
+      "y": 3.0
+    },
+    {
+      "ai": {
+        "turns": 7,
+        "type": "alert"
+      },
+      "character": "chr_tactician_fire",
+      "level": 1,
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 11,
+      "y": 1
+    },
+    {
+      "ai": {
+        "turns": 7,
+        "type": "alert"
+      },
+      "character": "chr_bow_soldier",
+      "level": 1,
+      "scene": 0,
+      "size": 1,
+      "team": "enemy",
+      "x": 13,
+      "y": 1
+    }
+  ]
+}
