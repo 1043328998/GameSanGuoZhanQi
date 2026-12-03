@@ -224,7 +224,24 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 			u.ai_point = Vector2i(int(ai_pt.get("x", -1)), int(ai_pt.get("y", -1)))
 		u.ai_turns = maxi(0, int(ai_cfg.get("turns", 0)))
 		u.ai_start_turn = int(ai_cfg.get("start_turn", 0))
+		u.ai_next = str(ai_cfg.get("next", ""))  # guard 抵达切换目标（2026-11-29；仅 guard 消费，其余类型读入即闲置）
 		# 旧档/旧关 ai.radius 键读入即忽略：警戒触发区恒 = 自身危险区（2026-11-26 设计裁定，无独立半径）
+		# guard 守卫区间（2026-11-29）：两角点，支持 [[x1,y1],[x2,y2]] / {"x1","y1","x2","y2"} / 平铺 [x1,y1,x2,y2]
+		var ai_area: Variant = ai_cfg.get("area", null)
+		if typeof(ai_area) == TYPE_ARRAY and (ai_area as Array).size() >= 2 \
+				and typeof((ai_area as Array)[0]) == TYPE_ARRAY:
+			var a1: Array = (ai_area as Array)[0]
+			var a2: Array = (ai_area as Array)[1]
+			if a1.size() >= 2 and a2.size() >= 2:
+				u.ai_area_a = Vector2i(int(a1[0]), int(a1[1]))
+				u.ai_area_b = Vector2i(int(a2[0]), int(a2[1]))
+		elif typeof(ai_area) == TYPE_DICTIONARY:
+			u.ai_area_a = Vector2i(int((ai_area as Dictionary).get("x1", -1)), int((ai_area as Dictionary).get("y1", -1)))
+			u.ai_area_b = Vector2i(int((ai_area as Dictionary).get("x2", -1)), int((ai_area as Dictionary).get("y2", -1)))
+		elif typeof(ai_area) == TYPE_ARRAY and (ai_area as Array).size() >= 4:
+			var af: Array = ai_area
+			u.ai_area_a = Vector2i(int(af[0]), int(af[1]))
+			u.ai_area_b = Vector2i(int(af[2]), int(af[3]))
 	# 出生朝向（2026-11-15 布阵批次）：关卡/布阵槽位 dir（up/down/left/right）映射四向枚举，
 	# 经 restore_facing 刷贴图；缺省/未知 = DOWN（面向玩家，与 Unit 出厂一致）
 	match str(udata.get("dir", "")):
