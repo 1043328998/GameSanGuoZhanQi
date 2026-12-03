@@ -1,6 +1,6 @@
 class_name HUD
 extends Node
-## HUD 门面（P1：组件拆分后的组装层）：顶栏 / 指令菜单 / 目标卡拆为 TopBar / CommandMenu /
+## HUD 门面（P1：组件拆分后的组装层）：顶栏 / 目标卡拆为 TopBar /
 ## ObjectiveHud 自治组件，角色信息三区（InfoDrawer / CharacterStatusPanel / SkillPanel）归
 ## CharacterInfoWindow 自治——本类只负责装配 + 对外门面：main / save_system 的全部调用点与
 ## 拆分前一致（hud.* 方法名、end_turn_button / skill_button / message_label / ui_layer 直通变量），
@@ -19,21 +19,23 @@ const COLOR_DEBUFF := InfoDrawer.COLOR_DEBUFF
 const COLOR_SKILL := InfoDrawer.COLOR_SKILL
 const COLOR_GRAY := InfoDrawer.COLOR_GRAY
 
-# CanvasLayer 分层（P1）：棋盘 0 < HUD 1 < POPUP 2
+# CanvasLayer 分层（P1）：棋盘 0 < HUD 1 < POPUP 2 < ACTION 3
+# LAYER_ACTION（2026-12-02 四期）：行动槽正方形大钮独占——用户口径层级须压过底部抽屉（popup 层）
 const LAYER_HUD := 1
 const LAYER_POPUP := 2
+const LAYER_ACTION := 3
 
 var main: Main
 var icon_db: IconDB  # main 在 build() 前注入；图标/头像解析唯一出口
 
-var ui_layer: CanvasLayer      # LAYER_HUD：顶栏 / 指令菜单 / 目标卡
+var ui_layer: CanvasLayer      # LAYER_HUD：顶栏 / 目标卡
 var popup_layer: CanvasLayer   # LAYER_POPUP：预估面板（main 挂）/ 中央信息 / 图例气泡 / 角色信息窗口 / tooltip 层
+var action_layer: CanvasLayer  # LAYER_ACTION：行动槽正方形大钮（压过抽屉层级，top_bar 持有）
 var message_label: Label
 var back_select_button: Button  # 终局「返回选关」出口（星级系统批次；胜利局隐藏，败局显示）
 
 # 三个自治组件（本体在各自文件）
 var top_bar: TopBar
-var command_menu: CommandMenu
 var objectives: ObjectiveHud   # 批次④：目标卡 + 开局横幅（game_manager.objectives 展示层）
 
 # 角色信息窗口（三区拼合单窗口：左区 drawer / 中区 char_panel / 右区 skill_panel 归其自治）+ 悬停 tooltip 层
@@ -43,8 +45,6 @@ var tip_layer: TipLayer
 # 对外直通变量（调用点兼容：main / save_system 直接访问）
 var end_turn_button: Button:
 	get: return top_bar.end_turn_button
-var skill_button: Button:
-	get: return command_menu.skill_button
 
 # 图例气泡（P1：首次进入 SELECTED / TARGETING 时一次性提示高亮语义，3s 自动隐去）
 var _legend_panel: PanelContainer
@@ -60,18 +60,18 @@ func build() -> void:
 	popup_layer.layer = LAYER_POPUP
 	main.add_child(popup_layer)
 
-	# 悬停 tooltip 层最先创建（command_menu 等 build 期即绑悬停；z_index 置顶不受创建顺序影响）
+	# 悬停 tooltip 层最先创建（抽屉技能单元 build 期即绑悬停；z_index 置顶不受创建顺序影响）
 	tip_layer = TipLayer.new()
 	tip_layer.build(popup_layer)
 
+	# 行动槽层最先建（top_bar.build 挂钮用；层 3 恒压 popup 层 2 的抽屉，与创建顺序无关）
+	action_layer = CanvasLayer.new()
+	action_layer.layer = LAYER_ACTION
+	main.add_child(action_layer)
+
 	top_bar = TopBar.new()
 	top_bar.main = main
-	top_bar.build(ui_layer)
-
-	command_menu = CommandMenu.new()
-	command_menu.main = main
-	command_menu.icon_db = icon_db
-	command_menu.build(ui_layer)
+	top_bar.build(ui_layer, action_layer)
 
 	# 回合计数 + 回合弹板 + 胜负条件窗口 + 开局横幅（批次④ → 2026-11-25 布局重构）：
 	# 计数在 ui 层正上方；弹板/窗口/横幅在 popup 层（浮于 HUD 之上，不挡棋盘操作）
@@ -218,18 +218,11 @@ func update_info_panel(u: Unit) -> void:
 		info_window.refresh(u)
 
 
-## 切换指令菜单内容：command = 攻击/技能/待机；skill = 每技能一行 + 返回
-func switch_menu_content(mode: String) -> void:
-	command_menu.switch_content(mode)
-
-
-## 弹出指令菜单（跟随单位屏幕坐标，钳制窗口内；抽屉升起时底部避让）
-func show_command_menu() -> void:
-	command_menu.show(info_window != null and info_window.window.visible)
-
-
-func hide_command_menu() -> void:
-	command_menu.hide()
+## 行动槽刷新门面（2026-12-02 四期）：右下主槽位单大按钮（结束回合/待机/取消/留空四态互斥），
+## main._refresh_action_slot 每帧去重驱动
+func refresh_action_slot(mode: int, standby_enabled := false) -> void:
+	if top_bar != null:
+		top_bar.refresh_action_slot(mode, standby_enabled)
 
 
 # ---------------- 图例气泡（P1：高亮语义一次性提示） ----------------

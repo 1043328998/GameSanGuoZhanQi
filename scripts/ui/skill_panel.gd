@@ -8,6 +8,10 @@ extends Node
 ## 效果/描述收进悬停二级信息卡（TitledTip），
 ## 冷却中图标置灰 + frame 右上角「CDn」角标。Buff 信息栏已迁入中区底槽（CharacterStatusPanel）。
 ## 底板归抽屉窗口根统一整合图，本区透明；窗口开关/单位绑定在 CharacterInfoWindow。
+## 2026-12-02 操作交互重构（docs/操作交互重构方案.md）：右区升级为"行动区"——
+## 主动技能单元点击 = 直接发起施法（替代旧"钉住信息卡"点击行为，悬停信息卡保留；
+## 守卫全在 main._on_drawer_skill_clicked），被动/溢出单元仍走钉住；
+## 2026-12-02 四期：待机/取消已迁右下行动槽大按钮（top_bar.action_button），本区不再持有。
 ## 布局 2026-11-21 分区域改造（用户反馈：无主动技能时被动行随之上移超框）：
 ## 主动/被动拆成两个独立锚点区——主动区顶锚定（高 234）、被动区底锚定（高 97），互不影响；
 ## 节标题由横向文字简化为竖排条「主动」「被动」（texts.json skill.section.*，CJK 逐字换行成竖排），
@@ -46,6 +50,7 @@ const RAIL_X := 4                         # 竖排区标题条左缘（放右区
 const RAIL_W := 20                        # 竖排区标题条宽（CJK 逐字换行成一列）
 const MP_BADGE_PAD := 4                   # MP 角标纵向内边距（总高 = FONT_MP + 2×PAD）
 const COLOR_MP := Color(0.55, 0.72, 1.0)  # MP 亮蓝
+const COLOR_MP_SHORT := Color(1.0, 0.55, 0.45)  # MP 不足红（与旧指令菜单徽章同口径）
 const COLOR_NAME := Color(0.96, 0.91, 0.78)
 const COLOR_HEAD := Color(0.95, 0.90, 0.70)
 
@@ -59,7 +64,12 @@ var _active_empty: Label
 var _passive_rail: PanelContainer
 var _passive_box: HBoxContainer
 var _passive_empty: Label
-var _pinned: Control = null   # 当前钉住二级信息卡的单元（点击二态切换）
+var _pinned: Control = null   # 当前钉住二级信息卡的单元（点击二态切换；主动单元改施法后只剩被动/溢出用）
+# ---- 施法选中态外显（2026-12-03 操作交互重构）：金色脉冲描边 + 其余主动单元压暗聚焦 ----
+# 生命周期由 main._sync_casting_indicators 统一驱动（瞄 A 点 B = 换瞄同步切换；右键返回/施法/取消自动清除）
+var _casting_sid := ""        # 当前瞄准中的技能 id（空串 = 无）
+var _casting_decor: Panel = null   # 金色描边装饰（挂匹配单元，随单元重建释放）
+var _casting_tween: Tween = null   # 描边呼吸脉冲
 
 
 func build(parent: Control) -> void:
@@ -169,6 +179,7 @@ func open_unit(u: Unit) -> void:
 			CELL_W, tr.plain("drawer.skill.section.active"), hidden_names))
 	_active_empty.text = tr.plain("drawer.prefix.active_none") if actives.is_empty() else ""
 	_active_empty.visible = actives.is_empty()
+	_apply_casting_decor()   # 全量重建后按 _casting_sid 重放施法选中态（描边/压暗随新单元重挂）
 
 	# 被动 = 单位被动技能（u.passives → talent_defs；2026-11-21 天赋/被动分归属：天赋归中区圆环，
 	# 本行只收被动技能；同一数据口径：AbilityConfig.effective 生效 + rank 罗马后缀 + {key} 参数填充）
@@ -212,34 +223,185 @@ func close_panel() -> void:
 
 # ---------------- 技能单元（minimap_frame 背景） ----------------
 
-## 主动技能单元：frame + 圆形图标 + 铭牌（名称 + MP）+ 冷却态；悬停二级信息卡
+## 主动技能单元：frame + 圆形图标 + 铭牌（名称 + MP）+ 冷却态；悬停二级信息卡 + 点击施法
 func _make_skill_cell(u: Unit, sid: String, w: int) -> Control:
 	var sdef: Dictionary = main.skill_defs[sid]
 	var sname := str(sdef.get("name", sid))
 	var mp: int = int(sdef.get("params", {}).get("mp_cost", 0))
-	var cd_base: int = int(sdef.get("params", {}).get("cooldown", 0))
-	# 角标/置灰只看运行时剩余冷却；基础冷却时长进悬停信息卡
-	var cd: int = int(u.cooldowns.get(sid, 0))
+	var cd: int = int(u.cooldowns.get(sid, 0))   # 角标/置灰只看运行时剩余冷却
 	var cell := _make_frame_cell(sname, IconDB.CATEGORY_SKILLS, sid, w, mp, cd,
-		str(sdef.get("icon", "")))
-	# 悬停二级信息卡：资源行（MP/冷却）+ 伤害类型行（物理/法术）+ 描述（富文本）
-	var tr := main.text_db
-	var lines: Array = []
-	if cd_base > 0:
-		lines.append(tr.plain("drawer.skill.tip.resource", {"mp": mp, "cd": cd_base}))
-	else:
-		lines.append(tr.plain("drawer.skill.tip.resource_mp", {"mp": mp}))
-	var dt := main.executor.damage_type_of(sdef) if main.executor != null else ""
-	if dt != "":
-		lines.append(tr.plain("drawer.skill.tip.dmg_type." + dt))
-	lines.append({"text": AbilityDesc.format(str(sdef.get("description", "")), u), "rich": true})
-	_bind_cell_interact(cell, sname, lines)
+		str(sdef.get("icon", "")), u.mp < mp)   # MP 不足角标变红（与冷却置灰同口径的不可施法视觉）
+	cell.set_meta("sid", sid)   # 施法选中态装饰匹配用（_apply_casting_decor 按元数据找单元）
+	_bind_cell_cast(cell, sname, _build_tip_lines(u, sdef), sdef)
 	return cell
 
 
-## frame 单元骨架：背景图 + 圆形图标（无图圆形占位）+ 铭牌 + CD 角标（cd>0 时）
+# ---------------- 二级信息卡内容：分区字段表（2026-12-01 改造） ----------------
+## 旧版 = 资源行 + 伤害类型行 + 一整段描述长句（射程/范围/伤害/buff 全混在一起，难读）；
+## 新版 = 消耗 / 属性（施法距离·效果范围·伤害目标）/ 技能效果 / Buff 四区独立成块，
+## 全部由 skills.json 结构化字段生成（params.range、effects[].area/area_size、apply_buff → buffs.json），
+## 数值与 skill_executor 结算同口径（round(攻击×atk_scale)+power），不再依赖 description 长句；
+## 口径（2026-12-01 用户定调）：结算防御是默认规则、无视防御归单位天赋——信息卡不显示伤害类型行；
+## 「不分敌我」不算范围，独立成「伤害目标」字段；描述原文不展示（无备注行）。
+
+const COLOR_BUFF := Color(0.60, 0.78, 1.0)   # Buff 区高亮蓝（比 MP 亮蓝更浅一档）
+## 面积形状中文映射（effects[].area → texts.json drawer.skill.tip.area.*）
+const AREA_KEYS := {"diamond": "diamond", "line": "line", "line_wide": "line_wide"}
+
+
+## 伤害/治疗量化：round(攻击 × atk_scale) + power（与 skill_executor.heal_amount_of 同公式同舍入）
+func _tip_amount(eff: Dictionary, u: Unit) -> int:
+	var amount := int(eff.get("power", 0))
+	var scale := float(eff.get("atk_scale", 0.0))
+	if scale != 0.0 and u != null and is_instance_valid(u):
+		amount += int(round(u.eff_atk() * scale))
+	return amount
+
+
+## 「标签：灰　值：金/蓝」字段行（rich，数字随作者颜色不再强制标红）
+func _tip_field(label: String, value: String, value_color: Color) -> Dictionary:
+	return {"text": "[color=#%s]%s[/color]　[color=#%s]%s[/color]" %
+		[UITheme.COLOR_TEXT_DIM.to_html(false), label,
+		value_color.to_html(false), value], "rich": true}
+
+
+## Buff 条目行：施加对象（灰）+ 名称（蓝）+ 属性修正/持续/叠加规则（rich 数字自动标红）
+## buff 定义缺项时静默降级（名称退 id、效果退描述），不出现空值
+func _tip_buff_line(tr: TextDB, buff_id: String, to_key: String) -> Dictionary:
+	var bdef: Dictionary = main.buff_defs.get(buff_id, {})
+	var bname := str(bdef.get("name", buff_id))
+	var bparams: Dictionary = bdef.get("params", {})
+	var parts: Array = []
+	var mods: Array = bdef.get("gameplay", {}).get("modifiers", [])
+	if not mods.is_empty():
+		var segs: Array = []
+		for m: Dictionary in mods:
+			var stat := tr.plain("drawer.skill.tip.stat." + str(m.get("stat", "")))
+			segs.append("%s %+d" % [stat, int(m.get("value", 0))])
+		parts.append(" · ".join(segs))
+	else:
+		var desc := str(bdef.get("description", ""))
+		if desc != "":
+			parts.append(desc)
+	if bparams.has("duration"):
+		parts.append(tr.plain("drawer.skill.tip.buff.turns", {"n": int(bparams["duration"])}))
+	match str(bparams.get("stack", "")):
+		"refresh":
+			parts.append(tr.plain("drawer.skill.tip.buff.stack.refresh"))
+		"replace":
+			parts.append(tr.plain("drawer.skill.tip.buff.stack.replace"))
+	if bparams.has("max_stack"):
+		parts.append(tr.plain("drawer.skill.tip.buff.stack.max",
+			{"n": int(bparams["max_stack"])}))
+	var to := tr.plain("drawer.skill.tip.buff.to." + to_key)
+	return {"text": "[color=#%s]%s[/color] [color=#%s]【%s】[/color] %s" %
+		[UITheme.COLOR_TEXT_DIM.to_html(false), to,
+		COLOR_BUFF.to_html(false), bname, "，".join(parts)], "rich": true}
+
+
+## 信息卡行构建主入口：sdef = 技能仓库条目，u = 查看角色（提供攻击/防御实化上下文）
+func _build_tip_lines(u: Unit, sdef: Dictionary) -> Array:
+	var tr: TextDB = main.text_db
+	var lines: Array = []
+	var params: Dictionary = sdef.get("params", {})
+	var effects: Array = sdef.get("gameplay", {}).get("effects", [])
+	# ① 消耗区：MP + 冷却（基础冷却时长在此展示；角标只标运行时剩余）
+	var mp := int(params.get("mp_cost", 0))
+	var cd_base := int(params.get("cooldown", 0))
+	var res := tr.plain("drawer.skill.tip.resource_mp", {"mp": mp})
+	if cd_base > 0:
+		res = tr.plain("drawer.skill.tip.resource", {"mp": mp, "cd": cd_base})
+	lines.append({"text": "[color=#%s]%s[/color]" % [COLOR_MP.to_html(false), res], "rich": true})
+	lines.append({"divider": true})
+
+	# ② 属性区：施法距离 / 效果范围 / 伤害目标（结算防御是默认规则，不再显示伤害类型行）
+	lines.append(_tip_field(tr.plain("drawer.skill.tip.range"),
+		tr.plain("drawer.skill.tip.cell", {"n": int(params.get("range", 0))}), COLOR_HEAD))
+	for eff: Dictionary in effects:
+		if str(eff.get("area", "")) != "":
+			var area_key := str(eff.get("area"))
+			var n := int(eff.get("area_size", 0))
+			var area := tr.plain("drawer.skill.tip.area." + AREA_KEYS.get(area_key, ""),
+				{"n": n}) if AREA_KEYS.has(area_key) else area_key
+			lines.append(_tip_field(tr.plain("drawer.skill.tip.area"), area, COLOR_HEAD))
+			break   # 只取首个带面积的效果（现网技能至多一个）
+	# 伤害目标：不分敌我 → 所有单位；伤害类 → 敌方；治疗类 → 自身/友方
+	var ff := false
+	var has_dmg := false
+	var has_heal := false
+	for eff: Dictionary in effects:
+		var f := str(eff.get("func", ""))
+		if bool(eff.get("friendly_fire", false)) or f == "dash_strike":
+			ff = true   # dash_strike 沿途所有单位（与结算口径一致，不分敌我）
+		if f in ["damage", "aoe_damage", "dash_strike", "def_plus_strike"]:
+			has_dmg = true
+		if f == "heal":
+			has_heal = true
+	if ff:
+		lines.append(_tip_field(tr.plain("drawer.skill.tip.target"),
+			tr.plain("drawer.skill.tip.target.all"), Color(1.0, 0.62, 0.50)))
+	elif has_dmg:
+		lines.append(_tip_field(tr.plain("drawer.skill.tip.target"),
+			tr.plain("drawer.skill.tip.target.enemy"), COLOR_HEAD))
+	elif has_heal:
+		var heal_to := tr.plain("drawer.skill.tip.target.ally")
+		if str(params.get("target", "")) == "self":
+			heal_to = tr.plain("drawer.skill.tip.target.self")
+		lines.append(_tip_field(tr.plain("drawer.skill.tip.heal_target"), heal_to, COLOR_HEAD))
+
+	# ③ 技能效果区 + ④ Buff 区：逐条结构化生成，未覆盖的效果函数回退到备注原文
+	lines.append({"divider": true})
+	lines.append({"head": tr.plain("drawer.skill.tip.head.effect")})
+	var buff_rows: Array = []
+	for eff: Dictionary in effects:
+		var f := str(eff.get("func", ""))
+		match f:
+			"damage", "aoe_damage":
+				lines.append({"text": tr.plain("drawer.skill.tip.effect.dmg",
+					{"v": _tip_amount(eff, u)}), "rich": true})
+			"dash_strike":
+				lines.append({"text": tr.plain("drawer.skill.tip.effect.dash",
+					{"n": int(eff.get("reach", 0)), "v": _tip_amount(eff, u)}), "rich": true})
+			"heal":
+				if str(eff.get("flat_from_caster", "")) == "mp_spent":
+					lines.append({"text": tr.plain("drawer.skill.tip.effect.heal_mp"),
+						"rich": true})
+				else:
+					lines.append({"text": tr.plain("drawer.skill.tip.effect.heal",
+						{"v": _tip_amount(eff, u)}), "rich": true})
+			"swap":
+				var swap_txt := tr.plain("drawer.skill.tip.effect.swap")
+				if int(eff.get("power", 0)) != 0:
+					swap_txt += "，" + tr.plain("drawer.skill.tip.effect.heal",
+						{"v": int(eff.get("power", 0))})
+				lines.append({"text": swap_txt, "rich": true})
+			"knockback":
+				lines.append({"text": tr.plain("drawer.skill.tip.effect.knockback",
+					{"n": int(eff.get("distance", 0))}), "rich": true})
+			"def_plus_strike":
+				var dps := 0
+				if u != null and is_instance_valid(u):
+					dps = u.eff_def()
+				dps += int(eff.get("plus", 0))
+				lines.append({"text": tr.plain("drawer.skill.tip.effect.def_strike",
+					{"n": dps}), "rich": true})
+				if eff.has("blocked_buff"):
+					buff_rows.append(_tip_buff_line(tr, str(eff["blocked_buff"]), "blocked"))
+			"apply_buff":
+				buff_rows.append(_tip_buff_line(tr, str(eff.get("buff", "")),
+					str(eff.get("to", "target"))))
+			_:
+				pass   # 未覆盖的效果函数：此类技能暂少，出现时再补结构化行
+	if not buff_rows.is_empty():
+		lines.append({"head": tr.plain("drawer.skill.tip.head.buff"), "color": COLOR_BUFF})
+		lines.append_array(buff_rows)
+	return lines
+
+
+## frame 单元骨架：背景图 + 圆形图标（无图圆形占位）+ 铭牌 + CD 角标（cd>0 时）；
+## mp_short = MP 不足（角标变红，2026-12-02 交互重构的不可施法视觉）
 func _make_frame_cell(display_name: String, category: String, icon_id: String,
-		w: int, mp: int, cd: int, icon_value := "") -> Control:
+		w: int, mp: int, cd: int, icon_value := "", mp_short := false) -> Control:
 	var h := int(round(w * 662.0 / 822.0))
 	var cell := Control.new()
 	cell.custom_minimum_size = Vector2(w, h)
@@ -303,7 +465,7 @@ func _make_frame_cell(display_name: String, category: String, icon_id: String,
 		var mbadge_l := Label.new()
 		mbadge_l.text = main.text_db.plain("drawer.skill.mp", {"n": mp})
 		mbadge_l.add_theme_font_size_override("font_size", FONT_MP)
-		mbadge_l.add_theme_color_override("font_color", COLOR_MP)
+		mbadge_l.add_theme_color_override("font_color", COLOR_MP_SHORT if mp_short else COLOR_MP)
 		mbadge_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		mbadge_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		mbadge_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -392,6 +554,57 @@ func _make_more_cell(text: String, w: int, tip_title: String, names: Array) -> C
 	return cell
 
 
+# ---------------- 施法选中态外显（2026-12-03 操作交互重构） ----------------
+
+## 施法选中态同步入口：main._sync_casting_indicators 在技能目标态进出时调用——
+## 匹配单元叠金色脉冲描边，其余主动单元压暗聚焦；sid 空串 = 清除（全部复位）。
+## open_unit 全量重建后装饰由 _apply_casting_decor 重放（单元重建不丢瞄准态）
+func set_casting_skill(sid: String) -> void:
+	_casting_sid = sid
+	_apply_casting_decor()
+
+
+## 装饰重放/清除统一出口：先杀旧脉冲、释放旧描边（可能挂在已重建释放的旧单元上，判存活），
+## 再按 _casting_sid 遍历主动格：匹配 = 金描边 + 常亮；其余 = 压暗（仅在瞄准中压暗，常态复位 1.0）
+func _apply_casting_decor() -> void:
+	if _casting_tween != null:
+		_casting_tween.kill()
+	_casting_tween = null
+	if _casting_decor != null and is_instance_valid(_casting_decor):
+		_casting_decor.queue_free()
+	_casting_decor = null
+	if _active_grid == null:
+		return
+	for cell: Control in _active_grid.get_children():
+		if not is_instance_valid(cell) or cell.is_queued_for_deletion():
+			continue   # open_unit 重建期旧单元尚未出帧释放：跳过，防描边挂到将死单元/压暗计数虚高
+		var is_casting := _casting_sid != "" and str(cell.get_meta("sid", "")) == _casting_sid
+		cell.modulate.a = 1.0 if is_casting else (0.55 if _casting_sid != "" else 1.0)
+		if is_casting:
+			_casting_decor = _mk_casting_border(cell)
+
+
+## 施法选中态金色描边：Panel 全幅覆盖 + 透明底 3px 琥珀金边框（与单位瞄准框同色呼应），
+## create_tween 呼吸脉冲（alpha 0.55↔1.0，约 1.4s 周期）；装饰层不透事件，整格悬停/点击归单元
+func _mk_casting_border(cell: Control) -> Panel:
+	var p := Panel.new()
+	p.set_anchors_preset(Control.PRESET_FULL_RECT)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.set_border_width_all(3)
+	sb.border_color = Color(1.0, 0.78, 0.30, 0.95)
+	sb.set_corner_radius_all(8)
+	p.add_theme_stylebox_override("panel", sb)
+	cell.add_child(p)
+	_casting_tween = cell.create_tween().set_loops()
+	_casting_tween.tween_method(func(a: float) -> void: sb.border_color.a = a,
+		0.55, 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_casting_tween.tween_method(func(a: float) -> void: sb.border_color.a = a,
+		1.0, 0.55, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	return p
+
+
 # ---------------- 交互：悬停 tooltip + 点击钉住二级信息卡 ----------------
 
 ## 单元交互统一入口：悬停出 tooltip（跟随鼠标），点击把信息卡钉在单元附近（再点收起）
@@ -400,6 +613,19 @@ func _bind_cell_interact(cell: Control, title: String, lines: Array) -> void:
 	cell.set_meta("tip_lines", lines)
 	TipLayer.bind(_tip_layer(), cell, title, lines)
 	cell.gui_input.connect(_on_cell_gui.bind(cell))
+
+
+## 主动技能单元交互（2026-12-02 交互重构）：悬停出二级信息卡（与被动同），点击 = 发起施法——
+## 守卫（状态/冷却/MP/canto）全在 main._on_drawer_skill_clicked，此处只透传技能定义
+func _bind_cell_cast(cell: Control, title: String, lines: Array, def: Dictionary) -> void:
+	TipLayer.bind(_tip_layer(), cell, title, lines)
+	cell.gui_input.connect(func(event: InputEvent) -> void:
+		if not (event is InputEventMouseButton and event.pressed \
+				and event.button_index == MOUSE_BUTTON_LEFT):
+			return
+		cell.accept_event()   # 不透给棋盘/抽屉收起
+		if main != null:
+			main._on_drawer_skill_clicked(def))
 
 
 func _on_cell_gui(event: InputEvent, cell: Control) -> void:

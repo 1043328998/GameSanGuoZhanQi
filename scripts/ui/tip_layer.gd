@@ -24,7 +24,8 @@ func build(parent: Node) -> void:
 
 ## 绑定 Control 悬停 → 本层 tooltip（layer 为空静默降级，不报错）
 ## 行元素：String 纯文本，或 {"text": String, "color":?, "size":?, "rich":?}——
-## rich=true 时 text 按 BBCode 渲染（可混写标签），数字默认标红由 RichText.to_bbcode 处理
+## rich=true 时 text 按 BBCode 渲染（可混写标签），数字默认标红由 RichText.to_bbcode 处理；
+## {"divider": true} 区块分隔线，{"head": "标题", "color":?} 小节标题（2026-12-01 技能信息卡分区字段表）
 static func bind(layer: TipLayer, c: Control, title: String, lines: Array) -> void:
 	if layer == null or c == null:
 		return
@@ -42,6 +43,13 @@ func show_tip(title: String, lines: Array) -> void:
 	_tip.clear_lines()
 	for item in lines:
 		if item is Dictionary:
+			if bool(item.get("divider", false)):
+				_tip.add_divider()
+				continue
+			if item.has("head"):
+				var head_color: Color = item.get("color", Color(0.95, 0.90, 0.70))
+				_tip.add_head(str(item["head"]), head_color, int(item.get("size", UITheme.FONT_NOTE + 2)))
+				continue
 			var color: Color = item.get("color", UITheme.COLOR_TEXT)
 			var size := int(item.get("size", UITheme.FONT_NOTE))
 			if bool(item.get("rich", false)):

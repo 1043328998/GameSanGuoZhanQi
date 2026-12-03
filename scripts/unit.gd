@@ -29,6 +29,8 @@ const TEX_SIZE := 32
 enum Facing { UP, DOWN, LEFT, RIGHT }
 
 signal death_saved(u: Unit)  # 含不畏死触发：致命伤害被免疫并恢复（main 接飘字/面板刷新）
+signal damaged(u: Unit, prev_hp: int)  # 实际掉血出口（2026-11-29 关卡事件：unit_damaged/unit_hp_below 入队）；
+# 护盾全额吸收/不畏死拦截不 emit（没掉血）——普攻/技能/AoE/DoT/溅射全经 take_damage 唯一通道
 signal buffs_changed(u: Unit)  # buff 施加/移除/衰减/触发式消耗（main 接抽屉同刷：属性着色/buff 栏/角标实时跟进）
 
 var team := "player"     # player / enemy
@@ -103,14 +105,19 @@ var death_save_scale := 0.0     # 免死恢复比例（0 = 无此能力；出厂
 var _death_counted := false     # 死亡已计入邪恶天才/奇袭通报（dead_cleanup 列表含重复项时防重复计数）
 # ---- 框架规则支撑字段（2026-11-19 设计.xlsx v6 默认规则页）----
 var guard_used := false         # 护卫承伤本回合已用（每回合 1 次；行动结束 upkeep 复位）
+var acted := false              # 本行动段是否发动过攻击/技能（威压判定用；upkeep 结算威压后复位）
+var overawe_triggers := 0       # 威压（张奇）本回合已触发次数（每回合 max_triggers 次；回合开始复位）
 var mp_spent_this_cast := 0     # 本次施法实际消耗的 MP（紧急补给"耗全部 MP 回等量 HP"用，_cast_skill 写入）
 var dying := false              # 阵亡演出中（death 播完前）：仍占格不可被选/被命中（main._remove_dead 延迟出列，2026-11-20）
 # ---- 单角色 AI（2026-11-26 AI 类型批次）：每单位独立行为类型 + 参数，调度本体在 ai_controller.gd ----
-# 关卡 JSON 单位条目可选 "ai": {"type","point","turns","radius"}；全部缺省 = default（旧行为零变化）
-var ai_type := "default"        # default / hold（坚守原地） / advance（向目标点移动） / turret（炮台） / alert（警戒）
+# 关卡 JSON 单位条目可选 "ai": {"type","point","area","turns","radius"}；全部缺省 = default（旧行为零变化）
+var ai_type := "default"        # default / hold（坚守原地） / advance（向目标点移动） / turret（炮台） / alert（警戒） / guard（区间守卫）
 var ai_point := Vector2i(-1, -1)  # hold/advance 的目标坐标（锚点格）；(-1,-1) = 未设置（炮台/警戒忽略）
+var ai_area_a := Vector2i(-1, -1)  # guard 守卫区间的角点 1（锚点格）；(-1,-1) = 未设置（guard 退化为炮台）
+var ai_area_b := Vector2i(-1, -1)  # guard 守卫区间的角点 2（对角锚点格）；两点任缺 = 区间未设置
 var ai_turns := 0               # 生效回合数（按全局回合计，0 = 永久）；到期自动降级 default
 var ai_start_turn := 0          # 生效起始全局回合（出生/读档时落账，main._spawn_unit 写）；到期判定 = turn_no ≥ start + turns
+var ai_next := ""               # guard 抵达切换目标：守卫巡逻抵达区间中心后一次性转为该 AI（空 = 不切换，常驻守卫）
 # 警戒区 = 自身辐射范围（可达落点 ∪ 攻击覆盖，threat_map.for_unit 同源口径，与画面危险区显示
 # 逐格一致）——不设独立半径参数：两套范围标准并存会混淆玩家、且自定义半径无可视化（设计裁定）
 
@@ -120,6 +127,15 @@ var _info_border_segs: Array[ColorRect] = []  # 信息查看白框：与黄框�
 var _info_backing: ColorRect       # 信息查看衬底（P1）：footprint 范围深色半透明底，与白框同步显隐
 var _selected := false              # 行动选中（黄框）状态——白框优先级判定用
 var info_highlighted := false       # 信息查看白框开关（被行动选中时由 _refresh_info_border 压制）
+# ---- 技能瞄准态外显（2026-12-03 操作交互重构）：头顶悬浮技能圆图标 + 选中框转琥珀金 ----
+# 与抽屉技能格金色描边同一套生命周期（main._sync_casting_indicators 单一出口驱动）：
+# 单位在"选择技能释放目标"态时，头顶挂与技能格同图的小圆图标（浮动动画），选中框由队伍色转琥珀金，
+# 与常规选中（移动/普攻待命）一眼区分
+var _casting := false               # 瞄准态开关
+var _cast_badge: PanelContainer     # 头顶悬浮技能徽标（buff 行正上方）：贴图图标 or emoji 字形，琥珀金边
+var _cast_icon_base := Vector2.ZERO   # 徽标基准位（buff 行同款几何，不含视觉中心偏移/浮动）
+var _cast_bob_t := 0.0              # 徽标浮动相位
+var _border_base := Color.WHITE     # 选中框基准色（队伍色，构建期记录；瞄准态切换琥珀金后复位用）
 var _pulse_t := 0.0                 # 选中呼吸动画相位（P1：选中框透明度正弦脉动）
 # 激活态呼吸晃动（贴图层自带正弦微晃）：未行动单位持续轻晃，行动结束/阵亡立即冻结回正。
 # 与选中框脉动共用 _process（_selected or _sway_active 任一即开表）
@@ -263,6 +279,7 @@ func _build_visuals() -> void:
 		[Vector2(o2 - 3, -o2) + vo, Vector2(3, outer)],  # 右
 	]
 	var sel_color := Color(0.50, 0.74, 1.0) if team == "player" else Color(1.0, 0.54, 0.46)
+	_border_base = sel_color
 	for seg: Array in segs:
 		var r := ColorRect.new()
 		r.size = seg[1]
@@ -468,6 +485,22 @@ func _build_visuals() -> void:
 	_buff_marks.z_index = 1  # 头顶 UI 同条组 z=1（高于一切单位贴图）
 	add_child(_buff_marks)
 	refresh_buff_marks()
+
+	# 技能瞄准态悬浮徽标（2026-12-03）：紧贴血条组上方 24×24（2026-12-03 二调：实机反馈原 buff 行
+	# 上方位置过高，下移为血条组衬底顶上方 2px、浮动 ±1px 不触血条；有 buff 时 buff 行自动让位到徽标上方，
+	# 见 refresh_buff_marks），琥珀金边暗底（与 buff 指示块同语言），
+	# 内容 = 技能贴图图标（圆裁剪）或配置 emoji 字形（与抽屉技能格同款回退链）；
+	# 显隐/内容 by set_casting_skill，平时零开销隐藏
+	_cast_icon_base = Vector2(-12.0, -cell_size * size / 2.0 + 4.0 - _bar_group_h - 3.0 - 2.0 - 24.0)
+	_cast_badge = PanelContainer.new()
+	_cast_badge.custom_minimum_size = Vector2(24, 24)
+	_cast_badge.position = _cast_icon_base + vo
+	_cast_badge.add_theme_stylebox_override("panel",
+		UITheme.chip_style(Color(0.10, 0.12, 0.10), Color(1.0, 0.78, 0.30)))
+	_cast_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cast_badge.z_index = 2  # 盖过 z=1 条组/buff 行
+	_cast_badge.visible = false
+	add_child(_cast_badge)
 
 	refresh_tint()
 
@@ -696,6 +729,8 @@ func set_overview(on: bool) -> void:
 			_class_chip.visible = false
 		if _buff_marks != null:
 			_buff_marks.visible = false
+		if _cast_badge != null:
+			_cast_badge.visible = false  # 瞄准徽标同属细节层：俯瞰隐藏（退出后按 _casting 恢复）
 		if _hp_preview_kill != null:
 			_hp_preview_kill.visible = false
 		for r: ColorRect in _border_segs:
@@ -715,6 +750,9 @@ func set_overview(on: bool) -> void:
 		if _class_chip != null:
 			_class_chip.visible = true
 		refresh_buff_marks()      # buff 行显隐按当前内容重建
+		if _cast_badge != null:
+			# 瞄准徽标随细节层恢复（俯瞰期间 set_casting_skill 不翻 _casting；无内容的只变色不挂徽标）
+			_cast_badge.visible = _casting and _cast_badge.get_child_count() > 0
 		_refresh_hp_bar()         # 预览段/护盾/击杀×显隐复位
 		set_selected(_selected)   # 选中框复位（_set_state 已保证回 IDLE，此处恒 false，防御性）
 		_refresh_info_border()    # 白框/衬底复位
@@ -735,9 +773,50 @@ func set_selected(value: bool) -> void:
 	_refresh_info_border()
 
 
-## _process 四职责：① 选中呼吸脉动（选中框透明度 0.72~1.0 正弦，约 1.8s 周期）；
+## 技能瞄准态外显（2026-12-03）：头顶悬浮技能徽标（与抽屉技能格同图/同字形，浮动动画）
+## + 选中框转琥珀金（与抽屉施法选中描边同色；区分于常规队伍色选中框）。
+## active = 是否处于瞄准态（选中框变色以此为据，与徽标内容有无解耦）；
+## tex/glyph = 技能图标贴图 / emoji 字形配置值（双双缺省 = 只变色不挂徽标）；
+## 生命周期由 main._sync_casting_indicators 统一驱动
+func set_casting_skill(active: bool, tex: Texture2D = null, glyph := "") -> void:
+	_casting = active
+	if _cast_badge != null:
+		for child: Node in _cast_badge.get_children():
+			child.queue_free()
+		if tex != null:
+			var icon_rect := TextureRect.new()
+			icon_rect.texture = tex
+			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+			icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_cast_badge.add_child(icon_rect)
+		elif glyph != "":
+			# emoji 字形直显（与抽屉占位圆盘/能力管理器同口径：配置值为图形字符时原样上标签）
+			var gl := Label.new()
+			gl.text = glyph
+			gl.add_theme_font_size_override("font_size", 15)
+			gl.set_anchors_preset(Control.PRESET_FULL_RECT)
+			gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			gl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_cast_badge.add_child(gl)
+		_cast_badge.visible = active and (tex != null or glyph != "") and not _overview_on
+		_cast_bob_t = 0.0
+	for r: ColorRect in _border_segs:
+		r.color = Color(1.0, 0.78, 0.30) if _casting else _border_base
+	refresh_buff_marks()   # 徽标显隐影响 buff 行让位（有无徽标两种栈位），同步重排
+	_process_gate()
+
+
+## 瞄准徽标是否实际显示（瞄准中 + 有内容 + 非俯瞰）——buff 行避让定位与浮动门控共用口径
+func _cast_badge_active() -> bool:
+	return _cast_badge != null and _cast_badge.visible
+
+
+## _process 五职责：① 选中呼吸脉动（选中框透明度 0.72~1.0 正弦，约 1.8s 周期）；
 ## ② 激活态呼吸晃动（贴图/序列帧层正弦微晃）；③ 程序化动作求值（关键帧曲线推进）；
-## ④ 伤害预览段闪烁（半透明红/绿段 alpha 脉动）——四者独立门控
+## ④ 伤害预览段闪烁（半透明红/绿段 alpha 脉动）；⑤ 瞄准态图标浮动（±2px，约 2.1s 周期）——五者独立门控
 func _process(delta: float) -> void:
 	if _sway_active:
 		_sway_t += delta
@@ -750,6 +829,12 @@ func _process(delta: float) -> void:
 	if _hp_preview_remain >= 0 and _hp_preview_seg != null and _hp_preview_seg.visible:
 		_hp_preview_t += delta
 		_hp_preview_seg.modulate.a = 0.5 + 0.35 * sin(_hp_preview_t * 5.5)
+	# 瞄准态：技能徽标上下微浮动（基准位上方 0~-2px，2026-12-03 二调：±2 下调为 ±1，
+	# 峰值不越 buff 行让位间隙、底缘恒不触血条组）
+	if _cast_badge_active():
+		_cast_bob_t += delta
+		_cast_badge.position = _cast_icon_base + _visual_offset() \
+			+ Vector2(0, -1.0 - 1.0 * sin(_cast_bob_t * 3.0))
 	if not _selected:
 		return
 	_pulse_t += delta
@@ -772,9 +857,9 @@ func _update_sway() -> void:
 	_process_gate()
 
 
-## _process 开表统一口径：选中 or 晃动 or 程序化动作 or 伤害预览闪烁
+## _process 开表统一口径：选中 or 晃动 or 程序化动作 or 伤害预览闪烁 or 瞄准态图标浮动
 func _process_gate() -> void:
-	set_process(_sway_active or _selected or _proc_action != "" or _hp_preview_remain >= 0)
+	set_process(_sway_active or _selected or _proc_action != "" or _hp_preview_remain >= 0 or _casting)
 
 
 ## 信息查看白框开关：与行动选中黄框互斥展示（优先级见 _refresh_info_border）
@@ -823,6 +908,7 @@ func _group_tint() -> Color:
 ## 护盾先行吸收（罡气等伤害修正已在 combat_resolver.strike 公式层结算，这里只负责扣减）：
 ## 伤害穿透护盾的差额才扣 HP；护盾扣减不单独飘字（与伤害飘字同帧，避免双重数字噪音）
 func take_damage(amount: int) -> void:
+	var prev_hp := hp  # damaged 信号边沿评估用（unit_hp_below：掉血前口径）
 	# 警戒受击惊醒（2026-11-27 设计裁定）：alert 敌方受任何正伤害即转 default——普攻/技能/AoE/
 	# DoT/溅射全经本口；含被护盾全额吸收与致死被不畏死拦截的情形（"被打中了"就惊醒，不看掉没掉血）。
 	# 只改 AI 不补行动：玩家回合内无敌方行动窗口，生效于它自己下个回合的 enemy_act 调度
@@ -843,6 +929,8 @@ func take_damage(amount: int) -> void:
 		refresh_shield_bar()  # 护盾被吸收：覆盖白段同步缩短（宽 0 即无痕，条组几何不动）
 	hp = maxi(0, hp - amount)
 	_refresh_hp_bar()
+	if hp < prev_hp:
+		damaged.emit(self, prev_hp)  # 实际掉血才发（护盾全额吸收不发）——关卡事件受伤/跌破阈值触发入口
 
 
 ## 受到治疗并刷新 HP 条（不会超过 max_hp）
@@ -1212,6 +1300,10 @@ func refresh_buff_marks() -> void:
 	# 行底贴条组衬底顶上方 4px（条组随五调下沉后 buff 行同步下移，不与衬底/血条重叠）；
 	# 衬底顶 = -cell_size×size/2 + 4 − 条组高 − 3，整行水平居中于视觉中心
 	var top := -cell_size * size / 2.0 + 4.0 - _bar_group_h - 3.0 - 4.0 - 16.0
+	# 瞄准徽标显示时 buff 行让位到徽标上方（徽标顶 = 衬底顶 − 2 − 24，行底再留 3px 间隙
+	# 盖过徽标浮动峰值 −2px，两边都不互遮）
+	if _cast_badge_active():
+		top = -cell_size * size / 2.0 + 4.0 - _bar_group_h - 3.0 - 2.0 - 24.0 - 3.0 - 16.0
 	_buff_marks.position = Vector2(-w / 2.0, top) + _visual_offset()
 	_buff_marks.visible = n > 0
 
@@ -1284,6 +1376,23 @@ const PROC_PROFILES := {
 		{"dur": 0.50, "ease": "linear", "rot": -80.0, "oy": 4.0, "fade": true},
 	],
 }
+
+
+# 动作"命中帧"系数（打击感 2026-12-03）：攻击播到命中帧才结算伤害/顿帧——先出手后结算，
+# 顿帧冻住的是命中后的世界（收招/受击/飘字全部定格）。attack 轮廓 = 预蓄 0.09 + 发力 0.12 +
+# 卡帧 0.12 + 回弹 0.18，发力段末（前冲最远 + 提亮峰值）= 命中点 ≈ 总时长 ×0.42
+const ATTACK_IMPACT_FRAC := 0.42
+
+
+## 动作"命中帧"时刻（结算编排等待本时长后再 strike）：序列帧 = 动画全长 ×0.45（帧动画命中帧
+## 通常落在中前段）；无动画层 = 程序化轮廓总时长 × ATTACK_IMPACT_FRAC；未知动作返回 0.0 不阻塞结算
+func action_impact_time(action: String) -> float:
+	if _anim != null and _anim_frames != null and _anim_frames.has_animation(action):
+		return _anim_frames.get_animation_length(action) * 0.45
+	var total := 0.0
+	for seg: Dictionary in PROC_PROFILES.get(action, []):
+		total += float(seg.get("dur", 0.1))
+	return total * ATTACK_IMPACT_FRAC
 
 
 ## 播放动作（公开口，main/AI/结算链调用）：帧目录存在走序列帧（非循环播完自动回 idle，

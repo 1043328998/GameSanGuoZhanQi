@@ -150,6 +150,18 @@ static func panel_style(bg: Color = COLOR_PANEL_BG, border: Color = COLOR_PANEL_
 	return st
 
 
+## 通用纯黑底板（2026-12-02 用户口径：行动槽大钮底图 = 通用黑色底图）：
+## 程序 StyleBoxFlat，不查 chrome 贴图（equipment_panel 是木框 ≠ 黑底）；圆角/投影与面板族同口径
+static func black_panel_style(bg := Color(0.0, 0.0, 0.0, 0.78)) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = bg
+	st.set_corner_radius_all(RADIUS_PANEL)
+	st.shadow_size = 10
+	st.shadow_offset = Vector2(0, 4)
+	st.shadow_color = Color(0, 0, 0, 0.35)
+	return st
+
+
 ## 指令菜单样式：竖长竹节板（side_menu_panel，用户口径 D13：该件 = 菜单）；
 ## sub_panel_frame  reserved 给系统/信息窗口（攻略/机制说明，D14）。缺图回退程序 StyleBoxFlat
 static func menu_panel_style() -> StyleBox:

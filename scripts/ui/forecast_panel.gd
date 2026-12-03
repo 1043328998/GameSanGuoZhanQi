@@ -174,32 +174,34 @@ func update_battle_forecast(attacker: Unit, target: Unit, skill: Dictionary = {}
 		var amount: int = mini(executor.heal_power_of(skill, attacker), target.max_hp - target.hp)
 		_update_card(def_card, target, amount, "heal")
 		return
-	# 无伤害无治疗的辅助技（如恶计挂虚弱）：伤害/反击一概不预测——否则空参数会被
-	# calc_skill_damage 当普攻公式（atk_scale 缺省 1）误算出伤害，与结算不符
-	if not skill.is_empty() and not executor.has_effect(skill, "damage") \
-			and not executor.has_effect(skill, "aoe_damage"):
-		vs.text = _skill_title(skill)
-		info.visible = false
-		_update_card(atk_card, attacker, 0, "none")
-		_update_card(def_card, target, 0, "no_damage")
-		return
+	# （辅助技早退分支见下：skill_dmg < 0 时右卡显示"无伤害"，不预测伤害/反击）
+	var skill_dmg := -1
+	if not skill.is_empty():
+		skill_dmg = executor.preview_unit_damage(attacker, target, skill)
+		if skill_dmg < 0:
+			# 无伤害无治疗的辅助技（如恶计挂虚弱）：伤害/反击一概不预测——否则空参数会被
+			# calc_skill_damage 当普攻公式（atk_scale 缺省 1）误算出伤害，与结算不符
+			vs.text = _skill_title(skill)
+			info.visible = false
+			_update_card(atk_card, attacker, 0, "none")
+			_update_card(def_card, target, 0, "no_damage")
+			return
 	# 伤害显示期望值（暴击体系已整体移除 2026-11-20，结算无暴击分支）
 	# 正手：左 -> 右，右卡标注受到的伤害
-	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() \
-		else resolver.calc_skill_damage(attacker, target, executor.damage_params_of(skill))
+	var dmg := resolver.calc_damage(attacker, target) if skill.is_empty() else skill_dmg
 	vs.text = "VS" if skill.is_empty() else _skill_title(skill)
 	# P2 护卫预告（2026-11-19 框架裁定）：普攻**与单体技能**将被同队护卫拦截时，中栏蓝白提示实际承伤者；
 	# 查询用 guard_for(target, false) 不消耗承伤次数；承伤伤害按护卫自身防御重算后显示在右卡（预估=结算）
 	info.visible = false
-	var guarded_skill := not skill.is_empty() and executor.has_effect(skill, "damage") \
-		and not executor.has_effect(skill, "aoe_damage")  # 单体伤害技吃护卫，范围技不吃
+	var guarded_skill := not skill.is_empty() and executor.has_direct_damage(skill) \
+		and not executor.has_effect(skill, "aoe_damage")  # 单体伤害技吃护卫（damage/先登定点），范围技不吃
 	var victim := target
 	if main.abilities != null and dmg > 0 and (skill.is_empty() or guarded_skill):
 		var guard: Unit = main.abilities.guard_for(target, false)
 		if guard != target:
 			victim = guard
 			dmg = resolver.calc_damage(attacker, guard) if skill.is_empty() \
-				else resolver.calc_skill_damage(attacker, guard, executor.damage_params_of(skill))
+				else executor.preview_unit_damage(attacker, guard, skill)  # 先登定点伤害承伤不改数值
 			info.text = main.text_db.plain("forecast.dmg.guarded", {"name": guard.unit_name})
 			info.add_theme_color_override("font_color", Color(0.55, 0.75, 1.0))
 			info.visible = true

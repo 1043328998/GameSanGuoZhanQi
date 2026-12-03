@@ -55,9 +55,27 @@ func _run() -> void:
 	_check(hp_text.text == "HP 20 → 20", "辅助技右卡 HP 不变（实际：%s）" % [hp_text.text])
 	_check(not m.forecast.info.visible, "辅助技无护卫预告行")
 	_check(m.forecast.get("crit") == null, "暴击显示已随暴击体系整体移除（2026-11-20）")
-	# 对照：普攻仍正常预测伤害（守卫回归不破）
+	# 对照：普攻仍正常预测伤害（守卫回归不破；atk 5 − def 0 = 5，HP 20 → 15）
 	m.forecast.update_battle_forecast(caster, tgt)
-	_check(m.forecast.def_card["dmg_label"].text.contains("伤害"),
-		"普攻右卡仍显示伤害（实际：%s）" % [m.forecast.def_card["dmg_label"].text])
+	_check(m.forecast.def_card["dmg_label"].text.contains("受到 5"),
+		"普攻右卡显示伤害 5（实际：%s）" % [m.forecast.def_card["dmg_label"].text])
+	_check(m.forecast.def_card["hp_text"].text == "HP 20 → 15",
+		"普攻右卡 HP 20 → 15（实际：%s）" % [m.forecast.def_card["hp_text"].text])
+	# 回归：先登（def_plus_strike 定点伤害）曾被误判为辅助技显示"无伤害"——
+	# 伤害 = 施法者防御 5 + 2 = 7（定点不减目标防御，与 _fx_def_plus_strike 结算同口径）
+	caster.def = 5
+	var xd: Dictionary = m.skill_defs.get("xian_deng", {})
+	_check(not xd.is_empty(), "前置：skill_defs 已装载先登")
+	m.forecast.update_battle_forecast(caster, tgt, xd)
+	_check(m.forecast.def_card["dmg_label"].text.contains("7"),
+		"先登右卡显示伤害 7（实际：%s）" % [m.forecast.def_card["dmg_label"].text])
+	_check(m.forecast.def_card["hp_text"].text == "HP 20 → 13",
+		"先登右卡 HP 20 → 13（实际：%s）" % [m.forecast.def_card["hp_text"].text])
+	_check(m.executor.preview_unit_damage(caster, tgt, xd) == 7,
+		"preview_unit_damage(先登) = 5+2 = 7")
+	_check(m.executor.preview_unit_damage(caster, tgt,
+		m.skill_defs.get("sinister_scheme", {})) == -1, "辅助技 preview_unit_damage = -1（无伤害分支）")
+	_check(m.executor.has_direct_damage(xd) and not m.executor.has_direct_damage(
+		m.skill_defs.get("sinister_scheme", {})), "has_direct_damage：先登=true / 恶计=false")
 	print("%d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)

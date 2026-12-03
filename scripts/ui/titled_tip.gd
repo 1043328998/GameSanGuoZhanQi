@@ -89,6 +89,23 @@ func add_rich_line(bbcode: String, color: Color, size := UITheme.FONT_NOTE) -> R
 	return rt
 
 
+## 区块分隔线（细横条，占满内容宽）：技能信息卡分区字段表用（2026-12-01）
+func add_divider() -> void:
+	var line := ColorRect.new()
+	line.color = UITheme.COLOR_PANEL_BORDER
+	line.custom_minimum_size = Vector2(0, 2)
+	line.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_FILL
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(line)
+
+
+## 小节标题行（区块头，如「技能效果」「施加 Buff」）：字号略大于正文、金色高亮
+func add_head(text: String, color := Color(0.95, 0.90, 0.70), size := UITheme.FONT_NOTE + 2) -> Label:
+	var l := add_line(text, color, size)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
 ## 按内容重算 root 尺寸（两遍式）：
 ## 第一遍先给标准最小框（宽 = WIDTH），让自动换行行在本帧布局里按正确宽度重排；
 ## 第二遍（延迟到下一帧）按换行后的实际高度精算。单遍直接读尺寸会拿到宽度 0 下的错误换行高度，

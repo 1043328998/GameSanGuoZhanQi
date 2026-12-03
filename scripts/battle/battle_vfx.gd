@@ -18,6 +18,17 @@ func flash_hit(u: Unit) -> void:
 	tw.tween_property(u, "modulate", Color.WHITE, 0.12)
 
 
+## 击杀受击白闪（打击感 2026-12-03）：峰值更亮（6×）、回落拉长到 0.28s——
+## 造成击杀的一击白亮定格更久，与顿帧/震屏的击杀档共同构成"这一下打死了"的确认感；
+## 与 flash_hit 同走 Unit 本体 modulate，时序错开互不冲突
+func flash_hit_kill(u: Unit) -> void:
+	if not is_instance_valid(u):
+		return
+	var tw := create_tween()
+	tw.tween_property(u, "modulate", Color(6.0, 6.0, 6.0), 0.05)
+	tw.tween_property(u, "modulate", Color.WHITE, 0.28)
+
+
 ## 伤害飘字：向上飘出并淡出；is_counter=反击（橙色带前缀），offset_right=头顶略偏右
 ## 暴击体系已移除（2026-11-20），暴击样式分支一并删除
 ## 正手偏左 / 反击偏右，避免相邻单位的两串数字叠在一起
@@ -104,6 +115,17 @@ func spawn_buff_text(world_pos: Vector2, buff_name: String, is_debuff := false) 
 	tw.tween_property(l, "position", l.position + Vector2(0, -36), 0.9)
 	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.9)
 	tw.tween_callback(l.queue_free)
+
+
+## 治疗完成闪烁（2026-12-02）：目标本体翠绿亮闪，与 buff 绿闪同族、更亮一档——
+## 治疗技（补给/紧急补给/范围治疗）结算瞬间的"治疗落在此单位"反馈，与 +N 绿字同帧同点，
+## 满血 +0 时也明确"技能已完成释放"；对自身技（紧急补给）即"完成释放 + 作用自身"的双重确认
+func flash_heal(u: Unit) -> void:
+	if not is_instance_valid(u):
+		return
+	var tw := create_tween()
+	tw.tween_property(u, "modulate", Color(0.55, 2.2, 1.0), 0.08)
+	tw.tween_property(u, "modulate", Color.WHITE, 0.18)
 
 
 ## buff 施加染色：单位本体紫闪（减益）/ 绿闪（增益），与受击白闪互不冲突（走同一 modulate，时序错开即可）

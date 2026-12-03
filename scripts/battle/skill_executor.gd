@@ -187,8 +187,41 @@ func preview_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 	for eff: Variant in def.get("gameplay", {}).get("effects", []):
 		if typeof(eff) != TYPE_DICTIONARY:
 			continue
-		if ["damage", "aoe_damage"].has(str(eff.get("func", ""))):
-			total += resolver.calc_skill_damage(caster, target, eff)
+		if DAMAGE_EFFECT_FUNCS.has(str(eff.get("func", ""))):
+			total += effect_damage(caster, target, eff)
+	return total
+
+
+## 伤害类效果 func 全集（damage/aoe_damage 公式技 + def_plus_strike 定点技 + dash_strike 冲刺技）——
+## 预估/AI/面板判定"是否伤害技"统一走本表，新增伤害效果 func 必须登记，否则会被当辅助技漏报
+const DAMAGE_EFFECT_FUNCS := ["damage", "aoe_damage", "def_plus_strike", "dash_strike"]
+
+
+## 单体指向伤害效果判定（damage/def_plus_strike——结算可被护卫承伤的单体技口径；aoe_damage/dash_strike 为范围/路径技，不吃护卫）
+func has_direct_damage(def: Dictionary) -> bool:
+	for eff: Variant in def.get("gameplay", {}).get("effects", []):
+		if typeof(eff) == TYPE_DICTIONARY and ["damage", "def_plus_strike"].has(str(eff.get("func", ""))):
+			return true
+	return false
+
+
+## 单个伤害类效果的伤害纯评估（预估=结算同口径）：damage/aoe_damage 走 calc_skill_damage 公式；
+## def_plus_strike（先登）为定点伤害 eff_def()+plus——不减目标防御、不吃技能加成、不再行动减半（同 _fx_def_plus_strike）
+func effect_damage(caster: Unit, target: Unit, eff: Dictionary) -> int:
+	if str(eff.get("func", "")) == "def_plus_strike":
+		return maxi(0, caster.eff_def() + int(eff.get("plus", 2)))
+	return resolver.calc_skill_damage(caster, target, eff)
+
+
+## 单体指向技伤害纯评估（预估面板右卡用）：逐伤害类效果求和（公式同 preview_damage），
+## 无任何伤害类效果返回 -1——调用方据此走"无伤害"辅助技分支（先登 def_plus_strike 曾因此漏报成"无伤害"）
+func preview_unit_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
+	var total := -1
+	for eff: Variant in def.get("gameplay", {}).get("effects", []):
+		if typeof(eff) != TYPE_DICTIONARY:
+			continue
+		if DAMAGE_EFFECT_FUNCS.has(str(eff.get("func", ""))):
+			total = maxi(0, total) + effect_damage(caster, target, eff)
 	return total
 
 
@@ -267,6 +300,13 @@ func has_effect(def: Dictionary, fid: String) -> bool:
 
 ## ---- 效果函数（技能功能枚举实现体；每个函数的参数即表 2 的"参数配置"） ----
 
+## 技能释放时点等待（打击感 2026-12-03）：等施法动画命中帧再结算伤害——吟唱（cast 由
+## main._cast_skill 在 execute 前已播）到"释放"的时差补在这里，顿帧/震屏/白闪冻在技能命中瞬间
+## （与普攻"先出手后结算"同一口径）。等待期施法者失效返回 false（调用方跳过伤害结算）
+func _await_release_timing(caster: Unit) -> bool:
+	await get_tree().create_timer(caster.action_impact_time("cast")).timeout
+	return is_instance_valid(caster)
+
 ## def_plus_strike：先登（2026-11-20 框架技能）——对目标造成【施法者防御 + plus】点伤害（定点伤害，
 ## 不再减目标防御，同旧席卷口径），并沿施法者→目标主导轴击退 knock_distance 格（逐格后退，停在最后
 ## 合法格）；击退被阻挡（一格都退不了）时对目标施加 blocked_buff（脱力）1 回合。
@@ -284,13 +324,15 @@ func _fx_def_plus_strike(ctx: SkillContext, params: Dictionary) -> void:
 		if g != t:
 			victim = g
 			guarded = true
-	var hit := resolver.strike(ctx.caster, victim, dmg, false, guarded)
+	var hit := false
+	if await _await_release_timing(ctx.caster) and is_instance_valid(victim):
+		hit = resolver.strike(ctx.caster, victim, dmg, false, guarded)
 	await get_tree().create_timer(0.5).timeout
 	if hit and is_instance_valid(victim) and is_instance_valid(ctx.caster):
 		var cdmg := resolver.calc_counter(victim, ctx.caster)
 		if cdmg >= 0:
-			resolver.strike(victim, ctx.caster, cdmg, true)
-			if abilities != null:
+			await resolver.strike_at_impact(victim, ctx.caster, cdmg, true)  # 反击同普攻命中帧口径
+			if abilities != null and is_instance_valid(victim) and is_instance_valid(ctx.caster):
 				abilities.apply_counter_knockback(victim, ctx.caster)  # 反击强化（胡敌）：反击后击退施法者
 			await get_tree().create_timer(0.4).timeout
 	if hit and is_instance_valid(t) and t.hp > 0 and not t.has_buff_flag("knockback_immune"):
@@ -311,7 +353,7 @@ func _fx_def_plus_strike(ctx: SkillContext, params: Dictionary) -> void:
 				t.face_toward(from)
 				vfx.spawn_buff_text(t.position, "击退", true)
 				if main != null and main.event_runner != null:
-					main.event_runner.notify_unit_settled(t)  # 到格触发（拍板②）：只入队，播放在 _finish_action 的 drain
+					main.event_runner.notify_unit_settled(t)  # 到格触发（拍板⑦）：只入队，播放在 _finish_action 的 drain
 			else:
 				# 击退被阻挡：伤害照算、击退中止（默认规则页）——施加脱力
 				var bid := str(params.get("blocked_buff", ""))
@@ -340,13 +382,15 @@ func _fx_damage(ctx: SkillContext, params: Dictionary) -> void:
 			victim = g
 			guarded = true
 			dmg = resolver.calc_skill_damage(ctx.caster, victim, params)
-	var hit := resolver.strike(ctx.caster, victim, dmg, false, guarded)
+	var hit := false
+	if await _await_release_timing(ctx.caster) and is_instance_valid(victim):
+		hit = resolver.strike(ctx.caster, victim, dmg, false, guarded)  # 释放时点：施法命中帧（见 _await_release_timing）
 	await get_tree().create_timer(0.5).timeout
 	if bool(params.get("counter", true)) and hit and is_instance_valid(victim) and is_instance_valid(ctx.caster):
 		var cdmg := resolver.calc_counter(victim, ctx.caster)
 		if cdmg >= 0:
-			resolver.strike(victim, ctx.caster, cdmg, true)
-			if abilities != null:
+			await resolver.strike_at_impact(victim, ctx.caster, cdmg, true)  # 反击同普攻命中帧口径
+			if abilities != null and is_instance_valid(victim) and is_instance_valid(ctx.caster):
 				abilities.apply_counter_knockback(victim, ctx.caster)  # 反击强化（胡敌）：反击后击退施法者
 			await get_tree().create_timer(0.4).timeout
 	if abilities != null and hit:
@@ -409,7 +453,9 @@ func _fx_aoe_damage(ctx: SkillContext, params: Dictionary) -> void:
 			dmg = maxi(0, dmg - falloff_flat)
 		first = false
 		results.append([u, dmg])
-	# 第二遍同一帧统一结算 + 飘字（同步弹出）
+	# 第二遍：等施法命中帧（吟唱到位）后同一帧统一结算 + 飘字（同步弹出）——
+	# 顿帧/震屏冻在技能命中瞬间，与普攻先出手后结算同口径（打击感 2026-12-03）
+	await _await_release_timing(ctx.caster)
 	for r: Array in results:
 		resolver.strike(ctx.caster, r[0], r[1], false)
 	if abilities != null and not results.is_empty():
@@ -429,6 +475,7 @@ func _fx_heal(ctx: SkillContext, params: Dictionary) -> void:
 	var before_hp: int = t.hp
 	t.heal(heal_amount_of(ctx.caster, params))
 	vfx.spawn_heal_text(t.position, t.hp - before_hp)
+	vfx.flash_heal(t)  # 治疗完成闪烁：明确"治疗落在谁身上"（满血 +0 也有完成反馈）
 	hp_changed.emit(t)
 	await get_tree().create_timer(0.5).timeout
 
@@ -449,6 +496,7 @@ func _fx_aoe_heal(ctx: SkillContext, params: Dictionary) -> void:
 		healed.append([u, u.hp - before_hp])
 	for h: Array in healed:
 		vfx.spawn_heal_text(h[0].position, h[1])
+		vfx.flash_heal(h[0])  # 治疗完成闪烁：面积治疗逐目标同帧确认
 		hp_changed.emit(h[0])
 	await get_tree().create_timer(0.3).timeout
 
@@ -555,7 +603,7 @@ func _fx_knockback(ctx: SkillContext, params: Dictionary) -> void:
 			# 斜向/竖向击退时 face_toward 的 dominant-axis 会让受害者"看向逃命方向"，观感错误
 			vfx.spawn_buff_text(t.position, "击退", true)
 			if main != null and main.event_runner != null:
-				main.event_runner.notify_unit_settled(t)  # 到格触发（拍板②）：只入队，播放在 _finish_action 的 drain
+				main.event_runner.notify_unit_settled(t)  # 到格触发（拍板⑦）：只入队，播放在 _finish_action 的 drain
 			await get_tree().create_timer(0.15).timeout
 
 
@@ -591,20 +639,21 @@ func _fx_breakthrough(ctx: SkillContext, params: Dictionary) -> void:
 		ctx.caster.position = board.grid_to_world(dest)
 		ctx.caster.face_toward(tcell)
 		if main != null and main.event_runner != null:
-			main.event_runner.notify_unit_settled(ctx.caster)  # 到格触发（拍板②）：突进落点，只入队
+			main.event_runner.notify_unit_settled(ctx.caster)  # 到格触发（拍板⑦）：突进落点，只入队
 	# 先判击退可行性：不可击退 → 伤害按 alt_scale
 	var push_cell := tcell + dir * kb
 	var can_push := Rules.birth_valid(push_cell, target.size, board, units)
 	var eff_params := {"power": 0, "atk_scale": scale if can_push else alt_scale}
 	var dmg := resolver.calc_skill_damage(ctx.caster, target, eff_params)
-	resolver.strike(ctx.caster, target, dmg, false)
+	if await _await_release_timing(ctx.caster) and is_instance_valid(target):
+		resolver.strike(ctx.caster, target, dmg, false)  # 释放时点：施法命中帧（冲击与吟唱到位同拍）
 	await get_tree().create_timer(0.4).timeout
 	if can_push and is_instance_valid(target) and target.hp > 0:
 		target.position = board.grid_to_world(push_cell)
 		# 同 _fx_knockback：被击退不转向，面向保持原状
 		vfx.spawn_buff_text(target.position, "击退", true)
 		if main != null and main.event_runner != null:
-			main.event_runner.notify_unit_settled(target)  # 到格触发（拍板②）：突破击退落点，只入队
+			main.event_runner.notify_unit_settled(target)  # 到格触发（拍板⑦）：突破击退落点，只入队
 	_request_dead(ctx.caster, [target, ctx.caster])  # 天赋死亡通报 + 清理（execute defer 期累计）
 
 
@@ -654,7 +703,7 @@ func _fx_swap(ctx: SkillContext, params: Dictionary) -> void:
 	ctx.caster.face_toward(board.world_to_grid(ctx.caster.position))  # face_toward 同格零转向，安全
 	t.face_toward(board.world_to_grid(t.position))
 	if main != null and main.event_runner != null:
-		# 到格触发（拍板②）：换位双方落点，只入队，播放在 _finish_action 的 drain
+		# 到格触发（拍板⑦）：换位双方落点，只入队，播放在 _finish_action 的 drain
 		main.event_runner.notify_unit_settled(ctx.caster)
 		main.event_runner.notify_unit_settled(t)
 	var heal := int(params.get("power", 0))
@@ -698,7 +747,7 @@ func _fx_dash_strike(ctx: SkillContext, params: Dictionary) -> void:
 		ctx.caster.position = board.grid_to_world(land_cell)
 		ctx.caster.face_toward(land_cell + dir)  # 面向突刺方向
 		if main != null and main.event_runner != null:
-			main.event_runner.notify_unit_settled(ctx.caster)  # 到格触发（拍板②）：突刺停点，只入队
+			main.event_runner.notify_unit_settled(ctx.caster)  # 到格触发（拍板⑦）：突刺停点，只入队
 	var results: Array = []
 	var seen := {}
 	for p: Vector2i in path:
@@ -708,6 +757,8 @@ func _fx_dash_strike(ctx: SkillContext, params: Dictionary) -> void:
 		seen[u] = true  # 大体型跨多格只结算一次
 		var dmg := resolver.calc_skill_damage(ctx.caster, u, params)
 		results.append([u, dmg])
+	# 命中帧后统一结算（与 aoe_damage 同口径：施法吟唱到位 → 同一帧全部 strike → 顿帧/震屏）
+	await _await_release_timing(ctx.caster)
 	for r: Array in results:
 		if is_instance_valid(r[0]):
 			resolver.strike(ctx.caster, r[0], r[1], false)

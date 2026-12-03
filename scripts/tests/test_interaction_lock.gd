@@ -1,9 +1,10 @@
 extends SceneTree
 ## 交互改版回归测试（2026-11-09 两段式确认 + 范围血条预览，设计文档：战斗交互-伤害预览状态机设计文档.md）：
-## 场景①单体普攻两段式：click1 锁定（预告出 + 镜头转向目标）→ 点地面撤锁（预告收 + 镜头回拉）→
-##         再锁定 → click2 确认（推镜 + 结算，目标掉血、状态回 IDLE）；
+## 场景①单体普攻两段式：click1 锁定（预告出；镜头不动）→ 点地面撤锁（预告收；镜头仍不动）→
+##         再锁定 → click2 确认（结算，目标掉血、状态回 IDLE）；
 ## 场景②范围技：_aoe_bar_preview 注入"结算后血条"（失血段 + 确定击杀红×），中央弹窗不弹出，清空后归位。
-## 视觉表现（推镜/闪烁）headless 不可见，此处只锁逻辑不变量。
+## 镜头口径（2026-12-01 双击攻击）：锁定/撤锁/确认全程零位移——click1 推走镜头会让双击第二击落空，
+## 原"锁定转向/撤锁回拉/确认推镜"断言反转为主动断言"镜头保持不动"。视觉表现 headless 不可见，此处只锁逻辑不变量。
 
 var m
 var checks := 0
@@ -53,7 +54,7 @@ func _run() -> void:
 		await process_frame
 	# ---- 场景①：单体普攻两段式确认 ----
 	var atk := _mk("player", "剑客", Vector2i(4, 4), 1)
-	var tgt := _mk("enemy", "目标", Vector2i(0, 6), 1)  # 屏幕安全区外：锁定应触发镜头转向
+	var tgt := _mk("enemy", "目标", Vector2i(0, 6), 1)  # 屏幕安全区外：历史上锁定会转向，现口径全程不动
 	for u: Unit in [atk, tgt]:
 		m.add_child(u)
 	var roster: Array[Unit] = [atk, tgt]
@@ -73,36 +74,23 @@ func _run() -> void:
 		m.attackable[f] = tgt
 	m._set_state(Main.State.TARGETING)
 	var cam_before: Vector2 = m.camera.position
-	# click1 = 锁定：预告面板出 + 镜头转向目标
+	# click1 = 锁定：预告面板出；镜头保持不动（2026-12-01 双击攻击口径——移镜会把双击第二击晃空）
 	_click_world(tgt.position)
-	for i: int in 40:  # 等镜头补间（0.2~0.45s）滑完再断言
+	for i: int in 40:  # 等满原补间窗口（0.2~0.45s），确认无任何镜头补间被启动
 		await process_frame
 	_check(m._locked_target == tgt, "click1：目标已锁定")
 	_check(m.forecast.panel.visible, "click1：伤害预告面板显示")
-	_check(m.camera.position != cam_before, "click1：镜头转向目标（%s → %s）" % [cam_before, m.camera.position])
-	# 点地面 = 撤锁：预告收 + 镜头回拉
+	_check(m.camera.position == cam_before, "click1：镜头保持不动（%s）" % m.camera.position)
+	# 点地面 = 撤锁：预告收；镜头仍不动（无"回拉"——锁定本就不移镜）
 	var ground := Vector2(2 * CS + CS / 2.0, 2 * CS + CS / 2.0)  # (2,2) 空格
 	_click_world(ground)
-	# 等回拉 + 边缘弹回两级补间都落定：focus 补间到位后 _process 下一帧才可能起边缘弹回，
-	# 两者间有 1 帧间隙——"无补间"需连续确认且隔一段实时（0.35s > 弹回 0.25s），headless 高帧率下
-	# 固定帧数等待不可靠（真实时长不足），用实时定时器兜底
-	for i: int in 240:
+	for i: int in 60:  # 留足原回拉+边缘弹回两级补间的窗口，断言期间无任何补间运行
 		await process_frame
-		if not m._camera_tween_running():
-			await create_timer(0.35).timeout  # SceneTree.create_timer（实时兜底，不随 headless 帧率缩水）
-			if not m._camera_tween_running():
-				break
 	_check(m._locked_target == null, "点地面：锁定已撤")
 	_check(not m.forecast.panel.visible, "点地面：预告已收起")
-	# 落位 = 施法者位置按硬边界钳制：撤锁走 _focus_camera_on_pos(force=true)，生产口径是
-	# 硬边距钳制 + _camera_hold（补间结束后软边距弹回不拖走镜头）——"回拉施法者"的语义 =
-	# 镜头明确回到施法者身上（仅硬边距兜底，避免角落单位被拽出边界）。
-	# 注：2026-11-28 锚点换 Battle0001（16×10）后旧软边距断言暴露口径差异——大地图缩放下
-	# 软/硬钳制对中腹单位恰好同落点，小地图才分叉；断言随生产口径改硬边距。
-	var hard: Array = m._camera_edge_limits(Vector2(m.CAMERA_EDGE_HARD_PX, m.CAMERA_EDGE_HARD_PX) / m.camera.zoom)
-	var expect_cam: Vector2 = atk.position.clamp(hard[0], hard[1])
-	_check(m.camera.position == expect_cam, "点地面：镜头回拉施法者并停稳（%s，期望 %s）" % [m.camera.position, expect_cam])
-	# 再次 click1 锁定，然后 click2 确认：推镜 + 结算
+	_check(not m._camera_tween_running(), "点地面：无镜头补间在运行")
+	_check(m.camera.position == cam_before, "点地面：镜头仍保持不动（%s）" % m.camera.position)
+	# 再次 click1 锁定，然后 click2 确认：直接结算（无推镜）
 	_click_world(tgt.position)
 	await process_frame
 	_check(m._locked_target == tgt, "再点：重新锁定")

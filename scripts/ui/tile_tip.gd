@@ -30,11 +30,12 @@ func build(parent: CanvasLayer) -> void:
 
 
 ## 点空地唤出/切换/收起（main IDLE 态点击出口调用）：
-## 已常驻同格 → 收起；已常驻他格 → 换内容；未常驻 → 展开
-func pin_cell(cell: Vector2i) -> void:
+## 已常驻同格 → 收起；已常驻他格 → 换内容；未常驻 → 展开。
+## toggle=false（点选单位分支用）：不触发同格收起——点同格单位 = 原地刷新内容，签保留
+func pin_cell(cell: Vector2i, toggle := true) -> void:
 	if main == null or main.board == null or panel == null:
 		return
-	if _pinned and cell == _pinned_cell:
+	if toggle and _pinned and cell == _pinned_cell:
 		unpin()
 		return
 	_pinned = true
@@ -91,6 +92,9 @@ func _fill(cell: Vector2i) -> void:
 	# 停留性：pass 但不可停留的格（如未来桥梁/浅滩规则）单独提示
 	if not bool(f["stay"]):
 		_add_line(tr.plain("terrain.pass.no_stay"), Color(1.0, 0.75, 0.4))
+	# 支援点 / 辎重占领点机关信息（2026-11-29 辎重表现批次）：点角标格给对应机关行，
+	# 与地形信息同签展示；状态口径与棋盘角标层（main._refresh_*_marks）同源
+	_fill_point_lines(cell, tr)
 	# 单位摘要（大单位任一 footprint 格都显示该单位）
 	var u: Unit = Rules.unit_at(cell, main.units)
 	if u != null:
@@ -102,6 +106,61 @@ func _fill(cell: Vector2i) -> void:
 		var ai_label := _ai_label(u, tr)
 		if ai_label != "":
 			_add_line(ai_label, Color(1.0, 0.75, 0.4))
+
+
+## 支援点/辎重占领点行：军旗角标格 = 增援/复阵落脚点（配额 + 本回合状态），
+## 双环角标格 = 辎重产出点（产出 + 首占奖励 + 当前控制态）；占用判定与
+## main._refresh_capture_point_marks 同 footprint 口径（敌我同格 = foe，该回合不产出）
+func _fill_point_lines(cell: Vector2i, tr: TextDB) -> void:
+	var supply: SupplySystem = main.supply
+	if supply == null:
+		return
+	# 支援点（军旗角标，格左下）
+	var pi := supply.point_index_at(cell)
+	if pi >= 0:
+		_add_line(tr.plain("point.support.line"), Color(1.0, 0.75, 0.4))
+		if supply.point_per_turn > 0:
+			_add_line(tr.plain("point.support.quota", {"n": supply.point_per_turn}), UITheme.COLOR_TEXT_DIM)
+			if int(supply.point_used[pi]) >= supply.point_per_turn:
+				_add_line(tr.plain("point.support.used"), Color(1.0, 0.55, 0.45))
+			else:
+				_add_line(tr.plain("point.support.avail"), UITheme.COLOR_TEAM_PLAYER)
+		else:
+			_add_line(tr.plain("point.support.quota_unlimited"), UITheme.COLOR_TEXT_DIM)
+	# 辎重占领点（双环角标，格右下）
+	for i: int in supply.points.size():
+		var p: Dictionary = supply.points[i]
+		if Vector2i(p.get("cell", Vector2i(-1, -1))) != cell:
+			continue
+		_add_line(tr.plain("point.capture.line", {"n": int(p["income"])}), Color(1.0, 0.75, 0.4))
+		if int(p.get("once_bonus", 0)) > 0 and not supply.captured_once.has(i):
+			_add_line(tr.plain("point.capture.once", {"n": int(p["once_bonus"])}), UITheme.COLOR_TEXT_DIM)
+		match _capture_state(cell):
+			"ours":
+				_add_line(tr.plain("point.capture.state.ours"), UITheme.COLOR_TEAM_PLAYER)
+			"foe":
+				_add_line(tr.plain("point.capture.state.foe"), UITheme.COLOR_TEAM_ENEMY)
+			_:
+				_add_line(tr.plain("point.capture.state.free"), UITheme.COLOR_TEXT_DIM)
+
+
+## 占领点当前控制态实算：大单位任一 footprint 格站上即算占据；敌我同格 = foe（红，不产出）
+func _capture_state(cell: Vector2i) -> String:
+	var has_player := false
+	var has_foe := false
+	for u: Unit in main.units:
+		if not is_instance_valid(u) or u.hp <= 0:
+			continue
+		if u.footprint_cells().has(cell):
+			if u.team == Main.TEAM_ENEMY:
+				has_foe = true
+			else:
+				has_player = true
+	if has_foe:
+		return "foe"
+	if has_player:
+		return "ours"
+	return "free"
 
 
 ## 敌方单位 AI 状态签：玩家单位 / default / 未知类型 → 空串不显示；

@@ -1,9 +1,13 @@
 class_name DialogBox
 extends CanvasLayer
-## 关卡事件对话框（2026-11-28 一期，方案 §4.2 + 拍板 ④）：
+## 关卡事件对话框（2026-11-28 一期，方案 §4.2 + 拍板 ④；2026-12-01 cast 二期）：
 ## 底部面板 + 左/右双头像位 + 富文本正文。行级 side 控制头像出现在哪一侧
 ## （火纹式对谈：说话者居左、对手居右）；无 side = 旁白行（两侧头像均隐藏）；
 ## show_portrait=false = 有说话者但该行不显示头像（内心独白/转述）。
+## cast 二期（对话级左/右角色配置，opts["cast"]）：
+##   名称随说话侧对齐（左/右/旁白居中）；双头像位常显，说话者 modulate 全亮、
+##   非说话者压暗（IDLE_MODULATE）；行级 portrait 仍可作为说话侧的单行覆盖。
+##   无 cast（旧表）= 旧行为：仅说话侧显示头像，名称对齐同样生效。
 ## 推进：点击 / 空格 / 回车（_unhandled_input 自收，busy 期间 main 输入被守卫、互不抢）；
 ## auto 模式按秒自动放映（测试与防玩家不点的兜底）。
 ## 纯表现层：正文已在上层解析（text_key → TextDB），本控件不触数据。
@@ -11,6 +15,8 @@ extends CanvasLayer
 signal advanced  # 玩家推进（点击/按键一次发一次；无人 await 时自然丢弃）
 
 const PORTRAIT_DIR := "res://assets/portraits/"
+const ACTIVE_MODULATE := Color(1.0, 1.0, 1.0)
+const IDLE_MODULATE := Color(0.45, 0.45, 0.45)
 
 var _panel: PanelContainer
 var _left: TextureRect
@@ -18,6 +24,7 @@ var _right: TextureRect
 var _name_label: Label
 var _text: RichTextLabel
 var _portrait_cache: Dictionary = {}
+var _cast: Dictionary = {}  # 当前对话的归一化 cast（norm_dialog_cast；空 = 旧单行头像行为）
 var _tw: Tween
 
 
@@ -96,9 +103,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## 逐行放映。lines 已归一化（EventRunner.norm_dialog_lines + text_key 已解析）；
-## opts: {"typewriter": bool, "auto": 秒}。返回时对话框已隐藏。
+## opts: {"typewriter": bool, "auto": 秒, "cast": norm_dialog_cast 结果}。返回时对话框已隐藏。
 func play(lines: Array, opts := {}) -> void:
 	visible = true
+	_cast = opts.get("cast", {})
 	var auto := float(opts.get("auto", 0.0))
 	var typewriter := bool(opts.get("typewriter", false))
 	for line: Variant in lines:
@@ -110,6 +118,7 @@ func play(lines: Array, opts := {}) -> void:
 		else:
 			await advanced
 	visible = false
+	_cast = {}
 
 
 func _show_line(line: Dictionary, typewriter: bool) -> void:
@@ -118,8 +127,28 @@ func _show_line(line: Dictionary, typewriter: bool) -> void:
 	var speaker := str(line.get("speaker", ""))
 	_name_label.text = speaker
 	_name_label.visible = speaker != ""
-	_apply_portrait(_left, side == "left" and show_portrait, str(line.get("portrait", "")))
-	_apply_portrait(_right, side == "right" and show_portrait, str(line.get("portrait", "")))
+	# 名称随说话侧对齐；旁白行居中
+	match side:
+		"left":
+			_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		"right":
+			_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_:
+			_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if _cast.is_empty():
+		# 旧行为（无 cast）：仅说话侧显示头像（行级 portrait），另一侧隐藏
+		_apply_portrait(_left, side == "left" and show_portrait, str(line.get("portrait", "")))
+		_apply_portrait(_right, side == "right" and show_portrait, str(line.get("portrait", "")))
+	else:
+		# cast 行为：双头像常显，说话者亮、非说话者暗；行级 portrait 覆盖说话侧
+		var line_portrait := str(line.get("portrait", ""))
+		for spec: Array in [["left", _left], ["right", _right]]:
+			var spec_side := str(spec[0])
+			var tex_name := str((_cast.get(spec_side, {}) as Dictionary).get("portrait", ""))
+			var lit: bool = spec_side == side and show_portrait
+			if lit and line_portrait != "":
+				tex_name = line_portrait
+			_apply_portrait(spec[1] as TextureRect, true, tex_name, lit)
 	var body := str(line.get("text", ""))
 	_text.text = body
 	_tw = null
@@ -138,7 +167,9 @@ func _skip_typewriter() -> void:
 		_tw.custom_step(999.0)
 
 
-func _apply_portrait(rect: TextureRect, show: bool, portrait: String) -> void:
+## 头像位应用：lit = 说话者全亮，否则压暗（旁白/内心独白两侧同暗）。
+## 无 cast 的旧路径经 show=false 隐藏，lit 参数此时被忽略。
+func _apply_portrait(rect: TextureRect, show: bool, portrait: String, lit := true) -> void:
 	if not show or portrait == "":
 		rect.visible = false
 		return
@@ -150,4 +181,5 @@ func _apply_portrait(rect: TextureRect, show: bool, portrait: String) -> void:
 		rect.visible = false
 		return
 	rect.texture = tex
+	rect.modulate = ACTIVE_MODULATE if lit else IDLE_MODULATE
 	rect.visible = true

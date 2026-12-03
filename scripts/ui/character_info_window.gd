@@ -136,7 +136,7 @@ func cycle_scale() -> float:
 	return drawer_scale
 
 
-## 升起时实际占屏高度（含缩放）：main 选中避让 / 战斗预感避让 / 指令菜单底部避让统一读这里，
+## 升起时实际占屏高度（含缩放）：main 选中避让 / 战斗预感避让 / forecast 底部避让统一读这里，
 ## 替代直接引用 DRAWER_H 常量（常量是无缩放口径的定版尺寸）
 func effective_drawer_h() -> float:
 	return DRAWER_H * drawer_scale

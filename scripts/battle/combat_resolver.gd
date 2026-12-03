@@ -11,6 +11,7 @@ signal hp_changed(u: Unit)              # 击打命中掉血后（main 接到 _r
 signal dead_cleanup(list: Array)        # 需要阵亡清理（main 接到 _remove_dead）
 signal attack_finished(attacker: Unit)  # 普攻结算编排收尾（main 接到 _finish_action）
 signal guard_perform_started(guard: Unit, focus_pos: Vector2)  # 护卫演出开场（main 接：攻击推镜改向 focus_pos，无推镜则轻推）
+signal impact_landed(target: Unit, is_kill: bool)  # 单次击打伤害落地（打击感 2026-12-03：main 接顿帧+震屏；is_kill=本次击打致死）
 
 var board: GridBoard
 var vfx: BattleVFX
@@ -124,6 +125,8 @@ func hit_rate(_attacker: Unit, _target: Unit) -> int:
 ##   触发式移除（remove_on）：攻方 "attack"（钝刃/锐意，攻击后移除）/"deal_damage"（无力/脱力）；
 ##   守方 "take_damage"（罡气/疑兵之计，受伤后移除）——均由本函数在击打后统一清
 ## is_counter = 是否反击步（决定飘字措辞与偏移）；guarded = 护卫代伤（蓝白"护卫 -X"飘字 + 盾蓝挡刀闪）；
+## 命中后发出 impact_landed(target, is_kill)——顿帧/震屏/击杀白闪定格的打击感信号（2026-12-03），
+## 本模块不直接驱动镜头与时间（保持单向发信号的纪律）
 ## 返回是否命中，供调用方决定是否触发反击
 func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, guarded := false) -> bool:
 	if randi_range(1, 100) > hit_rate(attacker, target):
@@ -139,13 +142,18 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 	if taken_mul < 1.0:
 		dmg = maxi(0, int(floor(dmg * taken_mul)))
 	target.take_damage(dmg)  # 护盾先行吸收（unit.take_damage 内）
+	var is_kill := target.hp <= 0  # 击杀判定：顿帧/震屏/白闪定格三档强化的分档依据（打击感 2026-12-03）
 	target.play_action("hit", attacker.position - target.position)  # 批次③：受击演出（程序化模式按远离攻击者方向倾倒）
 	if guarded:
 		vfx.spawn_guard_damage_text(target.position, dmg)
 		vfx.flash_guard_block(target)
 	else:
 		vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter)
-		vfx.flash_hit(target)
+		if is_kill:
+			vfx.flash_hit_kill(target)  # 击杀：峰值更亮、回落拉长——白亮定格后再倒下
+		else:
+			vfx.flash_hit(target)
+	impact_landed.emit(target, is_kill)  # 顿帧+震屏统一上抛 main（普攻/反击/技能全走本函数，自动全覆盖）
 	# 触发式状态移除：出手即清"攻击后移除"（锐意/钝刃），命中再清"造成伤害后移除"（无力）、
 	# "受到伤害后移除"（罡气/疑兵之计）——先于 hp_changed 发出，面板与 buff 芯片一次刷新即终态
 	attacker.remove_buffs_by_flag("remove_on", "attack")
@@ -155,13 +163,23 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 	return true
 
 
+## 命中帧结算（打击感 2026-12-03）：先播攻击方出手动作、等命中帧再 strike——反击与技能承伤的
+## 统一出口（普攻正手走 do_attack 编排，含护卫分支）。等待期单位失效（读档等极端时序）返回 false
+func strike_at_impact(striker: Unit, target: Unit, base_dmg: int, is_counter := false, guarded := false) -> bool:
+	striker.play_action("attack")
+	await get_tree().create_timer(striker.action_impact_time("attack")).timeout
+	if not is_instance_valid(striker) or not is_instance_valid(target):
+		return false
+	return strike(striker, target, base_dmg, is_counter, guarded)
+
+
 ## 普攻结算编排：火纹式分步演出——
-## 正手（命中/暴击独立掷骰，未命中无伤害；触发护卫时先走四拍援护演出）→ 停 0.5s →
-## 反击（仅正手命中才触发，独立掷骰）→ 停 0.4s → 能力收尾 → 阵亡清理与收尾发信号回 main
+## 正手（命中/暴击独立掷骰，未命中无伤害；触发护卫时先走四拍援护演出；否则等攻击动画
+## 命中帧再 strike——先出手后结算，顿帧冻在命中瞬间）→ 停 0.5s →
+## 反击（仅正手命中才触发，先出手后结算同口径）→ 停 0.4s → 能力收尾 → 阵亡清理与收尾发信号回 main
 ## （本模块不碰 busy/units/UI）
 func do_attack(attacker: Unit, target: Unit) -> void:
 	attacker.face_toward(board.world_to_grid(target.position))  # 攻击时面向目标
-	attacker.play_action("attack")  # 批次③：普攻动作（无动画层零副作用）
 	# ---- 攻击前能力宣告（2026-11-21 框架）：命中的攻击前天赋（奔袭/蓄势等）金色横幅——
 	# 判定与 calc_damage 的 attack_bonus 同一份明细，宣告的天赋必定已计入本次伤害（预估=结算）
 	if abilities != null:
@@ -178,10 +196,20 @@ func do_attack(attacker: Unit, target: Unit) -> void:
 			victim = g
 			guarded = true
 			dmg = calc_damage(attacker, victim)
-	# 护卫演出①②（宣告→突进）：命中判定前完成，承伤飘字落在突进后的身位上
+	# 攻击动作时机（打击感 2026-12-03 统一口径：先出手后结算，顿帧冻在命中瞬间）——
+	# 无护卫：立即出手 → 等命中帧（预蓄→发力走完才结算）；
+	# 有护卫：宣告期间攻击方蓄势不播动作，突进同帧出手——突进时长对齐攻击方命中帧，
+	# 突进到位即"砍中"承伤者（与无护卫同一结算时点），见 _guard_announce_and_dash
 	var guard_home: Array = []
 	if guarded:
 		guard_home = await _guard_announce_and_dash(attacker, target, victim)
+	else:
+		attacker.play_action("attack")  # 批次③：普攻动作（无动画层零副作用）
+		await get_tree().create_timer(attacker.action_impact_time("attack")).timeout
+	if not is_instance_valid(attacker) or not is_instance_valid(victim):
+		dead_cleanup.emit([target, victim, attacker])  # 等待期单位失效（读档等极端时序）→ 不做击打直接收尾
+		attack_finished.emit(attacker)
+		return
 	var hit := strike(attacker, victim, dmg, false, guarded)
 	# 护卫演出④（归位）：必须在反击/能力收尾前完成——逻辑坐标零变化，
 	# calc_counter 距离判定 / 击退落点 / 溅射范围读到的都是护卫真实站位，预估=结算口径零漂移
@@ -193,8 +221,8 @@ func do_attack(attacker: Unit, target: Unit) -> void:
 		victim.face_toward(board.world_to_grid(attacker.position))  # 反击方转向攻击者
 		var cdmg := calc_counter(victim, attacker)
 		if cdmg >= 0:
-			strike(victim, attacker, cdmg, true)  # 攻击方头顶略偏右
-			if abilities != null:
+			await strike_at_impact(victim, attacker, cdmg, true)  # 反击先出手后结算（命中帧口径，同正手）
+			if abilities != null and is_instance_valid(victim) and is_instance_valid(attacker):
 				abilities.apply_counter_knockback(victim, attacker)  # 反击强化（胡敌）：反击后击退攻击方
 			await get_tree().create_timer(0.4).timeout
 	# ---- 能力收尾：再行动标记出手即清除；追击/溅射/击退对原目标结算（ability_resolver）----
@@ -221,7 +249,8 @@ func _guard_announce_and_dash(attacker: Unit, target: Unit, guard: Unit) -> Arra
 	var home_facing := guard.facing
 	var intercept := target.position + (attacker.position - target.position) * 0.45
 	# ① 宣告：金句横幅 + 蓝白描边闪 + 落点警示圈（落点提前算好，警示圈与突进目标同一点），
-	# 镜头走信号回 main：推镜进行中改向突进落点（实际承伤/飘字位），无推镜则安全区内轻推（天然克制）
+	# 镜头走信号回 main：推镜进行中改向突进落点（实际承伤/飘字位），无推镜则安全区内轻推（天然克制）。
+	# 宣告期间攻击方蓄势不播动作——出手留给突进同帧（打击感 2026-12-03，命中帧与突进到位同步）
 	guard_perform_started.emit(guard, intercept)
 	vfx.spawn_skill_banner(guard.position, "护卫")
 	vfx.flash_guard_rim(guard)
@@ -230,12 +259,16 @@ func _guard_announce_and_dash(attacker: Unit, target: Unit, guard: Unit) -> Arra
 	await get_tree().create_timer(0.35).timeout
 	if not is_instance_valid(guard):
 		return []
-	# ② 突进：被保护者身前朝攻击者约 45% 距离处（连续位移不占格，近战/远程都成立），面向攻击者
+	# ② 突进：被保护者身前朝攻击者约 45% 距离处（连续位移不占格，近战/远程都成立），面向攻击者。
+	# 突进时长对齐攻击方命中帧——突进到位与攻击"砍中"同帧（无护卫正手的同一结算时点口径），
+	# 顿帧/震屏/白闪全体系一致；攻击方在突进同帧出手
+	var impact_t := clampf(attacker.action_impact_time("attack"), 0.12, 0.30)
 	guard.face_toward(board.world_to_grid(attacker.position))  # 先转向再冲刺（face_toward 读当前站位）
 	guard.play_action("move")
+	attacker.play_action("attack")
 	vfx.guard_afterimage(guard, home_pos, intercept)  # 冲刺残影（fire-and-forget，与补间同生同灭）
-	vfx.guard_dash(guard, intercept, 0.18)
-	await get_tree().create_timer(0.18).timeout
+	vfx.guard_dash(guard, intercept, impact_t)
+	await get_tree().create_timer(impact_t).timeout
 	if not is_instance_valid(guard):
 		return []
 	guard.position = intercept  # 硬同步：strike 的飘字/闪光以 position 定位，补间被杀也要落点正确
