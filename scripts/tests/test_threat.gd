@@ -36,6 +36,7 @@ func _run() -> void:
 	_test_for_unit()      # for_unit 三层：landing（含起点）/ attack（落点×射程并集）/ targets
 	_test_union_all()     # 危险区并集：双敌人叠加 + 来源登记
 	_test_view_smoke()    # 交互冒烟：查看敌人铺层/退出、危险区开关、回合切换重铺语义（真实 board 高亮层断言）
+	_test_move_debuff()   # 移动力降低（迟滞类 buff）必须反映到 for_unit 移动层（2026-11-29 实报修复：threat_map 裸读 u.move）
 
 	print("")
 	if failures == 0:
@@ -166,6 +167,27 @@ func _test_view_smoke() -> void:
 	m._exit_enemy_view()
 	painted = m.board.highlight_layer.get_used_cells()
 	_check(not painted.has(Vector2i(13, 4)), "退出查看：查看层高亮清除")
+	# 区间守卫叠加层（2026-12-01 改版）：守卫区间走独立 guard_layer（琥珀内缩细框），
+	# 压蓝/红高亮之上复合显示——不再与蓝红同层互遮
+	# （move=0/range=1 钉死：蓝/红两层只盖自身及邻格，区间角格 (3,3) 保持琥珀可断言）
+	var guard_u := _mk_unit(TEAM_ENEMY_C, Vector2i(4, 4), 1)
+	guard_u.move = 0
+	guard_u.range = 1
+	guard_u.ai_type = "guard"
+	guard_u.ai_area_a = Vector2i(3, 3)
+	guard_u.ai_area_b = Vector2i(5, 5)
+	var orig2: Array[Unit] = _swap_units([guard_u])
+	m._enter_enemy_view(guard_u)
+	_check(m.board.guard_layer.get_cell_atlas_coords(Vector2i(3, 3)) == GridBoard.HL_GUARD_FRAME,
+		"守卫查看态：区间角格在叠加层用 HL_GUARD_FRAME 细框图块（(3,3) atlas=%s）" % m.board.guard_layer.get_cell_atlas_coords(Vector2i(3, 3)))
+	_check(m.board.guard_layer.get_cell_atlas_coords(Vector2i(6, 6)) == Vector2i(-1, -1),
+		"守卫查看态：区间外格不上琥珀（(6,6) 在 (3,3)~(5,5) 之外）")
+	_check(m.board.highlight_layer.get_cell_atlas_coords(Vector2i(3, 3)) != GridBoard.HL_GUARD_FRAME,
+		"守卫查看态：琥珀细框不占高亮层（复合显示分层）")
+	m._exit_enemy_view()
+	_check(m.board.guard_layer.get_used_cells().is_empty(),
+		"守卫查看态：退出查看叠加层清空（无滞留金框）")
+	_restore_units(orig2)
 	# 危险区开关：铺暗紫威胁格并记录开关态
 	m._on_threat_zone_toggled(true)
 	painted = m.board.highlight_layer.get_used_cells()
@@ -183,6 +205,30 @@ func _test_view_smoke() -> void:
 	m._on_turn_changed(GameManager.Turn.ENEMY)
 	_check(m.board.highlight_layer.get_used_cells().has(Vector2i(13, 6)), "开关开着：回合切换重算重铺危险区")
 	m.threat_zone_on = false  # 兜底复位（断言失败中断时也不留脏开关态）
+	_restore_units(orig)
+
+
+## 移动力降低状态（迟滞：move −1）必须反映到点看/危险区的移动层：
+## 基础 move=2 的敌人挂迟滞后 eff_move=1，landing 只到 1 步格；脱buff后恢复 2 步。
+## 2026-11-29 实报修复：threat_map.for_unit 原裸读 u.move，点看敌人显示的移动距离吃不到减益
+func _test_move_debuff() -> void:
+	print("[move_debuff] 迟滞减益反映到 for_unit 移动层")
+	var enemy := _mk_unit(TEAM_ENEMY_C, Vector2i(13, 3), 1)
+	enemy.move = 2
+	enemy.range = 1
+	var player := _mk_unit(TEAM_PLAYER_C, Vector2i(13, 6), 1)
+	var orig: Array[Unit] = _swap_units([enemy, player])
+	var t0: Dictionary = m.threat_map.for_unit(enemy)
+	_check((t0["landing"] as Dictionary).has(Vector2i(13, 5)), "无减益：landing 含 2 步格 (13,5)")
+	enemy.add_buff(m.buff_defs["slow"], "测试")
+	_check(enemy.eff_move() == 1, "迟滞：eff_move 2→1")
+	var t1: Dictionary = m.threat_map.for_unit(enemy)
+	var landing1: Dictionary = t1["landing"]
+	_check(landing1.has(Vector2i(13, 4)), "迟滞：landing 含 1 步格 (13,4)")
+	_check(not landing1.has(Vector2i(13, 5)), "迟滞：landing 不含 2 步格 (13,5)（点看移动距离正确收缩）")
+	enemy.remove_buff("slow")
+	var t2: Dictionary = m.threat_map.for_unit(enemy)
+	_check((t2["landing"] as Dictionary).has(Vector2i(13, 5)), "移除迟滞：landing 恢复含 (13,5)")
 	_restore_units(orig)
 
 

@@ -10,6 +10,8 @@ extends Control
 ## 快速布阵 = 记忆还原 + 按职业多样性自动选将并直接落位；布阵记忆格式不变（squad = 已摆角色，兼容旧档）。
 ## 强制上阵（绑定槽）已在场，锁定位不占上限不可动；朝向恒为槽位 dir（用户定调，玩家不可改）。
 ## busy 期由 main 路由棋盘左键到 on_canvas_press；保存入口在相位内禁用（save_system 守卫）。
+## 确认开战（2026-11-30）：未达上限且角色池还有可上阵角色时先弹二次确认（防手滑少带人），
+## 达上限或池已无人可派则直接发出（_on_confirm_pressed → _emit_confirmed）。
 ## UI 挂 CanvasLayer 层 3（屏幕空间；Main 是 Node2D 世界空间，直接挂会被镜头变换带跑实机不可见）。
 ## 详情卡（2026-11-28 补全）：技能/天赋/被动逐条「名称 + 描述」滚动列表——
 ## {param} 按生效定义填充、【/攻击N%/】按上下文实化（已摆位用预览单位，未摆位用职业预览属性）；
@@ -45,6 +47,7 @@ var _ghost_name: Label
 var _pool_grid: HFlowContainer
 var _quick: Button
 var _confirm: Button
+var _undercap_confirm: ConfirmationDialog  # 未达上限开战二次确认（懒建复用，2026-11-30）
 var _count: Label
 var _hint: Label
 var _d_portrait: TextureRect
@@ -202,6 +205,40 @@ func quick_deploy() -> void:
 	_refresh_all()
 
 
+## 确认开战入口（2026-11-30）：未达上限且角色池还有可上阵角色 → 二次确认弹窗（防手滑少带人）；
+## 达上限 / 池已无可上阵角色（未满也无人可派）→ 提醒无意义，直接发出
+func _on_confirm_pressed() -> void:
+	if _assign.size() >= _cap:
+		_emit_confirmed()
+		return
+	var has_bench := false
+	for rid: Variant in _roster:
+		var rs := str(rid)
+		if rs != "" and not _bound.has(rs) and not _assign.values().has(rs):
+			has_bench = true
+			break
+	if not has_bench:
+		_emit_confirmed()
+		return
+	_ensure_undercap_confirm()
+	if _undercap_confirm.visible:
+		return  # 弹窗已开（连按兜底），不再叠一层
+	_undercap_confirm.dialog_text = _t("confirm.undercap", {"cur": _assign.size(), "cap": _cap})
+	_undercap_confirm.popup_centered()
+
+
+## 未达上限确认弹窗（懒建一次复用，口径对齐 main 结束回合确认）：OK = 仍要开战，取消 = 留布阵
+func _ensure_undercap_confirm() -> void:
+	if _undercap_confirm != null:
+		return
+	_undercap_confirm = ConfirmationDialog.new()
+	_undercap_confirm.title = _t("title")
+	_undercap_confirm.ok_button_text = _t("confirm.undercap.ok")
+	_undercap_confirm.cancel_button_text = _t("confirm.undercap.cancel")
+	_undercap_confirm.confirmed.connect(_emit_confirmed)
+	add_child(_undercap_confirm)
+
+
 ## 确认开战（_confirm 回调）：发出 [{slot, character}] + 已摆角色 id（记忆写入用）
 func _emit_confirmed() -> void:
 	var out: Array = []
@@ -286,7 +323,7 @@ func _build_zone_left(row: HBoxContainer) -> void:
 	for st: String in styles:
 		_confirm.add_theme_stylebox_override(st, styles[st])
 	_confirm.add_theme_color_override("font_color", UITheme.COLOR_PRIMARY_TEXT)
-	_confirm.pressed.connect(_emit_confirmed)
+	_confirm.pressed.connect(_on_confirm_pressed)
 	left.add_child(_confirm)
 
 
@@ -483,18 +520,28 @@ func _refresh_detail() -> void:
 			var cdef_rng: Dictionary = main.class_defs.get(str(prof.get("class", "")), {})
 			val = CharacterStatusPanel._range_text(str(cdef_rng.get("range_pattern", "diamond")),
 				int(stats["range"]))
-		rows.append([def[1], val])
+		rows.append([def[1], val, def[0]])
 	_fill_stat_rows(rows)
 	_fill_char_abilities(rid, prof, stats)
 
 
-## 六维网格填充：rows = [[拍平文本键, 显示值], ...]（unit 视图预格式化 "12/12"，角色视图纯整数）
+## 六维网格填充：rows = [[拍平文本键, 显示值, 属性id], ...]（unit 视图预格式化 "12/12"，角色视图纯整数）
+## 2026-12-01：属性行悬停 tooltip 复用 drawer.stat.<id>.desc（与中区属性面板同批文案键，
+## TextDB 缺键守卫——无 desc 的行不出提示）
 func _fill_stat_rows(rows: Array) -> void:
 	for row: Array in rows:
 		var lab := Label.new()
 		lab.text = "%s %s" % [_flat_t(str(row[0])), str(row[1])]
 		lab.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 		_d_stats.add_child(lab)
+		var desc_key := "drawer.stat.%s.desc" % str(row[2])
+		if main != null and main.text_db != null and main.text_db.has(desc_key):
+			TipLayer.bind(_tip_layer(), lab, _flat_t(str(row[0])), [_flat_t(desc_key)])
+
+
+## 悬停 tooltip 层（main/hud 缺省时静默降级，与 CharacterStatusPanel/SkillPanel 同口径）
+func _tip_layer() -> TipLayer:
+	return main.hud.tip_layer if main != null and main.hud != null else null
 
 
 ## 角色技能/天赋/被动详情列表：逐条「名称 + 描述」——描述 = 仓库原文 → {param} 按生效定义填充
@@ -555,12 +602,12 @@ func _fill_unit_detail(u: Unit) -> void:
 	_d_sub.text = "Lv%d · %s · %s" % [u.level, u.cls_name, team_label]
 	var mp_text := "%d/%d" % [u.mp, u.max_mp] if u.max_mp > 0 else "-"
 	_fill_stat_rows([
-		["deploy.stat.hp", "%d/%d" % [u.hp, u.max_hp]],
-		["deploy.stat.mp", mp_text],
-		["drawer.stat.atk.name", str(u.eff_atk())],
-		["drawer.stat.def.name", str(u.eff_def())],
-		["drawer.stat.range.name", CharacterStatusPanel._range_text(u.range_pattern, u.range)],
-		["drawer.stat.move.name", str(u.move)],
+		["deploy.stat.hp", "%d/%d" % [u.hp, u.max_hp], "hp"],
+		["deploy.stat.mp", mp_text, "mp"],
+		["drawer.stat.atk.name", str(u.eff_atk()), "atk"],
+		["drawer.stat.def.name", str(u.eff_def()), "def"],
+		["drawer.stat.range.name", CharacterStatusPanel._range_text(u.range_pattern, u.range), "range"],
+		["drawer.stat.move.name", str(u.move), "move"],
 	])
 	if main == null:
 		return
@@ -881,6 +928,8 @@ func bar_height_px() -> float:
 
 ## 相位结束（main 确认后调用）：回收战场预览、清高亮/角标/光标、移除面板
 func teardown() -> void:
+	if _tip_layer() != null:
+		_tip_layer().hide_tip()   # 收面板时清属性行悬停提示，防残留
 	_drag_rid = ""
 	set_process(false)
 	for rid: Variant in _previews:

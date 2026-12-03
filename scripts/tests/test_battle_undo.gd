@@ -7,6 +7,8 @@ extends SceneTree
 ##   场景③ 普攻悔棋：双方 hp / 行动标记还原（行动在历史态发起 = 分支，截断被覆盖的未来）
 ##   场景④ 击杀悔棋：阵亡出列的单位复活、阵容数还原（hp = 所到帧的行动前值）
 ##   场景⑤ 待机悔棋：moved 标记还原
+##   场景⑤b 行动段合并拍帧（2026-11-29 实报"悔棋刷移动力"）：移动+攻击只拍移动帧，攻击拍帧
+##          合并跳过；悔棋一步=整段行动撤销（不存在"移动后攻击前"中间帧——其重建态满移动力可再动）
 ##   场景⑥ 守卫与回退链：busy 中悔棋被拒绝且时间线不丢；连续 ◀ 到最旧帧后拒绝、时间线保留、按钮禁用
 ##   场景⑦（并入⑥）连续回退：多行动逐拍回退，直到基础帧；再退被拒
 ##   场景⑧ 重建视觉字段还原：class_id/sprite_art/tier_scale/朝向随快照还原（贴图不出错），
@@ -15,6 +17,12 @@ extends SceneTree
 ##          ◀▶ 步进战场跟随（模式保持、行动冻结）/ 取消回进入帧 / 确认落定 / 分支截断未来
 ##   场景⑩ 灰按钮回归（2026-11-27 用户实报）：退到最旧帧后按钮灰，发起行动（分支拍帧）立即使能——
 ##          旧弹出式栈"弹空后永灰"的根因在新模型下结构性消除
+##   场景⑪ 新回合灰钮回归（2026-11-29 用户实报）：敌方回合收尾时有尸体在阵亡演出（0.9s 出列定时器
+##          在飞）→ capture 守卫（dying_count>0）静默跳过拍帧且不刷新按钮，新回合悔棋钮滞留"演出中
+##          禁用"旧态，须先点单位（_set_state 刷新）才恢复。修复 = 收尾 _await_dying_cleared 等尸体出列
+##          再拍基准帧 + 出列即刷新按钮（_defer_free_unit 补 _refresh_undo_button）
+##   场景⑫ 悔棋×辎重运行态（2026-11-29 用户实报"复活但复阵界面还在"）：supply 段随快照序列化/还原
+##          （三同原则）——复阵队列/辎重值与单位同一帧回滚，▶ 前进则死亡态一并复现
 
 var m
 var checks := 0
@@ -180,14 +188,73 @@ func _run() -> void:
 	_check(m.units.size() == units_before, "④ 悔棋：阵容数还原")
 	_check(_find("乙") != null and _find("乙").hp == hp0, "④ 悔棋：阵亡单位复活且 hp=所到帧行动前值")
 	# ---- 场景⑤：待机悔棋 ----
+	# 2026-12-02 交互重构：COMMAND 态已拆，待机守卫放宽为 SELECTED/普攻目标态（can_standby_now）
 	var atk3 := _find("甲")
 	m.selected = atk3
-	m.state = Main.State.COMMAND
+	m.state = Main.State.TARGETING
+	m.targeting_mode = "attack"
 	m._on_wait_pressed()  # 待机提交点拍快照
 	_check(_find("甲").moved == true, "⑤ 待机后 moved")
 	m._undo_one_step()
 	await process_frame
 	_check(_find("甲").moved == false, "⑤ 悔棋：待机撤销，moved 还原")
+	# ---- 场景⑤b：行动段合并拍帧（2026-11-29 用户实报"悔棋到移动阶段移动力全部补全"）----
+	# 根因：移动/攻击各拍一帧，"移动后、攻击前"中间帧里单位 moved=false（行动段进度只在交互
+	# 状态机），重建回自由态后选中即满移动力可再动。修复 = 本段已移动过（moved_cells>0）的行动
+	# 拍帧合并跳过：移动+攻击只拍移动帧，悔棋一步 = 整段行动撤销，直接回到移动前。
+	var tgt_b := _find("乙")
+	_check(tgt_b != null, "⑤b 乙存活（击杀悔棋后复活口径）")
+	m._undo_capture("⑤b翻实时")  # 历史态拍帧 = 翻回实时态（顶帧即行动前，不重复入列）
+	# 找出生点：可达集内含乙四邻格（移动后可贴身攻击）
+	var cell_enemy: Vector2i = m.board.world_to_grid(tgt_b.position)
+	var cell_bing := Vector2i(-1, -1)
+	var cell_hit := Vector2i(-1, -1)
+	for r: int in range(0, 12):
+		if cell_bing != Vector2i(-1, -1):
+			break
+		for dy: int in range(-r, r + 1):
+			for dx: int in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var cand: Vector2i = cell_enemy + Vector2i(dx, dy)
+				if not m.board.is_in_bounds(cand) or not Rules.birth_valid(cand, 1, m.board, m.units):
+					continue
+				var probe := _mk("player", "丙探", cand)
+				var reach5: Dictionary = m.board.get_reachable(cand, probe.eff_move(), 1,
+					Rules.path_blocked(probe, m.units), Rules.land_blocked(probe, m.units))
+				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					if reach5.has(cell_enemy + d):
+						cell_bing = cand
+						cell_hit = cell_enemy + d
+						break
+				if cell_bing != Vector2i(-1, -1):
+					break
+	_check(cell_bing != Vector2i(-1, -1), "⑤b 存在可贴身攻击的出生点 %s" % cell_bing)
+	if cell_bing != Vector2i(-1, -1):
+		var bing := _mk("player", "丙", cell_bing)
+		m.add_child(bing)
+		m.units.append(bing)
+		m.battle_undo.capture()  # 丙入场帧
+		var size_5b: int = m.battle_undo.history_size()
+		m.selected = bing
+		await m._start_move(bing, cell_hit)
+		await _wait_idle()
+		_check(_cell_of("丙") == cell_hit, "⑤b 移动到位 %s" % cell_hit)
+		_check(_find("丙").moved_cells > 0, "⑤b 本段已移动（moved_cells>0）")
+		_check(m.battle_undo.history_size() == size_5b + 1, "⑤b 移动拍帧入列（行动段首帧）")
+		_check(str(m.battle_undo.history()[-1].get("label", "")) == "移动 · 丙",
+			"⑤b 顶帧标签=移动 · 丙")
+		var hp_5b: int = _find("乙").hp
+		await m._do_attack(_find("丙"), _find("乙"))
+		await _wait_idle()
+		_check(_find("乙").hp < hp_5b, "⑤b 攻击结算掉血")
+		_check(m.battle_undo.history_size() == size_5b + 1, "⑤b 行动段合并：攻击不再单独拍帧")
+		m._undo_one_step()
+		await process_frame
+		_check(_cell_of("丙") == cell_bing, "⑤b 悔棋一步=整段撤销：回到移动前位置")
+		_check(_find("丙").moved_cells == 0, "⑤b 悔棋：步数累计还原（移动前帧满移动力=合法状态）")
+		_check(_find("丙").moved == false, "⑤b 悔棋：单位可重新行动")
+		_check(_find("乙").hp == hp_5b, "⑤b 悔棋：攻击伤害一并回滚")
 	# ---- 场景⑥：busy 守卫 + 连续回退到最旧帧 ----
 	# busy 守卫直测（不动真实补间——headless 无帧率保证，协程时序测试不可靠）：
 	# _on_undo_pressed 的 busy 早退 + step_back 的守卫，双重拒绝且时间线不丢
@@ -416,6 +483,89 @@ func _run() -> void:
 		await process_frame
 	_check(not m.battle_undo.can_undo(), "⑩ 收尾：最旧帧不可再悔")
 	_check(m.hud.top_bar.undo_button.disabled, "⑩ 收尾：悔棋按钮禁用")
+	# ---- 场景⑪：新回合灰钮回归（2026-11-29 用户实报）----
+	# 实报时序：敌方回合最后一个行动打出击杀 → 0.9s 死亡动画未播完就走到回合收尾 → capture 守卫
+	# （dying_count>0）静默跳过拍帧且不刷新按钮 → 新回合悔棋钮滞留"演出中禁用"旧态，须先点单位
+	# （_set_state 刷新）才恢复。修复 = 收尾 _await_dying_cleared 等尸体出列再拍基准帧 +
+	# _defer_free_unit 出列即刷新按钮。
+	# 无头墙钟下敌方回合时长 > 0.9s（补间按真实时间播），端到跑 _run_enemy_turn 时尸体定时器
+	# 必然已到期——"定时器在飞"窗口用可控序列钉（⑪a/⑪b-2），端到端（⑪b-3）钉收尾接线全链。
+	m._undo_capture("⑪回实时")  # 历史态拍帧 = 分支：游标回实时态（can_undo 成立的前提）
+	_check(m.battle_undo.current_pos() == -1, "⑪ 前置：游标回实时态")
+	var corpse: Unit = null
+	for x: Unit in m.units:
+		if is_instance_valid(x) and x.team == "enemy" and x.hp > 0 and x.has_animation():
+			corpse = x
+			break
+	_check(corpse != null, "⑪ 存在可演出阵亡的敌方单位")
+	if corpse != null and corpse.has_animation():
+		# ⑪a：出列即刷新（Fix A 确定性钉）——演出中交互刷新过一次（守卫置灰），此后零交互
+		# 等到尸体出列：旧实现无任何刷新点，按钮永灰到下一次交互；修复后 _defer_free_unit 自刷新
+		corpse.hp = 0
+		m._remove_dead([corpse])  # 进入 dying 演出：_dying_count=1，0.9s 定时器出列
+		_check(m.dying_count() > 0, "⑪a 尸体演出中（dying_count>0）")
+		m._refresh_undo_button()  # 模拟演出期间的一次交互刷新（同点选/回合切换出口）
+		_check(m.hud.top_bar.undo_button.disabled, "⑪a 演出中按钮灰（守卫口径）")
+		while m.dying_count() > 0:  # 纯等待出列：期间刻意零交互（不点单位、不换状态）
+			await process_frame
+		_check(not m.hud.top_bar.undo_button.disabled,
+			"⑪a 尸体出列即恢复可点（_defer_free_unit 刷新，无需先点单位）")
+		# ⑪b-2：收尾等待机制（Fix B 组件钉）——真实 0.9s 出列定时器启动即 await：
+		# _await_dying_cleared 须 spinning 到计数清零才返回（等价实报"收尾时点尸体未出列"窗口）
+		m._dying_count += 1  # 模拟收尾时点仍有尸体演出在飞（计数口径与 _remove_dead 一致）
+		_check(m.dying_count() > 0, "⑪b-2 前置：出列定时器在飞")
+		m._defer_free_unit(null)  # 纯计数在飞：定时器到点后仅做计数 -1（不挂尸体，等价窗口复现）
+		await m._await_dying_cleared()
+		_check(m.dying_count() == 0, "⑪b-2 收尾等待：在飞定时器被等到清零")
+		# ⑪b-3：回合边界端到端——收尾后基准帧入列 + 按钮使能（接线全链；含 _run_enemy_turn 内
+		# 的 await _await_dying_cleared → capture → 显式刷新三个修复点的真实调用序）
+		var hist_before_11: int = m.battle_undo.history_size()
+		await m._run_enemy_turn()
+		await _wait_idle()
+		_check(m.dying_count() == 0, "⑪b-3 敌方回合收尾后无残留尸体")
+		_check(not m.hud.top_bar.undo_button.disabled, "⑪b-3 新回合悔棋按钮可点")
+		_check(m.battle_undo.history_size() > hist_before_11,
+			"⑪b-3 新回合基准帧已入列（边界拍帧未被守卫跳过）")
+		_check(str(m.battle_undo.history()[m.battle_undo.history_size() - 1].get("label", "")).begins_with("第"),
+			"⑪b-3 顶帧=新回合基准（第N回合开始）")
+	else:
+		_check(true, "⑪ 无动画单位，演出场景跳过（静态分支零延迟出列，无此窗口）")
+	# ---- 场景⑫：悔棋 × 辎重运行态（2026-11-29 用户实报：单位死亡进复阵界面，悔棋复活后
+	# 复阵界面还在、悬赏/消费也不回滚）——supply 段随快照序列化/还原（三同原则），复阵队列/
+	# 辎重值与单位同一帧回滚；▶ 前进则死亡态复现（双向导航口径一致）----
+	for i: int in 120:  # 等同 _await_dying_cleared：apply 守卫要求无阵亡演出在飞
+		if m.dying_count() == 0:
+			break
+		await process_frame
+	_check(m.supply == null, "⑫ Battle0001 无 supply 段（基线，手动装配辎重）")
+	var sup := SupplySystem.new()
+	sup.setup({"start": 20, "respawn": {"enabled": true, "cooldown": 2, "cost": 5}})
+	m.supply = sup
+	m.add_child(sup)
+	m._undo_capture("⑫辎重装配")  # 实时态拍帧：辎重运行态自此入快照（含 supply 段）
+	var cell_d := _find_free_cell(m, Vector2i(2, 2))
+	var ding := _mk("player", "丁", cell_d)
+	ding.character_id = "chr_ding"
+	m.add_child(ding)
+	m.units.append(ding)
+	m._undo_capture("⑫丁入场")
+	ding.hp = 0
+	m._remove_dead([ding])  # 死亡唯一汇聚点：进复阵队列（合成单位无动画层，立即出列）
+	_check(sup.respawn_queue.has("chr_ding"), "⑫ 阵亡进复阵队列（复阵界面数据源）")
+	sup.add_supply(7)  # 悬赏入账模拟
+	sup.try_spend(5)  # 消费模拟（20+7-5=22）
+	_check(sup.value == 22, "⑫ 悬赏/消费记账（value=22）")
+	_check(m.battle_undo.restore_previous(), "⑫ 悔棋一步应用入场帧")
+	await process_frame
+	_check(_find("丁") != null and _find("丁").hp > 0, "⑫ 悔棋：阵亡单位复活")
+	_check(not sup.respawn_queue.has("chr_ding"),
+		"⑫ 悔棋：复阵队列随快照回滚（复阵界面不再挂已复活单位）")
+	_check(sup.value == 20, "⑫ 悔棋：悬赏/消费随快照回滚（value=20）")
+	while m.battle_undo.can_redo():  # ▶ 走回"当前状态"帧：死亡态复现
+		m.battle_undo.step_forward()
+	await process_frame
+	_check(_find("丁") == null and sup.respawn_queue.has("chr_ding") and sup.value == 22,
+		"⑫ ▶ 前进：死亡态/复阵队列/辎重值一并复现")
 	print("")
 	print("checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures > 0 else 0)

@@ -1,7 +1,9 @@
 @tool
 class_name DialogData
 extends RefCounted
-## 对话表模型（2026-11-28 三期·对话表编辑页）：data/dialogs.json = {对话 id: {"lines": [...]}}。
+## 对话表模型（2026-11-28 三期·对话表编辑页；2026-12-01 cast 二期）：data/dialogs.json =
+## {对话 id: {"cast": {"left": {"speaker","portrait"}, "right": {...}}, "lines": [...]}}。
+## cast 缺省/为空 = 旧单行头像行为；归一化委托 EventRunner.norm_dialog_cast（同源零双实现）。
 ## 行 schema 与运行时同一份：归一化委托 EventRunner.norm_dialog_lines（同源零双实现，
 ## 方案 §2.3）；写盘沿用 .tmp + rename 原子替换纪律（level_data.save_to_file 同口径）。
 

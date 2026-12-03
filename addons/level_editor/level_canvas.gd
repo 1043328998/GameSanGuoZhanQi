@@ -12,6 +12,9 @@ extends Control
 ##   camera 初始视角（关卡页）：左键点击/拖动设中心点（camera_set_requested），右键清除
 ##   deploy 布阵配置（关卡页）：左键按面板子工具路由（deploy_click_requested），悬停合法性预览
 ##   events 事件编辑（关卡页，2026-11-28 关卡事件二期）：左键拾格回填面板当前坐标字段
+##   supply 辎重配置（关卡页，2026-11-29 辎重画布批次）：常驻渲染支援点军旗/占领点金标（含索引号），
+##          左键拾格回填面板待移动/待放置点（supply_cell_clicked）；
+##          2026-11-30 营帐实体批次：辎重点格另画营帐贴图（与运行时 PointStructures 同资源/同并集口径）
 ## 配色是编辑器示意级（色块 + 高度角标），真实贴图渲染归 3B SubViewport（方案 §3）。
 
 signal paint_requested(x: int, y: int)      # paint 左键 / place 左键（面板按模式路由）
@@ -25,6 +28,7 @@ signal camera_set_requested(cell: Vector2i)  # camera 模式：设视角中心�
 signal camera_clear_requested()              # camera 模式：清除视角配置（回运行时默认居中）
 signal deploy_click_requested(cell: Vector2i)  # deploy 模式左键（面板按子工具路由）
 signal event_cell_clicked(cell: Vector2i)      # events 模式左键（面板路由到待回填坐标字段）
+signal supply_cell_clicked(cell: Vector2i)      # supply 模式左键（面板路由到辎重区拾格/放置）
 
 const BASE_CELL := 40  # 缩放 1.0 时的格像素（纯显示，导出 cell_size 恒 64）
 
@@ -33,7 +37,15 @@ const COLOR_OBSTACLE := Color(0.42, 0.42, 0.44)
 const COLOR_FOREST := [Color(0.45, 0.62, 0.34), Color(0.38, 0.55, 0.28),
 	Color(0.31, 0.48, 0.23), Color(0.25, 0.41, 0.19)]
 const COLOR_PLAIN_HIGH := Color(0.85, 0.78, 0.52)
-const COLOR_GRID := Color(1, 1, 1, 0.08)
+const COLOR_GRID := Color(1, 1, 1, 0.14)
+# 坐标标尺（2026-11-29 坐标可读性批次）：视口边缘锚定的行列号带（列号 x 顶带 / 行号 y 左带，
+# 与导出 JSON 同口径 0 起算）；平移/缩放时始终对齐可见行列，悬停行列高亮
+const LABEL_X := 26.0            # 左带宽（行号）
+const LABEL_Y := 18.0            # 顶带高（列号）
+const COLOR_RULER_BG := Color(0.09, 0.10, 0.11, 0.78)
+const COLOR_RULER_TEXT := Color(0.72, 0.78, 0.70)
+const COLOR_RULER_HI := Color(1.0, 0.85, 0.30)
+const COLOR_HOVER_PLATE := Color(0.09, 0.11, 0.15, 0.82)
 const COLOR_HOVER := Color(1, 1, 1, 0.85)
 const COLOR_BG := Color(0.13, 0.14, 0.15)
 # 单位示意色：玩家蓝 / 敌红（半透明填充 + 实色边）
@@ -51,6 +63,13 @@ const COLOR_SLOT_BOUND := Color(0.16, 0.72, 0.52, 0.55)
 const COLOR_SLOT_EDGE := Color(0.45, 0.95, 0.60)
 # 初始视角取景框（按运行时 12×7 格视野比例，仅 camera 模式绘制）
 const COLOR_CAMERA_FRAME := Color(1.0, 0.85, 0.30, 0.9)
+# 辎重点角标（2026-11-29 辎重画布批次；色号与运行时 grid_board.SupportPointMarks 同源）：
+# 支援点 = 军旗蓝（部署落脚点）、占领点 = 金（辎重产出）；板底与运行时角标板同色号
+const COLOR_SUPPORT_OK := Color(0.30, 0.55, 1.00)
+const COLOR_CAPTURE := Color(1.00, 0.80, 0.25)
+const COLOR_SUPPLY_PLATE := Color(0.09, 0.11, 0.15, 0.72)
+# 辎重点营帐实体贴图（2026-11-30；94×70 已裁透明边，运行时同一张）
+const TENT_TEXTURE_PATH := "res://assets/tiles/营帐.png"
 
 var data: RefCounted = null  # LevelData（preload 类型，弱声明避免环引用）
 
@@ -69,6 +88,7 @@ var pan := Vector2(20, 20)
 var hover_cell := Vector2i(-1, -1)
 var _bg_tex: Texture2D = null   # 底图纹理缓存（路径变化才重载）
 var _bg_tex_path := ""
+var _tent_tex: Texture2D = null  # 辎重点营帐实体（2026-11-30，与运行时 grid_board.PointStructures 同资源）
 var _panning := false
 var _last_mouse := Vector2.ZERO
 var _painting := 0      # 0 无 / 1 左键 / 2 右键（拖动连刷用）
@@ -82,6 +102,29 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(280, 280)
 	mouse_filter = MOUSE_FILTER_STOP
 	clip_contents = true
+	if ResourceLoader.exists(TENT_TEXTURE_PATH):
+		_tent_tex = load(TENT_TEXTURE_PATH)
+
+
+## 辎重点营帐格并集（2026-11-30 营帐实体批次）：支援点 + 占领点 cell 去重（与运行时
+## grid_board._sync_point_structures 同一口径），越界剔除；_draw 与测试共用
+func _supply_tent_cells(dps: Array, cps: Array) -> Array:
+	var cells := {}
+	for c: Variant in dps:
+		if typeof(c) != TYPE_ARRAY or (c as Array).size() < 2:
+			continue
+		var dc := Vector2i(int(c[0]), int(c[1]))
+		if not data.in_bounds(dc.x, dc.y):
+			continue
+		cells[dc] = true
+	for p: Variant in cps:
+		if typeof(p) != TYPE_DICTIONARY:
+			continue
+		var cc := Vector2i(int((p as Dictionary).get("x", -1)), int((p as Dictionary).get("y", -1)))
+		if not data.in_bounds(cc.x, cc.y):
+			continue
+		cells[cc] = true
+	return cells.keys()
 
 
 ## 绑定数据模型并重绘
@@ -198,8 +241,41 @@ func _draw() -> void:
 	for y in gh + 1:
 		var py := pan.y + y * cs
 		draw_line(Vector2(pan.x, py), Vector2(pan.x + gw * cs, py), COLOR_GRID)
-	# 单位（footprint 整矩形 + 名字）
+	# 区间守卫覆盖层（2026-11-29）：敌方 guard 单位的守卫区间画成琥珀矩形（选中加亮）——
+	# 与运行时 enemy_act_guard / AI 总览同口径：两角点归一化、含端点、越界裁剪；
+	# area 兼容平铺 [x1,y1,x2,y2] 与 [[x1,y1],[x2,y2]] 两种载体（unit_factory 解析同口径）
 	var units: Array = data.get_units()
+	for i: int in units.size():
+		var gu: Dictionary = units[i]
+		if str(gu.get("team", "player")) != "enemy":
+			continue
+		var gai: Variant = gu.get("ai", {})
+		if typeof(gai) != TYPE_DICTIONARY or str((gai as Dictionary).get("type", "")) != "guard":
+			continue
+		var garea: Variant = (gai as Dictionary).get("area", null)
+		var av: Array = []
+		if typeof(garea) == TYPE_ARRAY and (garea as Array).size() >= 4 \
+				and typeof((garea as Array)[0]) in [TYPE_INT, TYPE_FLOAT]:
+			av = garea
+		elif typeof(garea) == TYPE_ARRAY and (garea as Array).size() >= 2 \
+				and typeof((garea as Array)[0]) == TYPE_ARRAY:
+			var ga1: Array = (garea as Array)[0]
+			var ga2: Array = (garea as Array)[1]
+			if ga1.size() >= 2 and ga2.size() >= 2:
+				av = [ga1[0], ga1[1], ga2[0], ga2[1]]
+		if av.size() < 4 or int(av[0]) < 0 or int(av[1]) < 0 or int(av[2]) < 0 or int(av[3]) < 0:
+			continue  # 区间未设置（退化炮台）：无可视化对象
+		var zx1 := clampi(mini(int(av[0]), int(av[2])), 0, gw - 1)
+		var zy1 := clampi(mini(int(av[1]), int(av[3])), 0, gh - 1)
+		var zx2 := clampi(maxi(int(av[0]), int(av[2])), 0, gw - 1)
+		var zy2 := clampi(maxi(int(av[1]), int(av[3])), 0, gh - 1)
+		var zrect := Rect2(pan + Vector2(zx1, zy1) * cs,
+			Vector2(zx2 - zx1 + 1, zy2 - zy1 + 1) * cs)
+		var zfill := Color(1.0, 0.75, 0.40, 0.14) if i == selected_unit else Color(1.0, 0.75, 0.40, 0.07)
+		var zedge := Color(1.0, 0.80, 0.50, 0.95) if i == selected_unit else Color(1.0, 0.75, 0.40, 0.55)
+		draw_rect(zrect, zfill)
+		draw_rect(zrect, zedge, false, maxf(1.5, 2.0 * zoom))
+	# 单位（footprint 整矩形 + 名字）
 	var font2 := ThemeDB.fallback_font
 	for i: int in units.size():
 		var u: Dictionary = units[i]
@@ -242,6 +318,36 @@ func _draw() -> void:
 				draw_string(font2, srect.position + Vector2(3, srect.size.y * 0.42),
 					str(nm.get("name", s["character"])), HORIZONTAL_ALIGNMENT_LEFT, srect.size.x - 4,
 					maxi(8, int(10 * zoom)), Color.WHITE)
+	# 辎重点（supply 段存在才画，全模式常驻——与运行时支援点军旗角标同语义；索引号对照辎重面板列表行）
+	if data.has_method("supply_enabled") and data.supply_enabled():
+		var dps: Array = data.get_supply_deploy_points()
+		var cps: Array = data.get_supply_points()
+		# 营帐实体（2026-11-30）：先画营帐贴图（身份）再画角标（状态语义），与运行时观感一致——
+		# 贴图宽 1.2 格、锚点格子底部中心（同运行时 PointStructures 口径，格 40 系按 cs 相对换算）
+		if _tent_tex != null:
+			for tc: Vector2i in _supply_tent_cells(dps, cps):
+				var tw := cs * 1.2
+				var th := tw * float(_tent_tex.get_height()) / float(_tent_tex.get_width())
+				var trect := Rect2(pan + Vector2(tc) * cs + Vector2((cs - tw) / 2.0, cs - th),
+					Vector2(tw, th))
+				draw_texture_rect(_tent_tex, trect, false)
+		for i: int in dps.size():
+			var c: Variant = dps[i]
+			if typeof(c) != TYPE_ARRAY or (c as Array).size() < 2:
+				continue
+			var dp_cell := Vector2(int(c[0]), int(c[1]))
+			if not data.in_bounds(int(dp_cell.x), int(dp_cell.y)):
+				continue
+			_draw_support_flag(Rect2(pan + dp_cell * cs, Vector2(cs, cs)), i)
+		for i: int in cps.size():
+			var p: Variant = cps[i]
+			if typeof(p) != TYPE_DICTIONARY:
+				continue
+			var cp_cell := Vector2(int((p as Dictionary).get("x", -1)), int((p as Dictionary).get("y", -1)))
+			if not data.in_bounds(int(cp_cell.x), int(cp_cell.y)):
+				continue
+			_draw_capture_mark(Rect2(pan + cp_cell * cs, Vector2(cs, cs)), i,
+				int((p as Dictionary).get("income", 0)))
 	# camera 模式：初始视野取景框（运行时默认视野约 12×7 格）+ 中心十字；
 	# 未配置视角时框画在棋盘中心并降透明度（与运行时默认居中一致）
 	if editor_mode == "camera" and data != null and data.has_method("get_camera_cell"):
@@ -257,10 +363,12 @@ func _draw() -> void:
 		var arm := maxf(5.0, 6.0 * zoom)
 		draw_line(center + Vector2(-arm, 0), center + Vector2(arm, 0), fcol, maxf(1.2, 1.8 * zoom))
 		draw_line(center + Vector2(0, -arm), center + Vector2(0, arm), fcol, maxf(1.2, 1.8 * zoom))
-	# place/deploy/events 模式：悬停 footprint 预览（绿=合法 红=非法；events 恒白框纯定位提示）
-	if (editor_mode == "place" or editor_mode == "deploy" or editor_mode == "events") and hover_cell.x >= 0:
+	# place/deploy/events/supply 模式：悬停 footprint 预览
+	# （绿=合法 红=非法；events/supply 恒白框纯定位提示）
+	if (editor_mode == "place" or editor_mode == "deploy" or editor_mode == "events"
+			or editor_mode == "supply") and hover_cell.x >= 0:
 		var prect := Rect2(pan + Vector2(hover_cell) * cs, Vector2(cs * place_size, cs * place_size))
-		if editor_mode == "events":
+		if editor_mode == "events" or editor_mode == "supply":
 			draw_rect(prect, Color(1, 1, 1, 0.25))
 			draw_rect(prect, Color(1, 1, 1, 0.8), false, maxf(1.0, 1.5 * zoom))
 		else:
@@ -278,6 +386,71 @@ func _draw() -> void:
 	if hover_cell.x >= 0:
 		draw_rect(Rect2(pan + Vector2(hover_cell) * cs, Vector2(cs, cs)),
 			COLOR_HOVER, false, maxf(1.0, 1.5 * zoom))
+	# 坐标标尺 + 悬停坐标板（最上层绘制，压住底图与内容不被遮挡）
+	_draw_rulers(cs)
+	_draw_hover_plate()
+
+
+## 坐标标尺：顶带列号（x）+ 左带行号（y），0 起算与导出 JSON 一致；
+## 视口边缘锚定（不随 pan 走），只画可见范围内的数字；缩小时自动降频避免叠字
+func _draw_rulers(cs: float) -> void:
+	var gw: int = data.get_grid_width()
+	var gh: int = data.get_grid_height()
+	var font := ThemeDB.fallback_font
+	var fsize := maxi(8, mini(int(LABEL_Y) - 5, 11))
+	# 顶带/左带底板 + 分隔线（内容平移时从其下方穿过，clip_contents 自动裁边）
+	draw_rect(Rect2(0, 0, size.x, LABEL_Y), COLOR_RULER_BG)
+	draw_rect(Rect2(0, 0, LABEL_X, size.y), COLOR_RULER_BG)
+	draw_line(Vector2(0, LABEL_Y), Vector2(size.x, LABEL_Y), Color(1, 1, 1, 0.16))
+	draw_line(Vector2(LABEL_X, 0), Vector2(LABEL_X, size.y), Color(1, 1, 1, 0.16))
+	# 格宽越窄标注越稀：≥18px 每格 / ≥9px 每 2 格 / 更密每 5 格
+	var step := 1
+	if cs < 9.0:
+		step = 5
+	elif cs < 18.0:
+		step = 2
+	# 可见列号（数字中心落在视口内才画；悬停列无视降频恒亮）
+	var x0 := maxi(0, int(floor(-pan.x / cs)))
+	var x1 := mini(gw - 1, int(ceil((size.x - pan.x) / cs)))
+	for x in range(x0, x1 + 1):
+		if x % step != 0 and hover_cell.x != x:
+			continue
+		var cx := pan.x + (x + 0.5) * cs
+		if cx < 8.0 or cx > size.x - 8.0:
+			continue
+		var col := COLOR_RULER_HI if hover_cell.x == x else COLOR_RULER_TEXT
+		draw_string(font, Vector2(cx - 30, LABEL_Y - 5), str(x),
+			HORIZONTAL_ALIGNMENT_CENTER, 60, fsize, col)
+	# 可见行号
+	var y0 := maxi(0, int(floor(-pan.y / cs)))
+	var y1 := mini(gh - 1, int(ceil((size.y - pan.y) / cs)))
+	for y in range(y0, y1 + 1):
+		if y % step != 0 and hover_cell.y != y:
+			continue
+		var cy := pan.y + (y + 0.5) * cs + fsize * 0.35
+		if cy < fsize or cy > size.y - 2.0:
+			continue
+		var col2 := COLOR_RULER_HI if hover_cell.y == y else COLOR_RULER_TEXT
+		draw_string(font, Vector2(LABEL_X / 2.0 - 30, cy), str(y),
+			HORIZONTAL_ALIGNMENT_CENTER, 60, fsize, col2)
+	# 角标：口径提示（0 起算，x 列向右 / y 行向下）
+	draw_string(font, Vector2(2, LABEL_Y - 5), "0基", HORIZONTAL_ALIGNMENT_LEFT,
+		LABEL_X - 4, 8, Color(0.55, 0.60, 0.52))
+
+
+## 悬停坐标板：画布右下角常驻小板，实时显示 (x, y)（拾格/布阵/事件配置时对照 JSON）
+func _draw_hover_plate() -> void:
+	if hover_cell.x < 0:
+		return
+	var txt := "(%d, %d)" % [hover_cell.x, hover_cell.y]
+	var font := ThemeDB.fallback_font
+	var fsize := 12
+	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
+	var plate := Rect2(size.x - tw - 18.0, size.y - fsize - 14.0, tw + 12.0, fsize + 9.0)
+	draw_rect(plate, COLOR_HOVER_PLATE)
+	draw_rect(plate, Color(1, 1, 1, 0.22), false, 1.0)
+	draw_string(font, plate.position + Vector2(6, fsize + 3), txt,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color.WHITE)
 
 
 ## 槽位朝向箭头：格中心向 dir 指向（白色，示意级）
@@ -300,6 +473,46 @@ func _draw_dir_arrow(rect: Rect2, dir: String) -> void:
 	var back := v * rect.size.x * 0.13
 	draw_line(tip, tip - back + side, col, w)
 	draw_line(tip, tip - back - side, col, w)
+
+
+## 支援点军旗角标（左下角小板 + 旗杆三角旗，复刻运行时 SupportPointMarks 构图）+ 索引号；
+## 索引号画右上右对齐（避开左上高度角标带），对照辎重面板「支援点」列表行号 #i
+func _draw_support_flag(rect: Rect2, index: int) -> void:
+	var s := rect.size.x * 0.30
+	var inset := maxf(1.5, 2.0 * zoom)
+	var plate := Rect2(rect.position + Vector2(inset, rect.size.x - s - inset), Vector2(s, s))
+	draw_rect(plate, COLOR_SUPPLY_PLATE, true)
+	draw_rect(plate, Color(COLOR_SUPPORT_OK, 0.90), false, maxf(1.0, 1.5 * zoom))
+	var cx := plate.get_center().x
+	var top := plate.position.y + s * 0.16
+	var bottom := plate.position.y + s * 0.84
+	var lw := maxf(1.2, 1.5 * zoom)
+	draw_line(Vector2(cx, top), Vector2(cx, bottom), Color(COLOR_SUPPORT_OK, 0.95), lw)
+	var fw := s * 0.36
+	var fh := s * 0.28
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(cx, top),
+		Vector2(cx + fw, top + fh * 0.5),
+		Vector2(cx, top + fh),
+	]), Color(COLOR_SUPPORT_OK, 0.95))
+	var fsize := maxi(8, int(10 * zoom))
+	draw_string(ThemeDB.fallback_font, rect.position + Vector2(0, fsize + 1),
+		"#%d" % index, HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x - 3, fsize,
+		Color(COLOR_SUPPORT_OK, 0.95))
+
+
+## 占领点金标（右下角双金环 + 索引号/产出额，索引号同右上带区）
+func _draw_capture_mark(rect: Rect2, index: int, income: int) -> void:
+	var s := rect.size.x * 0.30
+	var center := rect.position + Vector2(rect.size.x - s * 0.7, rect.size.y - s * 0.5)
+	draw_arc(center, s * 0.5, 0.0, TAU, 24, Color(COLOR_CAPTURE, 0.95), maxf(1.2, 1.8 * zoom))
+	draw_arc(center, s * 0.31, 0.0, TAU, 24, Color(COLOR_CAPTURE, 0.45), maxf(1.0, 1.2 * zoom))
+	var fsize := maxi(8, int(10 * zoom))
+	var label := "#%d" % index
+	if income > 0:
+		label += " +%d" % income
+	draw_string(ThemeDB.fallback_font, rect.position + Vector2(0, fsize + 1),
+		label, HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x - 3, fsize, Color(COLOR_CAPTURE, 0.95))
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -335,6 +548,11 @@ func _gui_input(event: InputEvent) -> void:
 						var ec := point_to_cell(mp)
 						if ec.x >= 0:
 							event_cell_clicked.emit(ec)
+						accept_event()
+					elif editor_mode == "supply":
+						var sc := point_to_cell(mp)
+						if sc.x >= 0:
+							supply_cell_clicked.emit(sc)
 						accept_event()
 					else:
 						_on_left_press(mp)

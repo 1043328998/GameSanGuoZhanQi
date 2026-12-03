@@ -19,7 +19,9 @@ extends Node
 ##     成功记账 commit_deploy_at(cell)；
 ##   · 阵亡通报 on_unit_died(u) 由 main._remove_dead 在守卫通过后转发（该出口是全场死亡唯一
 ##     汇聚点，动画演出/延迟出列不影响此处时机）：敌方 u.drop_supply>0 → 悬赏入账；
-##     我方且 respawn_enabled → 进复阵冷却队列（同角色重复阵亡覆盖冷却，不叠加）。
+##     我方且 respawn_enabled → 进复阵冷却队列（同角色重复阵亡覆盖冷却，不叠加）；
+##   · 占领点静态持有（2026-11-29 拍板⑤）：capture_point/enemy_capture_point 持有翻转与
+##     支援点转化同口记账（deploy_points/point_used 平行维护），owner_of 查询持有方。
 
 signal supply_changed(value: int)  # 入账/出账后广播（HUD 读数批次⑤接入）
 
@@ -51,6 +53,8 @@ var respawn_queue := {}           # character_id -> 剩余冷却轮次（0 = 可
 var unit_levels := {}             # character_id -> 养成等级快照（拍板①：首阵登记、复阵按此重建）
 var deployed_ids: Array[String] = []   # 已上阵角色（防重复上阵，批次②消费）
 var point_used: Array[int] = []          # 与 deploy_points 平行：各支援点本回合已部署次数（回合边界复位）
+var point_owner := {}                    # point_index -> "player"/"enemy"（缺省 = 中立；2026-11-29 拍板⑤ 静态持有）
+var converted_points: Array[Vector2i] = []  # 由占领点转化而来的支援点（敌方夺取时摘除；静态配置支援点不在列）
 
 
 ## 配置归一（objectives.setup_objectives 同风格）：非字典/缺省回退安全值，非法值钳制并告警。
@@ -110,6 +114,8 @@ func _reset_runtime() -> void:
 	reserve_ids = []
 	respawn_blocked = {}
 	point_used = []
+	point_owner = {}
+	converted_points = []
 	for i: int in deploy_points.size():
 		point_used.append(0)
 
@@ -332,3 +338,133 @@ func commit_cast(skill_idx: int) -> bool:
 		return false
 	used_skill += 1
 	return true
+
+
+# ==================== 批次⑧：占领点静态持有与支援点转化（2026-11-29 拍板⑤） ====================
+## 口径变更：辎重占领点被我方夺取后【静态持有】——不随无人驻守消失，每回合边界按持有发 income；
+## 敌方停留（回合边界独占该点）即翻为敌方持有点，转化而来的支援点同步摘除（不再是玩家落脚点）；
+## 我方反攻（停留且无敌方同格）可翻回并恢复支援点。owner 缺省 = 中立。
+
+## 点持有方（"player" / "enemy"，缺省 = "free"；越界同 free）
+func owner_of(idx: int) -> String:
+	return str(point_owner.get(idx, "free"))
+
+
+## 我方夺取点 idx：持有翻 player + 转化为支援点（deploy_points / point_used 平行追加，幂等）；
+## 返回 true = 本次发生了持有翻转（main 据以刷新支援点角标）
+func capture_point(idx: int) -> bool:
+	if idx < 0 or idx >= points.size():
+		return false
+	var cell: Vector2i = points[idx]["cell"]
+	var fresh := owner_of(idx) != "player"
+	point_owner[idx] = "player"
+	if not deploy_points.has(cell):
+		deploy_points.append(cell)
+		point_used.append(0)
+		if not converted_points.has(cell):
+			converted_points.append(cell)  # 仅追踪"转化而来"的点：敌方夺取时摘除（同格静态配置支援点不受影响）
+	return fresh
+
+
+## 敌方夺取点 idx：持有翻 enemy + 摘除转化支援点（平行数组 point_used 同步收缩）；
+## 返回 true = 支援点被摘除（main 据以刷新支援点角标）；从未转化的点只翻持有、不碰部署表
+func enemy_capture_point(idx: int) -> bool:
+	if idx < 0 or idx >= points.size():
+		return false
+	var cell: Vector2i = points[idx]["cell"]
+	point_owner[idx] = "enemy"
+	if not converted_points.has(cell):
+		return false
+	converted_points.erase(cell)
+	var di := deploy_points.find(cell)
+	if di >= 0:
+		deploy_points.remove_at(di)
+		if di < point_used.size():
+			point_used.remove_at(di)
+	return true
+
+
+# ==================== 批次⑨：运行态序列化（2026-11-29，悔棋/读档同一出口） ====================
+## 背景（用户实报）：辎重运行态原不进快照——单位死亡进复阵队列后，悔棋把单位随快照重建复活，
+## 但 respawn_queue 仍挂着该 id（复阵界面还显示"可复阵"）、悬赏/消费不回滚；读档同样回 setup
+## 默认（原"存档 v7 欠账"）。本批次按三同原则收口：serialize 进 battle.supply 段（SAVE_VERSION 7），
+## restore 由悔棋 apply / 读档 restore_battle_state 共用。setup 配置项（价/配额/池/点位表）不进
+## 快照——应用方必先 setup（配置仍是真相源）再 restore。
+
+## 运行态全量快照。向量格序列化为 [x,y] 数组对（JSON 友好，同单位 ai point 口径）
+func serialize() -> Dictionary:
+	var dp: Array = []
+	for c: Vector2i in deploy_points:
+		dp.append([c.x, c.y])
+	var cp: Array = []
+	for c: Vector2i in converted_points:
+		cp.append([c.x, c.y])
+	return {
+		"value": value,
+		"used_reinforce": used_reinforce,
+		"used_skill": used_skill,
+		"respawn_queue": respawn_queue.duplicate(),
+		"respawn_blocked": respawn_blocked.duplicate(),
+		"deployed_ids": deployed_ids.duplicate(),
+		"unit_levels": unit_levels.duplicate(),
+		"reserve_ids": reserve_ids.duplicate(),
+		"occupied": occupied.duplicate(),
+		"captured_once": captured_once.duplicate(),
+		"point_owner": point_owner.duplicate(),
+		"deploy_points": dp,
+		"point_used": point_used.duplicate(),
+		"converted_points": cp,
+	}
+
+
+## 运行态快照回滚（悔棋 apply / 读档 restore_battle_state 共用出口）：
+## 逐字段容错回灌——键缺失/类型不符保持当前值（setup 缺省）；旧档（v6 及更早）无 supply 段 =
+## 回退 setup 默认，行为与增补前完全一致（零迁移）。point_used 与 deploy_points 平行对齐，
+## 快照内平行数组尺寸不符则补零重建；点索引字典（occupied/captured_once/point_owner）经
+## _int_keyed 统一回 int 键——JSON 读写会把整型键变字符串，不规整则读档后点持有查询静默失配
+func restore(data: Variant) -> void:
+	if typeof(data) != TYPE_DICTIONARY:
+		return
+	var d: Dictionary = data
+	value = maxi(0, int(d.get("value", value)))
+	used_reinforce = maxi(0, int(d.get("used_reinforce", used_reinforce)))
+	used_skill = maxi(0, int(d.get("used_skill", used_skill)))
+	for key: String in ["respawn_queue", "respawn_blocked", "unit_levels",
+			"occupied", "captured_once", "point_owner"]:
+		var v: Variant = d.get(key, null)
+		if typeof(v) == TYPE_DICTIONARY:
+			var dd: Dictionary = (v as Dictionary).duplicate()
+			if key == "occupied" or key == "captured_once" or key == "point_owner":
+				dd = _int_keyed(dd)
+			set(key, dd)
+	var dids: Variant = d.get("deployed_ids", null)
+	if dids is Array:
+		deployed_ids = _norm_str_array(dids)
+	var rids: Variant = d.get("reserve_ids", null)
+	if rids is Array:
+		reserve_ids = _norm_str_array(rids)
+	var dpv: Variant = d.get("deploy_points", null)
+	if dpv is Array:
+		deploy_points = _norm_cells(dpv)
+	var puv: Variant = d.get("point_used", null)
+	point_used = []
+	if puv is Array and (puv as Array).size() == deploy_points.size():
+		for x: Variant in puv:
+			point_used.append(maxi(0, int(x)))
+	else:
+		for i: int in deploy_points.size():
+			point_used.append(0)
+	var cpv: Variant = d.get("converted_points", null)
+	if cpv is Array:
+		converted_points = _norm_cells(cpv)
+
+
+## 点索引字典键规整：JSON 读写后整型键变字符串，统一回灌 int 键（非整型键剔除）
+static func _int_keyed(src: Dictionary) -> Dictionary:
+	var out := {}
+	for k: Variant in src:
+		if k is int:
+			out[k] = src[k]
+		elif k is String and (k as String).is_valid_int():
+			out[int(k)] = src[k]
+	return out

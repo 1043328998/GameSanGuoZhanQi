@@ -13,10 +13,11 @@
 	"step_cost": 0.2,
 	"heal_urgency": 0.6,
 	"aoe_kill_bonus": 15.0,
-	"skill_range_ratio": 0.7
+	"skill_range_ratio": 0.7,
+	"point_weight": 15.0
   },
   "aggressive": {
-	"_comment": "激进型：轻视反击与被围、强集火强补刀、远程白嫖阈值放宽、治疗触发更积极",
+	"_comment": "激进型：轻视反击与被围、强集火强补刀、远程白嫖阈值放宽、治疗触发更积极；辎重点夺取权重低于 standard（重心在击杀）",
 	"dmg_weight": 1.2,
 	"hp_weight": 0.5,
 	"kill_bonus": 150.0,
@@ -29,6 +30,7 @@
 	"step_cost": 0.1,
 	"heal_urgency": 0.8,
 	"aoe_kill_bonus": 25.0,
-	"skill_range_ratio": 0.6
+	"skill_range_ratio": 0.6,
+	"point_weight": 8.0
   }
 }

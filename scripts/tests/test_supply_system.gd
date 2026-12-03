@@ -239,6 +239,101 @@ func _run() -> void:
 	var s43 := _mk_sys({"point_per_turn": -3})
 	_check(s43.point_per_turn == 0, "支援点：负数 point_per_turn 钳 0（不限）")
 
+	# ---------------- ⑨ 占领点静态持有与支援点转化（拍板⑤，2026-11-29） ----------------
+	var s50 := _mk_sys({"deploy_points": [[1, 1]],
+		"points": [{"x": 7, "y": 4, "income": 2, "once_bonus": 3},
+			{"x": 9, "y": 4, "income": 1, "once_bonus": 0}]})
+	_check(s50.owner_of(0) == "free" and s50.owner_of(1) == "free" and s50.owner_of(99) == "free",
+		"静态持有：缺省持有方 = 中立（越界同 free）")
+	_check(s50.capture_point(0), "静态持有：首次夺取 = 持有翻转")
+	_check(not s50.capture_point(0), "静态持有：重复夺取幂等（不重复翻转）")
+	_check(s50.owner_of(0) == "player", "静态持有：夺取后持有方 = player")
+	_check(s50.deploy_points == [Vector2i(1, 1), Vector2i(7, 4)] and s50.point_used.size() == 2,
+		"静态持有：夺取转化为支援点（deploy_points/point_used 平行追加）")
+	_check(s50.point_index_at(Vector2i(7, 4)) == 1 and s50.can_deploy_at(Vector2i(7, 4)),
+		"静态持有：转化点可部署（配额独立）")
+	_check(s50.enemy_capture_point(0), "静态持有：敌方夺取摘除转化支援点")
+	_check(s50.owner_of(0) == "enemy" and s50.deploy_points == [Vector2i(1, 1)] \
+		and s50.point_used.size() == 1 and s50.converted_points.is_empty(),
+		"静态持有：摘除后持有翻敌方、平行数组收缩、转化追踪清除")
+	_check(not s50.can_deploy_at(Vector2i(7, 4)), "静态持有：被夺点不再是落脚点")
+	_check(s50.capture_point(0) and s50.deploy_points.has(Vector2i(7, 4)) \
+		and s50.converted_points.has(Vector2i(7, 4)),
+		"静态持有：反攻翻回 = 支援点恢复（重新追踪）")
+	_check(not s50.enemy_capture_point(1), "静态持有：从未转化点被夺不摘除（无支援点可摘）")
+	_check(s50.owner_of(1) == "enemy" and s50.deploy_points.size() == 2,
+		"静态持有：从未转化点仍翻持有、部署表不动")
+	var s51 := _mk_sys({"deploy_points": [[9, 4]], "points": [{"x": 9, "y": 4, "income": 1}]})
+	s51.capture_point(0)
+	_check(s51.deploy_points == [Vector2i(9, 4)] and s51.converted_points.is_empty(),
+		"静态持有：同格已有静态配置支援点时占领不叠加、不追踪转化（配置互斥约定的防御）")
+	_check(not s51.enemy_capture_point(0) and s51.deploy_points == [Vector2i(9, 4)],
+		"静态持有：敌方夺取不动静态配置支援点")
+	s50.setup({"points": [{"x": 3, "y": 3, "income": 1}]})
+	_check(s50.point_owner.is_empty() and s50.converted_points.is_empty() \
+		and s50.deploy_points.is_empty() and s50.point_used.is_empty(),
+		"静态持有：setup 复位清空持有/转化追踪/部署表")
+	_check(s50.capture_point(9) == false and s50.enemy_capture_point(-1) == false,
+		"静态持有：越界索引两向夺取均安全拒绝")
+
+	# ---------------- ⑩ 运行态序列化（2026-11-29 批次⑨：悔棋/读档同一出口，修"悔棋复活但复阵界面还在"） ----------------
+	var s60 := _mk_sys({"start": 10, "cap": 99, "deploy_cost": 6,
+		"respawn": {"enabled": true, "cooldown": 3, "cost": 8},
+		"deploy_points": [[2, 8], [3, 8]],
+		"points": [{"x": 7, "y": 4, "income": 2, "once_bonus": 3}],
+		"per_turn": {"reinforce": 1, "skill": 1},
+		"skills": [{"id": "heal", "cost": 4}]})
+	s60.set_reserve(["chr_a", "chr_b"])
+	s60.commit_deploy("chr_a", 4, false)  # value 10-6=4，used_reinforce=1
+	s60.on_unit_died(_mk_unit("player", "chr_c", 0))  # 进复阵队列（冷却 3）
+	s60.respawn_blocked["chr_x"] = true  # must_survive 封禁
+	s60.add_supply(5)  # 悬赏入账模拟 → value 9
+	s60.capture_point(0)  # 首占转化支援点（2 常驻 + (7,4) 转化 = 3 点）
+	s60.occupied[0] = true  # 占据/首占记录由 _supply_occupied_income 落账（此处直置模拟）
+	s60.captured_once[0] = true
+	s60.commit_deploy_at(Vector2i(2, 8))  # point_used[0]=1
+	s60.used_skill = 1
+	var snap60: Dictionary = s60.serialize()
+	_check(snap60.get("value", 0) == 9 and snap60.has("respawn_queue") \
+		and snap60.has("deploy_points") and snap60.has("point_owner"),
+		"序列化：快照段字段齐备（value/复阵队列/支援点/持有）")
+	# 破坏现场 → restore 逐项回滚（JSON 串道模拟：点索引字典键字符串化）
+	var s61 := _mk_sys({"start": 0, "deploy_cost": 6,
+		"respawn": {"enabled": true, "cooldown": 3, "cost": 8},
+		"deploy_points": [[9, 9]],
+		"points": [{"x": 7, "y": 4, "income": 2, "once_bonus": 3}]})
+	var json60: Dictionary = JSON.parse_string(JSON.stringify(snap60))  # 键字符串化 + 格数组化
+	s61.restore(json60)
+	_check(s61.value == 9 and s61.used_reinforce == 1 and s61.used_skill == 1,
+		"序列化：数值三口（value/used_reinforce/used_skill）回滚")
+	_check(int(s61.respawn_queue["chr_c"]) == 3 and bool(s61.respawn_blocked.get("chr_x", false)),
+		"序列化：复阵队列 + must_survive 封禁回滚")
+	_check(s61.deployed_ids == ["chr_a"] and int(s61.unit_levels["chr_a"]) == 4,
+		"序列化：已上阵登记 + 等级快照回滚")
+	_check(s61.reserve_ids == ["chr_a", "chr_b"], "序列化：预备池回滚")
+	_check(s61.point_owner.get(0, "") == "player" and s61.occupied.has(0) \
+		and s61.captured_once.has(0),
+		"序列化：占点持有/占据/首占记录回滚（JSON 字符串键已回 int 键）")
+	_check(s61.deploy_points == [Vector2i(2, 8), Vector2i(3, 8), Vector2i(7, 4)] \
+		and s61.point_used.size() == 3 and int(s61.point_used[0]) == 1 \
+		and int(s61.point_used[1]) == 0 and int(s61.point_used[2]) == 0,
+		"序列化：支援点整表 + 平行配额回滚（含转化点）")
+	_check(s61.converted_points == [Vector2i(7, 4)], "序列化：转化点追踪回滚")
+	# 容错：非字典/空段不动当前态（旧档零迁移口径）
+	var val_keep: int = s61.value
+	s61.restore("bad")
+	s61.restore({})
+	s61.restore(null)
+	_check(s61.value == val_keep and int(s61.respawn_queue["chr_c"]) == 3,
+		"序列化：脏数据/空段/ null 不动当前态")
+	# 平行数组尺寸不符：point_used 补零重建（与 deploy_points 对齐，不越界崩溃）
+	var snap62: Dictionary = json60.duplicate(true)
+	snap62["point_used"] = [1]  # 尺寸不符
+	var s63 := _mk_sys({"deploy_points": [[2, 8], [3, 8]]})
+	s63.restore(snap62)
+	_check(s63.point_used.size() == 3 and int(s63.point_used[0]) == 0,
+		"序列化：point_used 尺寸不符补零重建（与部署表平行）")
+
 	# ---------------- 汇总 ----------------
 	if failures == 0:
 		print("辎重系统测试：全绿，%d 项通过" % checks)

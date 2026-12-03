@@ -10,6 +10,10 @@ extends VBoxContainer
 
 const DialogDataModel = preload("res://addons/level_editor/dialog_data.gd")
 
+## 落盘/重载后发出（写盘成功或从盘重载都会让 data/dialogs.json 内容变化）：
+## 宿主（editor_panel）据此刷新依赖对话表目录的界面——事件编辑区的对话/特效下拉。
+signal table_saved
+
 var _doc: Dictionary = {}
 var _dirty := false
 var _cur_id := ""
@@ -17,6 +21,7 @@ var _line_i := -1
 var _updating := false
 
 var _id_opt: OptionButton
+var _cast_form: VBoxContainer  # 角色配置（cast）：左/右各 说话人 + 头像下拉（2026-12-01 二期）
 var _lines: ItemList
 var _form: VBoxContainer
 var _status: Label
@@ -45,6 +50,9 @@ func _build() -> void:
 	id_row.add_child(_mk_btn("复制", _on_duplicate))
 	id_row.add_child(_mk_btn("删除", _on_delete_id))
 	add_child(id_row)
+	# 角色配置（cast：对话级左/右角色，各行只选 side 即可对谈；留空 = 旧单行头像行为）
+	_cast_form = VBoxContainer.new()
+	add_child(_cast_form)
 	# 行列表
 	var line_row := HBoxContainer.new()
 	line_row.add_child(_mk_label("行"))
@@ -96,7 +104,9 @@ func _reload() -> void:
 	_cur_id = ""
 	_line_i = -1
 	_refresh_ids()
+	_rebuild_cast_form()  # 表为空时 _refresh_ids 不会触发 _select_id，需兜底清空
 	_refresh_status()
+	table_saved.emit()  # 外部可能手编过 JSON：重载 = 盘内容变化，联动刷新宿主侧下拉
 
 
 func _save() -> bool:
@@ -111,6 +121,7 @@ func _save() -> bool:
 		return false
 	_dirty = false
 	_refresh_status()
+	table_saved.emit()
 	return true
 
 
@@ -179,6 +190,7 @@ func _select_id(id: String) -> void:
 			_id_opt.select(i)
 			break
 	_updating = false
+	_rebuild_cast_form()
 	_refresh_line_list()
 
 
@@ -244,6 +256,79 @@ func _do_delete_id() -> void:
 
 
 # ============================================================================
+# 角色配置（cast：对话级左/右角色，2026-12-01 二期）
+# ============================================================================
+
+## 当前对话某侧的 cast 原始字典（缺省空；只读引用，写走 _set_cast_field）
+func _cast_cfg(side: String) -> Dictionary:
+	if _cur_id == "" or not _doc.has(_cur_id):
+		return {}
+	var cfg: Variant = (_doc[_cur_id] as Dictionary).get(side, null)
+	return cfg if typeof(cfg) == TYPE_DICTIONARY else {}
+
+
+## 写 cast 字段：空值删键；整侧配空则删掉该侧顶层键（落盘不留空壳）
+func _set_cast_field(side: String, field: String, value: String) -> void:
+	if _cur_id == "" or not _doc.has(_cur_id):
+		return
+	var cfg := (_cast_cfg(side) as Dictionary).duplicate()
+	if value == "":
+		cfg.erase(field)
+	else:
+		cfg[field] = value
+	var def: Dictionary = _doc[_cur_id]
+	if cfg.is_empty():
+		def.erase(side)
+	else:
+		def[side] = cfg
+	_mark_dirty()
+
+
+## 重建角色配置表单：左/右各一行 = 说话人输入框 + 头像下拉（缺失资源标红字提示）。
+## _cast_form 为 null 直接返回：编辑器热重载脚本后旧实例不会重跑 _build()，
+## 关窗重开（重建页签）即恢复；此处守卫只为不刷错误。
+func _rebuild_cast_form() -> void:
+	if _cast_form == null:
+		return
+	_clear_box(_cast_form)
+	if _cur_id == "" or not _doc.has(_cur_id):
+		return
+	var names: Array = DialogDataModel.portrait_names()
+	for side: String in ["left", "right"]:
+		var row := HBoxContainer.new()
+		row.add_child(_mk_label("左角色" if side == "left" else "右角色"))
+		var cfg := _cast_cfg(side)
+		var spk_edit := LineEdit.new()
+		spk_edit.size_flags_horizontal = SIZE_EXPAND_FILL
+		spk_edit.placeholder_text = "说话人（可空，留空行级再填）"
+		spk_edit.text = str(cfg.get("speaker", ""))
+		spk_edit.text_changed.connect(func(t: String) -> void:
+			if _updating:
+				return
+			_set_cast_field(side, "speaker", t))
+		row.add_child(spk_edit)
+		var por_opt := OptionButton.new()
+		por_opt.add_item("头像：无")
+		var cur := str(cfg.get("portrait", ""))
+		var pool: Array = names.duplicate()
+		if cur != "" and not pool.has(cur):
+			pool.append(cur + "（缺失）")
+		var sel := 0
+		for n: String in pool:
+			por_opt.add_item(n)
+			if n == cur or n == cur + "（缺失）":
+				sel = por_opt.item_count - 1
+		por_opt.select(sel)
+		por_opt.item_selected.connect(func(i: int) -> void:
+			if _updating or i <= 0:
+				return
+			_set_cast_field(side, "portrait",
+				por_opt.get_item_text(i).replace("（缺失）", "")))
+		row.add_child(por_opt)
+		_cast_form.add_child(row)
+
+
+# ============================================================================
 # 行列表与行参数
 # ============================================================================
 
@@ -255,11 +340,7 @@ func _refresh_line_list() -> void:
 	var lines: Array = d.get_lines(_cur_id)
 	for j: int in lines.size():
 		var a: Dictionary = lines[j] if typeof(lines[j]) == TYPE_DICTIONARY else {}
-		var brief := str(a.get("speaker", ""))
-		var body := str(a.get("text", a.get("text_key", "")))
-		if body.length() > 18:
-			body = body.substr(0, 18) + "…"
-		_lines.add_item("%d: [%s] %s %s" % [j, str(a.get("side", "")), brief, body])
+		_lines.add_item("%d: %s" % [j, _line_brief(a)])
 		_lines.set_item_metadata(_lines.item_count - 1, j)
 	if _line_i >= 0 and _line_i < lines.size():
 		var idx := -1
@@ -273,6 +354,28 @@ func _refresh_line_list() -> void:
 		_line_i = -1
 	_updating = false
 	_rebuild_line_form()
+
+
+## 单行摘要（列表项展示口径：侧 + 说话人 + 正文/文本键前 18 字）
+func _line_brief(a: Dictionary) -> String:
+	var brief := str(a.get("speaker", ""))
+	var body := str(a.get("text", a.get("text_key", "")))
+	if body.length() > 18:
+		body = body.substr(0, 18) + "…"
+	return "[%s] %s %s" % [str(a.get("side", "")), brief, body]
+
+
+## 只更新行列表里第 j 行的摘要文本——打字时（text_changed）用它刷新预览，
+## 不重建表单：重建会把正聚焦的输入框 queue_free 掉，导致每输入一字就丢焦点。
+func _update_line_item(j: int) -> void:
+	var lines := _cur_lines()
+	if j < 0 or j >= lines.size():
+		return
+	var a: Dictionary = lines[j] if typeof(lines[j]) == TYPE_DICTIONARY else {}
+	for i: int in _lines.item_count:
+		if int(_lines.get_item_metadata(i)) == j:
+			_lines.set_item_text(i, "%d: %s" % [j, _line_brief(a)])
+			return
 
 
 func _cur_lines() -> Array:
@@ -367,7 +470,7 @@ func _rebuild_line_form() -> void:
 		else:
 			line["speaker"] = t
 		_mark_dirty()
-		_refresh_line_list())
+		_update_line_item(_line_i))
 	spk.add_child(spk_edit)
 	_form.add_child(spk)
 	# 头像（自由文本 + 资源名下拉）
@@ -434,7 +537,7 @@ func _rebuild_line_form() -> void:
 		else:
 			line["text"] = txt_edit.text
 		_mark_dirty()
-		_refresh_line_list())
+		_update_line_item(_line_i))
 	txt.add_child(txt_edit)
 	_form.add_child(txt)
 	# 文本键（可选：运行时 TextDB 优先于内联 text）

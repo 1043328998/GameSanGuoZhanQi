@@ -1,11 +1,10 @@
 extends SceneTree
-## 护卫触发 × 攻击推镜回归测试（2026-11-14 修复：宣告信号不再杀死进行中的推镜）：
-## 修复前：click2 确认推镜（_camera_push_toward）启动后，护卫宣告信号经 focus_camera_on 进
-##         _focus_camera_on_pos 先 _kill_focus_tween()——推镜出生即被杀，"攻击的聚焦镜头没触发"；
-## 修复后：推镜进行中 → _camera_push_retarget 改向护卫突进落点，推入基线保留原值。
+## 护卫触发 × 攻击推镜回归测试（2026-11-14 修复：宣告信号不再杀死进行中的推镜；
+## 2026-12-01 口径：生产点击分派已移除确认推镜——双击攻击全程镜头零位移——推镜机械本体
+## （_camera_push_toward/retarget/release 与基线记账）保留，本套件直接驱动该机械验证护卫改向分支）：
 ## 场景①：推镜进行中触发护卫——基线不重建、推镜存活（变焦进行中）、镜头移向突进落点、
 ##         release 照常还原推入前机位；
-## 场景②：无推镜（敌方回合 AI 路径）触发护卫——走安全区轻推，不重建基线、不报错。
+## 场景②：无推镜（玩家普攻/敌方回合 AI 路径）触发护卫——走安全区轻推，不重建基线、不报错。
 ## 镜头数值 headless 可读（Camera2D position/zoom 是真实属性），此处锁逻辑不变量。
 ## 注：异步函数须在同步上下文裸调（GDScript 4.7 规则：协程内裸调协程 = 运行时错误），
 ##     故发起攻击走 _fire_attack 同步助手，完成信号经 resolver.attack_finished 置位。
@@ -52,11 +51,11 @@ func _run() -> void:
 	root.add_child(m)
 	await process_frame
 	await process_frame
-	# ---- 场景①：推镜进行中触发护卫（玩家 click2 确认普攻，护卫代伤）----
+	# ---- 场景①：推镜进行中触发护卫（生产点击分派已不推入；此处直接驱动推镜机械模拟该分支）----
 	var atk := _mk("enemy", "袭击者", Vector2i(4, 4), 1)
 	var tgt := _mk("player", "弓手", Vector2i(4, 5), 1)
 	var grd := _mk("player", "重盾兵", Vector2i(5, 5), 1)
-	grd.class_id = "heavy_guard"  # classes.json：重盾兵带 {"func":"guard","radius":2}
+	grd.talents = {"guard": 1}  # 2026-12-02 职业 effects 退役：护卫 = 天赋 guard 条目（radius 1）
 	for u: Unit in [atk, tgt, grd]:
 		m.add_child(u)
 	var roster: Array[Unit] = [atk, tgt, grd]
@@ -66,7 +65,7 @@ func _run() -> void:
 	tgt.max_hp = 10
 	grd.hp = 46
 	grd.max_hp = 46
-	# 模拟 click2 确认推镜（main.gd 点击分派：_camera_push_toward → _do_attack）。
+	# 模拟 click2 确认推镜（推镜机械保留；2026-12-01 起生产点击分派不再调用——双击攻击全程镜头零位移）。
 	# 先把缩放调到 1.5：场景默认 zoom=2.5 已是推镜上限，钳位后变焦量为 0 测不出推镜死活
 	m.camera.zoom = Vector2(1.5, 1.5)
 	m.camera.position = Vector2(384, 320)
@@ -107,7 +106,7 @@ func _run() -> void:
 	var atk2 := _mk("enemy", "处刑者", Vector2i(8, 4), 1)
 	var tgt2 := _mk("player", "祭司", Vector2i(8, 5), 1)
 	var grd2 := _mk("player", "死士", Vector2i(9, 5), 1)
-	grd2.class_id = "heavy_guard"
+	grd2.talents = {"guard": 1}
 	for u: Unit in [atk2, tgt2, grd2]:
 		m.add_child(u)
 	var roster2: Array[Unit] = [atk2, tgt2, grd2]

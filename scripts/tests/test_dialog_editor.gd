@@ -2,11 +2,14 @@ extends SceneTree
 ## 对话表编辑页测试（2026-11-28 三期，方案三期项「对话表编辑页」）：
 ##   场景① DialogData 纯模型：真源加载 / roundtrip（原子写纪律出口）/ 校验（委托
 ##          EventRunner.norm_dialog_lines 同源零双实现）/ id 自动编号 / 头像目录
+##   场景② DialogSection 面板 UI 实例化（骨架/回填/refresh 幂等）
+##   场景③ table_saved 信号契约：落盘/重载即发；事件编辑区下拉经联动即时含新增对话
 ##   运行：
 ##   D:\Godot_v4.7.2-stable_win64_console.exe --headless --path D:\game-01 -s res://scripts/tests/test_dialog_editor.gd
 ## 退出码 0 = 全绿；1 = 有失败（输出里搜 FAIL）。
 
 const DialogData = preload("res://addons/level_editor/dialog_data.gd")
+const EventData = preload("res://addons/level_editor/event_data.gd")
 const TMP := "res://data/_tmp_dialog_editor_test.json"
 
 var checks := 0
@@ -32,6 +35,7 @@ func _run() -> void:
 	_test_validate()
 	_test_misc()
 	await _test_section_ui()
+	await _test_table_saved_refresh()
 	print("对话表编辑测试：%s，%d 项通过" % ["全绿" if failures == 0 else "有失败", checks - failures])
 	quit(1 if failures > 0 else 0)
 
@@ -68,8 +72,9 @@ func _sem_eq(a: Variant, b: Variant) -> bool:
 func _test_model_load() -> void:
 	var d: DialogData = DialogData.load_from_file()
 	var ids: Array = d.ids()
-	_check(ids.has("dlg_ch1_ambush"), "① 真源含示例对话 dlg_ch1_ambush")
-	_check((d.get_lines("dlg_ch1_ambush") as Array).size() == 4, "① 示例对话 4 行")
+	_check(ids.has("dlg_0001"), "① 真源含示例对话 dlg_0001")
+	# 行数随真源演进（WIP 会话可能增删行），断言非空即可，UI 行数一致性在 ⑤ 钉
+	_check((d.get_lines("dlg_0001") as Array).size() >= 1, "① 示例对话非空（行数随真源）")
 	_check((d.get_lines("不存在") as Array).is_empty(), "① 未知 id 宽容 = 空数组")
 	# 不污染真源：只读加载不改盘
 	_check(FileAccess.file_exists(DialogData.PATH), "① 真源路径存在")
@@ -135,12 +140,89 @@ func _test_section_ui() -> void:
 	await process_frame
 	_check(sec.get_child_count() >= 4, "⑤ 面板骨架已构建（id 行/行列表/表单/保存行）")
 	_check(sec._id_opt.item_count >= 1, "⑤ id 下拉已回填真源对话")
-	_check(sec._cur_id == "dlg_ch1_ambush", "⑤ 默认选中首个对话 %s" % sec._cur_id)
-	_check(sec._lines.item_count == 4, "⑤ 行列表 4 行")
+	_check(sec._cur_id == "dlg_0001", "⑤ 默认选中首个对话 %s" % sec._cur_id)
+	# 行数与真源一致（不钉死 4：WIP 会话可能增删行）
+	var expect_rows := sec._cur_lines().size()
+	_check(sec._lines.item_count == expect_rows, "⑤ 行列表与真源一致（%d 行）" % expect_rows)
 	_check(sec._status.text.contains("已保存"), "⑤ 状态行初始 = 已保存")
 	# refresh 幂等（未 dirty → 重载不丢选择）
 	sec.refresh()
 	await process_frame
-	_check(sec._cur_id == "dlg_ch1_ambush", "⑤ refresh 幂等保持选择")
+	_check(sec._cur_id == "dlg_0001", "⑤ refresh 幂等保持选择")
 	sec.queue_free()
 	await process_frame
+
+
+# ============================================================================
+# 场景③ 落盘信号 → 事件编辑区下拉联动（2026-11-29 实报修复：对话表新增对话后
+#          事件界面可选对话迟迟不刷新；此处钉 table_saved 契约 + 下拉重建口径）
+# ============================================================================
+
+const EventSection = preload("res://addons/level_editor/event_section.gd")
+
+
+## 对话动作参数表单里的对话 OptionButton（首行 HBox 的第 2 个子控件）
+func _dialog_opt(ev: EventSection) -> OptionButton:
+	var row: HBoxContainer = ev._act_form.get_child(0)
+	return row.get_child(1)
+
+
+func _test_table_saved_refresh() -> void:
+	# 备份真源（本场景真写 dialogs.json，结束必须还原）
+	var backup := FileAccess.get_file_as_string(DialogData.PATH)
+	# 事件编辑区：一事件 + 一对话动作（选中 dlg_0001）
+	var doc := {"name": "t", "grid_width": 8, "grid_height": 6,
+		"events": [{"id": "e1", "trigger": {"type": "level_start"},
+			"actions": [{"type": "dialog", "dialog": "dlg_0001"}]}]}
+	var ev := EventSection.new()
+	ev.setup(func() -> Dictionary: return doc,
+		func() -> void: pass,
+		func(_t: String) -> void: pass,
+		func() -> Array: return [],
+		func() -> Array: return [])
+	root.add_child(ev)
+	await process_frame
+	await process_frame
+	ev.refresh()
+	ev._ev_i = 0
+	ev._act_i = 0
+	ev._rebuild_event_form()
+	var opt := _dialog_opt(ev)
+	var before := opt.item_count
+	_check(before == EventData.load_dialog_ids().size() + 1,
+		"⑥ 事件下拉初始 = 盘目录 + 占位（%d 项）" % before)
+	# 面板同款接线：对话表落盘信号 → 事件区重建下拉（连接须在 sec 进树之后，
+	# 其 _ready 的首刷 reload 也会发信号，不应计入）
+	var sec := DialogSection.new()
+	root.add_child(sec)
+	await process_frame
+	await process_frame
+	var sig: Array = [0]  # GDScript 4 lambda 按值捕获局部标量，用数组保持引用计数
+	sec.table_saved.connect(func() -> void:
+		sig[0] += 1
+		ev.refresh_dialog_catalogs())
+	sec._on_new_id()  # 新增 dlg_00X（脏，未落盘）
+	_check(sig[0] == 0, "⑥ 新建未落盘不发信号（仍脏）")
+	_check(sec._save(), "⑥ 保存成功")
+	_check(sig[0] == 1, "⑥ 落盘即发 table_saved")
+	# 旧 OptionButton 随表单重建已释放：重取。新 id 进清单、动作选中对话保持
+	opt = _dialog_opt(ev)
+	_check(opt.item_count == before + 1, "⑥ 下拉即时含新增对话（%d → %d）" % [before, opt.item_count])
+	var found := false
+	for i in opt.item_count:
+		if opt.get_item_text(i) == sec._cur_id:
+			found = true
+	_check(found, "⑥ 新增 id '%s' 在下拉中" % sec._cur_id)
+	_check(opt.get_item_text(opt.selected) == "dlg_0001", "⑥ 动作选中对话保持")
+	# 重载也发信号（手编 JSON / 外部改动口径）
+	sec._reload()
+	_check(sig[0] == 2, "⑥ 重载即发 table_saved")
+	sec.queue_free()
+	ev.queue_free()
+	await process_frame
+	# 还原真源 + 清理临时文件
+	var f := FileAccess.open(DialogData.PATH, FileAccess.WRITE)
+	f.store_string(backup)
+	f.close()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(DialogData.PATH + ".tmp"))
+	_check(FileAccess.get_file_as_string(DialogData.PATH) == backup, "⑥ 真源 dialogs.json 已还原")

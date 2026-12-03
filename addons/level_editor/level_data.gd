@@ -103,6 +103,7 @@ static func load_from_file(path: String) -> RefCounted:
 	d.doc["objectives"] = obj
 	d._normalize_camera()
 	d._normalize_deploy()
+	d._normalize_supply()
 	if d.is_split():
 		d.set_scene_index(0)  # 绑定首场；场景文件缺失时 scene 留 null，编辑器红字提示
 	else:
@@ -940,3 +941,264 @@ static func _campaign_merge_node_rewards(node: Variant, level_path: String,
 	else:
 		d["rewards"] = merged
 	return d
+# ---------------- 辎重配置（关卡层 supply 段；整段可缺省 = 无辎重系统，2026-11-29 编辑区批次） ----------------
+# 读写语义对齐 deploy 段：段落盘 = JSON 有 supply 字典；数值/坐标读写时 int 归一（JSON 浮点陷阱 #26）；
+# skills[].effects 等复杂结构原样透传（编辑器只改 id/name/cost，效果表手编 JSON 精修）。
+
+const SUPPLY_SCALAR_KEYS := ["start", "cap", "turn_income", "deploy_cost", "point_per_turn"]
+
+
+static func default_supply() -> Dictionary:
+	## 在役基线（Battle0004/0005 拍板口径）：开局 5/上限 99/每轮 2/增援价 6；
+	## 全局放开（每点配额接管）+ 每轮 1 技能 + 每点每回合 1 位；复阵 8/3 轮。
+	return {"enabled": true, "start": 5, "cap": 99, "turn_income": 2, "deploy_cost": 6,
+		"per_turn": {"reinforce": 0, "skill": 1}, "point_per_turn": 1,
+		"deploy_points": [], "points": [], "reserve_roster": [],
+		"respawn": {"enabled": true, "cooldown": 3, "cost": 8}, "skills": []}
+
+
+func supply_enabled() -> bool:
+	return typeof(doc.get("supply")) == TYPE_DICTIONARY
+
+
+func set_supply_enabled(v: bool) -> void:
+	if v == supply_enabled():
+		return
+	if v:
+		doc["supply"] = default_supply()
+	else:
+		doc.erase("supply")
+
+
+## supply 段 ensured 访问（调用方保证 supply_enabled 已成立）
+func _supply() -> Dictionary:
+	return doc["supply"]
+
+
+func get_supply_scalar(key: String, fallback := 0) -> int:
+	return maxi(0, int(_supply().get(key, fallback))) if supply_enabled() else fallback
+
+
+func set_supply_scalar(key: String, v: int) -> void:
+	if supply_enabled():
+		_supply()[key] = maxi(0, v)
+
+
+func get_supply_per_turn(key: String) -> int:
+	if not supply_enabled():
+		return 0
+	var pt: Variant = _supply().get("per_turn", {})
+	return maxi(0, int((pt as Dictionary).get(key, 0))) if typeof(pt) == TYPE_DICTIONARY else 0
+
+
+func set_supply_per_turn(key: String, v: int) -> void:
+	if not supply_enabled():
+		return
+	var pt: Dictionary = _supply().get("per_turn", {}) if typeof(_supply().get("per_turn", {})) == TYPE_DICTIONARY else {}
+	pt[key] = maxi(0, v)
+	_supply()["per_turn"] = pt
+
+
+func get_supply_respawn_enabled() -> bool:
+	if not supply_enabled():
+		return false
+	var rs: Variant = _supply().get("respawn", {})
+	return bool((rs as Dictionary).get("enabled", false)) if typeof(rs) == TYPE_DICTIONARY else false
+
+
+func set_supply_respawn_enabled(v: bool) -> void:
+	if not supply_enabled():
+		return
+	var rs: Dictionary = _supply().get("respawn", {}) if typeof(_supply().get("respawn", {})) == TYPE_DICTIONARY else {}
+	rs["enabled"] = v
+	_supply()["respawn"] = rs
+
+
+func get_supply_respawn_int(key: String) -> int:
+	if not supply_enabled():
+		return 0
+	var rs: Variant = _supply().get("respawn", {})
+	return maxi(0, int((rs as Dictionary).get(key, 0))) if typeof(rs) == TYPE_DICTIONARY else 0
+
+
+func set_supply_respawn_int(key: String, v: int) -> void:
+	if not supply_enabled():
+		return
+	var rs: Dictionary = _supply().get("respawn", {}) if typeof(_supply().get("respawn", {})) == TYPE_DICTIONARY else {}
+	rs[key] = maxi(0, v)
+	_supply()["respawn"] = rs
+
+
+func get_supply_deploy_points() -> Array:
+	return (_supply().get("deploy_points", []) as Array) if supply_enabled() else []
+
+
+## 追加支援点（界内 + 去重）；返回是否已添加
+func add_supply_deploy_point(cell: Vector2i) -> bool:
+	if not supply_enabled() or not in_bounds(cell.x, cell.y):
+		return false
+	var pts := get_supply_deploy_points()
+	for c: Variant in pts:
+		if typeof(c) == TYPE_ARRAY and (c as Array).size() >= 2 				and int(c[0]) == cell.x and int(c[1]) == cell.y:
+			return false
+	pts.append([cell.x, cell.y])
+	_supply()["deploy_points"] = pts
+	return true
+
+
+func remove_supply_deploy_point_at(i: int) -> void:
+	var pts := get_supply_deploy_points()
+	if i >= 0 and i < pts.size():
+		pts.remove_at(i)
+
+
+## 移动支援点到新格（界内 + 与既有支援点去重，不含自身；跨类型重叠不拦，同 add 口径）
+## 2026-11-29 辎重画布批次：📍拾格/画布点选的写出口
+func move_supply_deploy_point(i: int, cell: Vector2i) -> bool:
+	if not supply_enabled() or not in_bounds(cell.x, cell.y):
+		return false
+	var pts := get_supply_deploy_points()
+	if i < 0 or i >= pts.size():
+		return false
+	for j: int in pts.size():
+		if j == i:
+			continue
+		var c: Variant = pts[j]
+		if typeof(c) == TYPE_ARRAY and (c as Array).size() >= 2 \
+				and int(c[0]) == cell.x and int(c[1]) == cell.y:
+			return false
+	pts[i] = [cell.x, cell.y]
+	_supply()["deploy_points"] = pts
+	return true
+
+
+## 占领点条目（活引用：条目字典可直接改 x/y/income/once_bonus，改完由编辑区写回）
+func get_supply_points() -> Array:
+	return (_supply().get("points", []) as Array) if supply_enabled() else []
+
+
+## 新建占领点（缺省 产出 2 / 首占 3，与在役基线同）；返回新条目（失败 = null）
+func add_supply_point(cell: Vector2i) -> Variant:
+	if not supply_enabled() or not in_bounds(cell.x, cell.y):
+		return null
+	for p: Variant in get_supply_points():
+		if typeof(p) == TYPE_DICTIONARY and int((p as Dictionary).get("x", -1)) == cell.x 				and int((p as Dictionary).get("y", -1)) == cell.y:
+			return null
+	var entry := {"x": cell.x, "y": cell.y, "income": 2, "once_bonus": 3}
+	var pts := get_supply_points()
+	pts.append(entry)
+	_supply()["points"] = pts
+	return entry
+
+
+func remove_supply_point_at(i: int) -> void:
+	var pts := get_supply_points()
+	if i >= 0 and i < pts.size():
+		pts.remove_at(i)
+
+
+## 移动占领点到新格（界内 + 与既有占领点去重，不含自身）
+## 2026-11-29 辎重画布批次：📍拾格/画布点选的写出口
+func move_supply_point(i: int, cell: Vector2i) -> bool:
+	if not supply_enabled() or not in_bounds(cell.x, cell.y):
+		return false
+	var pts := get_supply_points()
+	if i < 0 or i >= pts.size() or typeof(pts[i]) != TYPE_DICTIONARY:
+		return false
+	for j: int in pts.size():
+		if j == i:
+			continue
+		var p: Variant = pts[j]
+		if typeof(p) == TYPE_DICTIONARY and int((p as Dictionary).get("x", -1)) == cell.x \
+				and int((p as Dictionary).get("y", -1)) == cell.y:
+			return false
+	(pts[i] as Dictionary)["x"] = cell.x
+	(pts[i] as Dictionary)["y"] = cell.y
+	_supply()["points"] = pts
+	return true
+
+
+func set_supply_point_int(i: int, key: String, v: int) -> void:
+	var pts := get_supply_points()
+	if i >= 0 and i < pts.size() and typeof(pts[i]) == TYPE_DICTIONARY:
+		(pts[i] as Dictionary)[key] = maxi(0, v)
+
+
+## 全局技能（活引用条目；编辑区改 id/name/cost，effects 结构原样保留）
+func get_supply_skills() -> Array:
+	return (_supply().get("skills", []) as Array) if supply_enabled() else []
+
+
+func add_supply_skill(tpl: Dictionary) -> void:
+	if not supply_enabled():
+		return
+	var arr := get_supply_skills()
+	arr.append(tpl.duplicate(true))
+	_supply()["skills"] = arr
+
+
+func remove_supply_skill_at(i: int) -> void:
+	var arr := get_supply_skills()
+	if i >= 0 and i < arr.size():
+		arr.remove_at(i)
+
+
+func set_supply_skill_field(i: int, key: String, v: Variant) -> void:
+	var arr := get_supply_skills()
+	if i < 0 or i >= arr.size() or typeof(arr[i]) != TYPE_DICTIONARY:
+		return
+	if key == "cost":
+		(arr[i] as Dictionary)[key] = maxi(0, int(v))
+	else:
+		(arr[i] as Dictionary)[key] = str(v)
+
+
+## 读入归一：supply 非字典丢弃；标量/坐标 int 归一、非法条目剔除、坐标去重；
+## 未知键原样保留（与运行时 SupplySystem.setup 同宽容度，不剥 skills[].effects）。
+func _normalize_supply() -> void:
+	if typeof(doc.get("supply")) != TYPE_DICTIONARY:
+		doc.erase("supply")
+		return
+	var sup: Dictionary = doc["supply"]
+	for k: String in SUPPLY_SCALAR_KEYS:
+		if sup.has(k):
+			sup[k] = maxi(0, int(sup[k]))
+	var pt: Variant = sup.get("per_turn", {})
+	if typeof(pt) == TYPE_DICTIONARY:
+		var p2 := {}
+		for k2: String in ["reinforce", "skill"]:
+			if (pt as Dictionary).has(k2):
+				p2[k2] = maxi(0, int((pt as Dictionary)[k2]))
+		sup["per_turn"] = p2
+	else:
+		sup["per_turn"] = {}
+	var rs: Variant = sup.get("respawn", {})
+	if typeof(rs) == TYPE_DICTIONARY:
+		sup["respawn"] = {"enabled": bool((rs as Dictionary).get("enabled", false)),
+			"cooldown": maxi(0, int((rs as Dictionary).get("cooldown", 0))),
+			"cost": maxi(0, int((rs as Dictionary).get("cost", 0)))}
+	else:
+		sup["respawn"] = {"enabled": false, "cooldown": 0, "cost": 0}
+	var seen := {}
+	var dp: Array = []
+	for c: Variant in sup.get("deploy_points", []):
+		if typeof(c) == TYPE_ARRAY and (c as Array).size() >= 2:
+			var cell := [int(c[0]), int(c[1])]
+			var ckey := "%d,%d" % [cell[0], cell[1]]
+			if not seen.has(ckey):
+				seen[ckey] = true
+				dp.append(cell)
+	sup["deploy_points"] = dp
+	var pts2: Array = []
+	for p: Variant in sup.get("points", []):
+		if typeof(p) == TYPE_DICTIONARY:
+			var d2: Dictionary = p
+			if int(d2.get("x", -1)) < 0 or int(d2.get("y", -1)) < 0:
+				continue
+			d2["x"] = int(d2["x"])
+			d2["y"] = int(d2["y"])
+			d2["income"] = maxi(0, int(d2.get("income", 0)))
+			d2["once_bonus"] = maxi(0, int(d2.get("once_bonus", 0)))
+			pts2.append(d2)
+	sup["points"] = pts2
+	doc["supply"] = sup

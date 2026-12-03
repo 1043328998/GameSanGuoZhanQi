@@ -20,6 +20,8 @@ const CURSOR_OFF := Vector2i(-1, -1)   # 光标关闭哨兵（界外值）
 
 # 高亮图块在图集中的坐标（图集 3 列 × 4 行，坐标即图集格子位置，绘制与 create_tile 一一对应）
 const HL_THREAT := Vector2i(0, 0)      # 暗紫：危险区（全体敌人移动∪攻击威胁并集；手动开关 / 敌人回合自动）
+const HL_GUARD := Vector2i(2, 0)       # 琥珀：区间守卫的守卫区间（查看敌人叠加层垫底；与编辑器画布同色系）
+const HL_GUARD_FRAME := Vector2i(1, 0) # 琥珀细框：守卫区间叠加层图块（内缩描边 + 极淡底；压蓝/红之上复合显示）
 const HL_MOVE := Vector2i(0, 1)        # 半透明蓝：移动范围
 const HL_ATTACK := Vector2i(1, 1)      # 半透明红：攻击目标
 const HL_HEAL := Vector2i(2, 1)        # 半透明绿：治疗目标 / aoe 落点
@@ -37,6 +39,7 @@ const COLOR_RANGE_HEAL := Color(0.30, 0.85, 0.45, 0.40)  # 治疗范围地砖：
 const COLOR_AOE := Color(0.72, 0.38, 0.92, 0.45)         # aoe 悬停十字波及预览：半透明紫（不可点）
 const COLOR_ENEMY_WEAK := Color(0.55, 0.20, 0.20, 0.35)  # 射程外敌人占格：暗红棕（纯展示，描边同高亮语义色）
 const COLOR_THREAT := Color(0.58, 0.24, 0.62, 0.34)      # 危险区：暗紫（移动∪攻击威胁并集；区别于 aoe 亮紫）
+const COLOR_GUARD := Color(1.00, 0.75, 0.40, 0.30)         # 守卫区间：琥珀（查看敌人叠加层；与编辑器画布同色系）
 const COLOR_HEAL_MARK := Color(0.35, 0.95, 0.45)         # 可点目标锁定角标（治疗模式）：亮绿，同治疗语义
 
 # 高亮程序图集在 TileSet 中的 source id（地块纯逻辑化后图集只剩这一个 source）
@@ -48,7 +51,7 @@ const DEFAULT_TERRAIN := "plain"
 
 # 角标样式：terrains.json "badge" 字段 -> 形状/颜色（未知 key 回退圆点；无 badge 字段不画）
 const BADGE_DEFS := {
-	"forest": {"color": Color(0.30, 0.55, 0.32), "shape": "tree"},
+	"forest": {"color": Color(0.52, 0.70, 0.52), "shape": "shield"},
 	"obstacle": {"color": Color(0.42, 0.42, 0.46), "shape": "rock"},
 	"cliff": {"color": Color(0.58, 0.48, 0.36), "shape": "cliff"},
 }
@@ -100,10 +103,14 @@ var heights: Dictionary = {}        # Vector2i -> int(2~4)，只记录高于Ⅰ�
 var overrides: Dictionary = {}      # Vector2i -> {pass?, stay?, cross?} 格级属性覆盖（关卡 JSON 对象形式）
 
 var highlight_layer: TileMapLayer   # 范围高亮层（交互反馈；绘制在底图之上）
+var guard_layer: TileMapLayer       # 守卫区间叠加层（2026-12-01：琥珀内缩细框，压高亮/格线之上、角标之下，
+									# 与移动蓝/攻击红复合显示——同层 set_cell 整格替换会互遮，独立层才叠得上）
 var badges_visible := true          # 信息角标层开关（GM/热键切换；截图可关，画面=纯净美术地图）
 var grid_lines_visible := true      # 地图格线层开关（F7 切换；与角标独立，纯装饰）
 var _badge_node: CellBadge = null   # 信息角标层（高度级 + 特殊地块角标，_build_tileset 挂载）
 var _support_node: SupportPointMarks = null  # 支援点机关角标层（2026-11-28 拍板③：辎重部署落脚点常驻标记，_build_tileset 挂载）
+var _capture_node: CapturePointMarks = null  # 占领点角标层（2026-11-29 辎重表现批次：辎重产出点三态常驻标记，_build_tileset 挂载）
+var _point_structures_node: PointStructures = null  # 辎重点营帐装饰层（2026-11-30：支援点+占领点格常驻营帐贴图，load_from_data 底图后挂载）
 var _grid_lines_node: GridLines = null  # 地图格线层（格子边线，_build_tileset 挂载）
 var _cursor_node: CellCursor = null # 格子光标层（批次①：点击白框 + 选中黄锚标，_build_tileset 挂载）
 var _attack_marks_node: AttackableMarks = null  # 可攻击标记层（2026-11-15：敌方占格锁定角标动画，_build_tileset 挂载）
@@ -141,6 +148,12 @@ func setup(data: Dictionary) -> void:
 	_backdrop_node.z_index = -2  # 压关卡美术底图（-1）之下
 	add_child(_backdrop_node)
 	_setup_background(data.get("background", ""))
+	# 辎重点营帐装饰层（2026-11-30 拍板：支援点+占领点两种点都立帐，宽约 1.2 格）：营帐 = 点的实体身份，
+	# 状态语义仍由军旗/双环角标表达。z=-1 与关卡底图同层、挂载序在底图之后 → 压底图、让高亮(0)/单位/角标(2)
+	_point_structures_node = PointStructures.new()
+	_point_structures_node.cell_size = cell_size
+	_point_structures_node.z_index = -1
+	add_child(_point_structures_node)
 	if _badge_node != null:
 		_badge_node.queue_redraw()
 
@@ -301,6 +314,32 @@ func serialize_terrains() -> Dictionary:
 func set_support_points(entries: Array) -> void:
 	if _support_node != null:
 		_support_node.set_entries(entries)
+	_sync_point_structures()  # 营帐装饰层随角标并集并联刷新（2026-11-30）
+
+
+## 占领点角标数据注入（2026-11-29 辎重表现批次）：entries = [{"cell": Vector2i,
+## "state": "free"（无人灰）/"ours"（我方蓝）/"foe"（敌方站上或争夺红）}]，
+## 由 main._refresh_capture_point_marks 在开局/行动收尾/回合边界等占位格局变化处调用；空表 = 全清。
+## 玩法语义层（同支援点角标口径），不随 set_badges_visible 隐藏
+func set_capture_points(entries: Array) -> void:
+	if _capture_node != null:
+		_capture_node.set_entries(entries)
+	_sync_point_structures()  # 营帐装饰层随角标并集并联刷新（2026-11-30）
+
+
+## 辎重点营帐装饰层同步（2026-11-30）：支援点军旗 + 占领点双环两处角标注入时并联刷新——
+## 取两角标层 cell 并集去重（一格同时是支援点+占领点/转化点同格时只立一座营帐）；
+## 任一角标层或装饰层未就绪（编辑器纯数据装载不走 _build_tileset）则跳过
+func _sync_point_structures() -> void:
+	if _point_structures_node == null or _support_node == null or _capture_node == null:
+		return
+	var cells := {}
+	for e: Dictionary in _support_node.entries:
+		cells[e.get("cell", Vector2i(-1, -1))] = true
+	for e: Dictionary in _capture_node.entries:
+		cells[e.get("cell", Vector2i(-1, -1))] = true
+	cells.erase(Vector2i(-1, -1))
+	_point_structures_node.set_cells(cells.keys())
 
 
 ## 信息角标层开关（GM 面板/热键调用）：关闭后画面 = 纯净美术底图 + 交互高亮
@@ -471,6 +510,18 @@ func highlight_cells(cells: Array, atlas: Vector2i) -> void:
 		highlight_layer.set_cell(c, SRC_HIGHLIGHT, atlas)
 
 
+## 守卫区间叠加层铺格（HL_GUARD_FRAME 内缩细框图块；独立层压高亮层之上，与蓝/红复合显示）。
+## 生命周期由 main 的查看敌人状态管理：进入/重绘前自清自铺，退出时 clear_guard
+func highlight_guard_cells(cells: Array) -> void:
+	for c in cells:
+		guard_layer.set_cell(c, SRC_HIGHLIGHT, HL_GUARD_FRAME)
+
+
+## 清空守卫区间叠加层（幂等）
+func clear_guard() -> void:
+	guard_layer.clear()
+
+
 ## 清除全部高亮
 func clear_highlights() -> void:
 	highlight_layer.clear()
@@ -524,11 +575,14 @@ func play_click_ripple(cell: Vector2i) -> void:
 
 ## 构建高亮图集 TileSet（地块纯逻辑化后只剩高亮程序图集一个 source）：
 ## 高亮 source = 程序生成图集（3 列 × 4 行，atlas 坐标与常量 HL_* 一一对应）
-## 同步挂载：高亮层 / 地图格线层 / 信息角标层 / 格子光标层（层间 z：底图 -1 < 高亮 0 < 格线 1 < 角标 2 < 光标 3 < 光圈 4）
+## 同步挂载：高亮层 / 地图格线层 / 信息角标层 / 格子光标层（层间 z：底图 -1 < 高亮 0 < 格线 1 < 角标 2 < 光标 3 < 光圈 4；
+## 辎重点营帐装饰层与底图同 -1、load_from_data 内挂载序在底图之后 → 底图之上、高亮之下）
 func _build_tileset() -> void:
 	# 注意：_draw_tile 直接用图集坐标绘制，与下方 create_tile 一一对应，不用 col 序号换算
 	var hl_img := Image.create(cell_size * 3, cell_size * 4, false, Image.FORMAT_RGBA8)
 	_draw_tile(hl_img, GridBoard.HL_THREAT, COLOR_THREAT)
+	_draw_tile(hl_img, GridBoard.HL_GUARD, COLOR_GUARD)
+	_draw_guard_frame_tile(hl_img, GridBoard.HL_GUARD_FRAME, COLOR_GUARD)
 	_draw_tile(hl_img, Vector2i(0, 1), COLOR_MOVE)
 	_draw_tile(hl_img, Vector2i(1, 1), COLOR_ATTACK)
 	_draw_tile(hl_img, Vector2i(2, 1), COLOR_HEAL)
@@ -545,6 +599,8 @@ func _build_tileset() -> void:
 	hl_source.texture = ImageTexture.create_from_image(hl_img)
 	hl_source.texture_region_size = Vector2i(cell_size, cell_size)
 	hl_source.create_tile(GridBoard.HL_THREAT)  # 危险区（全体敌人威胁并集）
+	hl_source.create_tile(GridBoard.HL_GUARD)  # 守卫区间（查看敌人叠加层）
+	hl_source.create_tile(GridBoard.HL_GUARD_FRAME)  # 守卫区间叠加层细框（复合显示）
 	hl_source.create_tile(Vector2i(0, 1))  # 移动高亮
 	hl_source.create_tile(Vector2i(1, 1))  # 攻击高亮
 	hl_source.create_tile(Vector2i(2, 1))  # 治疗高亮 / aoe 落点
@@ -575,12 +631,26 @@ func _build_tileset() -> void:
 	_support_node.z_index = 2
 	add_child(_support_node)
 
+	# 占领点角标层（2026-11-29 辎重表现批次）：辎重产出点常驻标记（右下角双环板，与支援点军旗左下错位），
+	# 我方控制 = 蓝 / 敌方站上（含争夺）= 红 / 无人 = 灰；数据由 main.set_capture_points 注入
+	_capture_node = CapturePointMarks.new()
+	_capture_node.cell_size = cell_size
+	_capture_node.z_index = 2
+	add_child(_capture_node)
+
 	# 地图格线层：整盘格子边线（细半透明深线，纯装饰；开关见 set_grid_lines_visible）
 	_grid_lines_node = GridLines.new()
 	_grid_lines_node.board = self
 	_grid_lines_node.z_index = 1
 	_grid_lines_node.visible = grid_lines_visible
 	add_child(_grid_lines_node)
+
+	# 守卫区间叠加层（2026-12-01）：琥珀内缩细框压格线层之上（同 z 后挂者居上）、角标层之下；
+	# 与 highlight_layer 分离——同层 set_cell 整格替换，蓝/红会顶掉琥珀，独立层才能实现复合显示
+	guard_layer = TileMapLayer.new()
+	guard_layer.tile_set = ts
+	guard_layer.z_index = 1
+	add_child(guard_layer)
 
 	# 格子光标层（批次①）：压高亮/角标层之上；CellCursor 内部按 hover/anchor 状态绘制
 	_cursor_node = CellCursor.new()
@@ -609,6 +679,26 @@ func _draw_tile(img: Image, at: Vector2i, color: Color) -> void:
 	img.fill_rect(Rect2i(ox, oy + cell_size - line_w, cell_size, line_w), border)
 	img.fill_rect(Rect2i(ox, oy, line_w, cell_size), border)
 	img.fill_rect(Rect2i(ox + cell_size - line_w, oy, line_w, cell_size), border)
+
+
+## 守卫区间叠加层图块（HL_GUARD_FRAME）：内缩细金框 + 极淡琥珀底。
+## 与 _draw_tile 的整格粗框不同——框向内缩、线更细、底近透明：压在蓝/红高亮之上时
+## 框内颜色仍透出（复合显示），金框只承担"守卫区间边界"语义，不与移动/攻击信息抢视觉
+func _draw_guard_frame_tile(img: Image, at: Vector2i, color: Color) -> void:
+	var ox := at.x * cell_size
+	var oy := at.y * cell_size
+	# 极淡底（约 8%）：区间未重叠处仍能读出范围，重叠处不遮挡蓝/红色相
+	img.fill_rect(Rect2i(ox, oy, cell_size, cell_size), Color(color.r, color.g, color.b, 0.08))
+	var border := Color(color.r, color.g, color.b, 0.95)
+	var inset := maxi(2, int(cell_size * 0.16))   # 内缩量：框与格缘留白，视觉上"做小"
+	var line_w := maxi(2, cell_size / 24)         # 细框线宽（原整格框为 cell_size/20 且贴边）
+	var fx := ox + inset
+	var fy := oy + inset
+	var fs := cell_size - inset * 2
+	img.fill_rect(Rect2i(fx, fy, fs, line_w), border)
+	img.fill_rect(Rect2i(fx, fy + fs - line_w, fs, line_w), border)
+	img.fill_rect(Rect2i(fx, fy, line_w, fs), border)
+	img.fill_rect(Rect2i(fx + fs - line_w, fy, line_w, fs), border)
 
 
 ## 路径预览图块（atlas 第 3 行）：深色半透明底 + 白色圆点，铺在 BFS 路径格与落位 footprint 轮廓上
@@ -771,16 +861,26 @@ class CellBadge:
 		var fs := maxi(10, int(cell_size * 0.22))
 		draw_string(font, o + Vector2(1, leg - 2), str(h), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.12, 0.12, 0.12, 0.9))
 
-	## 符号角标（右上角）：badge key -> BADGE_DEFS 形状（tree 三角 / rock 方块 / cliff 菱形 / 回退圆点）
+	## 符号角标（右上角）：badge key -> BADGE_DEFS 形状（shield 盾 / rock 方块 / cliff 菱形 / 回退圆点）
+	## 森林用盾形（战棋通用"防御"语义），柔和灰绿 + 细暗描边：可辨但不抢眼（2026-12-01 改版）
 	func _draw_symbol_badge(cell: Vector2i, key: String) -> void:
 		var def: Dictionary = BADGE_DEFS.get(key, BADGE_FALLBACK)
 		var col: Color = def.get("color", Color.WHITE)
 		var o := Vector2(cell * cell_size)
-		var s := cell_size * 0.13   # 符号半尺寸
+		var s := cell_size * 0.15   # 符号半尺寸
 		var cx := o.x + cell_size - s - 3.0
 		var cy := o.y + s + 3.0
 		var c := Vector2(cx, cy)
 		match str(def.get("shape", "dot")):
+			"shield":
+				# 盾：上矩形 + 下尖底的经典盾形（两侧近垂直，尖底收敛短促）；细暗描边与绿色底图分离
+				var pts := PackedVector2Array([
+					c + Vector2(-s * 0.68, -s * 0.80), c + Vector2(s * 0.68, -s * 0.80),
+					c + Vector2(s * 0.68, s * 0.10), c + Vector2(0, s * 0.72), c + Vector2(-s * 0.68, s * 0.10),
+				])
+				draw_colored_polygon(pts, Color(col, 0.88))
+				draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[4], pts[0]]),
+					Color(0.10, 0.18, 0.11, 0.70), maxf(1.0, cell_size * 0.018))
 			"tree":
 				draw_colored_polygon(PackedVector2Array([
 					c + Vector2(0, -s), c + Vector2(s, s), c + Vector2(-s, s),
@@ -841,6 +941,112 @@ class SupportPointMarks:
 				Vector2(cx + fw, top + fh * 0.5),
 				Vector2(cx, top + fh),
 			]), Color(col, 0.95))
+
+
+# ---------------- 占领点角标内部类（2026-11-29 辎重表现批次） ----------------
+
+## 占领点角标层：辎重产出点的常驻标记——每格右下角「双环板」（深色底板 + 语义色双环），
+## 与支援点军旗（左下）错位共存。状态三态：无人 = 灰 / 我方控制 = 蓝（支援点同色系）/
+## 敌方站上（含敌我争夺——该回合不产出口径）= 红。纯 _draw 绘制（Node2D），不进 TileSet；
+## 数据由 main 注入（set_capture_points），同 SupportPointMarks 常驻口径（不随 badges 开关隐藏）
+class CapturePointMarks:
+	extends Node2D
+
+	var cell_size := 64
+	var entries: Array = []   # [{"cell": Vector2i, "state": "free"/"ours"/"foe"}]
+
+	const COLOR_FREE := Color(0.72, 0.72, 0.76)   # 无人：淡灰
+	const COLOR_OURS := Color(0.30, 0.55, 1.00)   # 我方控制：移动高亮同色系蓝
+	const COLOR_FOE := Color(1.00, 0.40, 0.32)    # 敌方站上/争夺：敌红
+	const PLATE_BG := Color(0.09, 0.11, 0.15, 0.72)
+
+	func set_entries(v: Array) -> void:
+		entries = v
+		queue_redraw()
+
+	func _state_col(state: String) -> Color:
+		match state:
+			"ours":
+				return COLOR_OURS
+			"foe":
+				return COLOR_FOE
+			_:
+				return COLOR_FREE
+
+	func _draw() -> void:
+		for e: Dictionary in entries:
+			var cell: Vector2i = e.get("cell", Vector2i(-1, -1))
+			if cell.x < 0 or cell.y < 0:
+				continue
+			var col := _state_col(str(e.get("state", "free")))
+			var o := Vector2(cell * cell_size)
+			var s := cell_size * 0.30                 # 角标板边长（右下角，与高度/地貌角标错位）
+			var inset := 3.0
+			var plate := Rect2(o + Vector2(cell_size - s - inset, cell_size - s - inset), Vector2(s, s))
+			draw_rect(plate, PLATE_BG, true)
+			var c := plate.get_center()
+			draw_arc(c, s * 0.40, 0.0, TAU, 24, Color(col, 0.95), maxf(1.2, cell_size * 0.024))
+			draw_arc(c, s * 0.20, 0.0, TAU, 24, Color(col, 0.50), maxf(1.0, cell_size * 0.016))
+
+
+# ---------------- 辎重点营帐装饰层内部类（2026-11-30 拍板：两种点都立帐） ----------------
+
+## 辎重点营帐装饰层：支援点机关 + 辎重占领点格的常驻实体贴图（营帐），纯贴图 Sprite2D 子节点
+## （非 _draw 绘制），数据由 board._sync_point_structures 从军旗/双环两角标层并集去重注入。
+## 层 z=-1（与关卡底图同 z，挂载序在底图之后）：压底图、让高亮层(0)/单位贴图/角标层(2)——
+## 单位站上点时恒压在帐前（士兵立于帐口）。营帐本体永远中立米色不变色：状态语义
+## （可用/已用、三态色）全由既有角标层表达，本层只回答"这格是座营地"
+class PointStructures:
+	extends Node2D
+
+	const TEXTURE_PATH := "res://assets/tiles/营帐.png"  # 营帐贴图（94×70，已裁透明边）
+	const WIDTH_CELLS := 1.2   # 拍板尺寸：显示宽约 1.2 格（cell_size=64 → ≈77px，邻格不挤占）
+
+	var cell_size := 64
+	var cells: Array = []      # [Vector2i]（并集去重后）
+	var _texture: Texture2D = null
+
+	func _init() -> void:
+		if ResourceLoader.exists(TEXTURE_PATH):
+			_texture = load(TEXTURE_PATH)
+		else:
+			push_warning("辎重点营帐贴图缺失: " + TEXTURE_PATH)
+
+	func set_cells(v: Array) -> void:
+		# 集合相同则跳过重建（四处角标刷新挂点每回合多次注入，避免无谓重建）；
+		# 顺序无关比较——字典键序随注入路径变化
+		if v.size() == cells.size():
+			var have := {}
+			for c: Vector2i in cells:
+				have[c] = true
+			var same := true
+			for c: Vector2i in v:
+				if not have.has(c):
+					same = false
+					break
+			if same:
+				return
+		cells = v
+		_rebuild()
+
+	func _rebuild() -> void:
+		# 立即 free（非 queue_free）：重建后同帧读子节点（测试/同步路径）不见旧 sprite 残留
+		for c: Node in get_children():
+			c.free()
+		if _texture == null:
+			return
+		var scale := (cell_size * WIDTH_CELLS) / float(_texture.get_width())
+		var half_h := _texture.get_height() * scale * 0.5
+		for cell: Vector2i in cells:
+			if cell.x < 0 or cell.y < 0:
+				continue
+			var sp := Sprite2D.new()
+			sp.texture = _texture
+			sp.scale = Vector2(scale, scale)
+			# 锚点：格子底部中心（帐篷落地，高约 0.9 格不遮上方格单位主体；底缘留 1px 贴格线）
+			sp.position = Vector2(cell) * float(cell_size) \
+				+ Vector2(cell_size * 0.5, float(cell_size) - half_h - 1.0)
+			add_child(sp)
 
 
 # ---------------- 格子光标内部类（批次①） ----------------

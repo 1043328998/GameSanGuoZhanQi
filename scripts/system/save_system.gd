@@ -19,13 +19,15 @@ const SLOTS_DIR := "user://save_slots/"
 const MAX_SLOTS := 8
 const GM_SETTINGS_PATH := "user://gm_debug.json"  # GM 调试设置（默认启动关卡等）：独立于存档，不触碰存档版本
 const UI_SETTINGS_PATH := "user://ui_settings.json"  # 界面设置（信息抽屉尺度等）：独立于存档与 GM 设置
-const SAVE_VERSION := 6  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
+const SAVE_VERSION := 7  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
 # 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；
 #         v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）；
 #         v3 = 属性重命名：单位 "skill"（技）→ "technique"（技巧），逐单位改键（2026-10-29）；
 #         v4 = 移除"速"属性：逐单位删除 "speed" 键（2026-10-29）；
 #         v5 = buff 系统（阶段 B）：单位新增 "buffs" 数组 [{buff, remaining, source}]，旧档置空；
-#         v6 = objectives v2（2026-11-21）：单位新增 "ref" 关卡锚点（kill_units 胜利条件定位键，旧档置空）
+#         v6 = objectives v2（2026-11-21）：单位新增 "ref" 关卡锚点（kill_units 胜利条件定位键，旧档置空）；
+#         v7 = 辎重运行态（2026-11-29 批次⑨）：battle 段新增 "supply" 段（辎重值/复阵队列/部署登记/
+#              占点持有/支援点转化，序列化口径同悔棋快照，三同原则），旧档无该键 = 回 setup 默认
 
 var main: Main
 
@@ -103,8 +105,10 @@ static func serialize_battle_state(main: Main) -> Dictionary:
 			"ai": {  # 单角色 AI（2026-11-26；旧档无此键读回 default，不 bump 版本；radius 已废弃不写）
 				"type": u.ai_type,
 				"point": [u.ai_point.x, u.ai_point.y],
+				"area": [u.ai_area_a.x, u.ai_area_a.y, u.ai_area_b.x, u.ai_area_b.y],  # guard 守卫区间两角点（2026-11-29；旧档无此键 = 未设置）
 				"turns": u.ai_turns,
 				"start_turn": u.ai_start_turn,
+				"next": u.ai_next,  # guard 抵达切换目标（2026-11-29；旧档无此键读回空串 = 不切换）
 			},
 			"buffs": _serialize_buffs(u),
 		})
@@ -128,6 +132,8 @@ static func serialize_battle_state(main: Main) -> Dictionary:
 		"winner": main.game_manager.winner,
 		"player_fallen": main.player_fallen.duplicate(),  # 我方未复活阵亡计数（星级挑战"无人阵亡"判定源；悔棋/读档随快照还原，2026-11-27）
 		"events_fired": main.event_runner.fired_list() if main.event_runner != null else [],  # 已触发事件 id 集合（关卡事件系统 2026-11-28；随悔棋/读档快照还原——悔棋回滚到事件触发点前可重新触发，方案拍板 ⑤）
+		"events_progress": main.event_runner.progress_snapshot() if main.event_runner != null else {},  # 数量阈值进度（复数条件 2026-11-29；与 events_fired 同一还原语义）
+		"supply": main.supply.serialize() if main.supply != null else {},  # 辎重运行态（批次⑨ 2026-11-29）：悔棋/读档同一出口——单位复活而复阵队列不还原（"悔棋后复阵界面还在"实报）与读档回 setup 默认（原 v7 欠账）一并收口
 		"units": unit_arr,
 	}
 
@@ -262,20 +268,27 @@ func load_battle_from_save(path := SAVE_PATH) -> Dictionary:
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
+			_migrate_v6_to_v7(data)
 		2:
 			_migrate_v2_to_v3(data)
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
+			_migrate_v6_to_v7(data)
 		3:
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
+			_migrate_v6_to_v7(data)
 		4:
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
+			_migrate_v6_to_v7(data)
 		5:
 			_migrate_v5_to_v6(data)
+			_migrate_v6_to_v7(data)
+		6:
+			_migrate_v6_to_v7(data)
 		SAVE_VERSION:
 			pass
 		_:
@@ -376,6 +389,12 @@ func _migrate_v5_to_v6(save: Dictionary) -> void:
 			continue
 		(u as Dictionary)["ref"] = ""
 	save["version"] = 6
+
+
+## v6 → v7 迁移（2026-11-29，辎重批次⑨）：battle 段新增 "supply" 运行态段。旧档无辎重概念，
+## 无需逐字段迁移——restore 对缺键回退 setup 缺省（与增补前行为一致），仅抬版本号
+func _migrate_v6_to_v7(save: Dictionary) -> void:
+	save["version"] = 7
 
 
 ## 单位 buff 序列化：id/remaining/source + power（DoT 快照值，读档后不重算——施加者攻击已不可考）
@@ -725,6 +744,11 @@ func restore_battle_state(data: Dictionary) -> void:
 	# 关卡事件已触发集合随档还原（2026-11-28；旧档无该键 = 空集合，once 事件按未触发重新评估）
 	if main.event_runner != null:
 		main.event_runner.restore_fired(data.get("events_fired", []))
+		main.event_runner.restore_progress(data.get("events_progress", {}))  # 复数条件阈值进度（2026-11-29；旧档无该键 = 从零累计，已 once 事件由 fired 阻断）
+	# 辎重运行态随档还原（批次⑨ 2026-11-29）：读档不再回 setup 默认（原 v7 欠账）——辎重值/
+	# 复阵队列/部署登记/占点持有/支援点转化全量回灌；旧档无 supply 段 = setup 缺省（与增补前一致）
+	if main.supply != null:
+		main.supply.restore(data.get("supply", {}))
 	main.hud.refresh_turn_label()
 	if main.game_manager.game_over:
 		# 终局存档：直接复现终局画面与冻结态（终局时保存按钮已禁用，此分支仅供调试直存）

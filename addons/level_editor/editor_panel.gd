@@ -14,6 +14,7 @@ const SceneData = preload("res://addons/level_editor/scene_data.gd")
 const LevelCanvas = preload("res://addons/level_editor/level_canvas.gd")
 const EventSection = preload("res://addons/level_editor/event_section.gd")
 const DialogSection = preload("res://addons/level_editor/dialog_section.gd")
+const SupplySection = preload("res://addons/level_editor/supply_section.gd")
 
 # 文档类型：level = 关卡 JSON（levels/）；scene = 场景 JSON（assets/scenes/）
 var doc_type := "level"
@@ -103,12 +104,18 @@ var _ins_size: OptionButton
 var _ins_dir: OptionButton
 var _ins_ref: LineEdit       # 关卡内唯一锚点 id（objectives v2 kill_units 定位用，空 = 省键）
 # 单角色 AI 行（2026-11-26 AI 类型批次）：精确到单位的敌方 AI 配置，写入单位 "ai" 段
-#（type/point/turns；全缺省 = 删键省存，与 dir/ref 同惯例。无 radius：警戒区恒 = 自身危险区）
+#（type/point/area/turns；全缺省 = 删键省存，与 dir/ref 同惯例。无 radius：警戒区恒 = 自身危险区）
 var _ins_ai_row: HFlowContainer    # 单角色 AI 行（HFlow：整行 min 宽 = 最宽子控件，避免行宽撑爆 dock 列宽）
 var _ins_ai_type: OptionButton
 var _ins_ai_pt_box: HBoxContainer   # 目标点 x/y 组（坚守/前进可见；-1 = 未设置）
 var _ins_ai_x: SpinBox
 var _ins_ai_y: SpinBox
+var _ins_ai_area_box: HBoxContainer  # 守卫区间两角点组（区间守卫可见；-1 = 未设置，退化炮台）
+var _ins_ai_next: OptionButton      # 抵达后转 AI 下拉（区间守卫可见；空 = 常驻守卫，2026-11-29）
+var _ins_ai_x1: SpinBox
+var _ins_ai_y1: SpinBox
+var _ins_ai_x2: SpinBox
+var _ins_ai_y2: SpinBox
 var _ins_ai_turns: SpinBox          # 生效回合数（全局回合计；0 = 永久，全类型可用）
 # AI 总览（2026-11-27 批次）：当前场景敌方单位 AI 配置一览——非默认配置琥珀高亮、
 # 缺目标点/目标点不可停留标红；点行跳「选择」模式并选中该单位（检查器直达改配置）
@@ -124,6 +131,8 @@ var _camera_label: Label
 var _deploy_bar: VBoxContainer     # 布阵配置条：启用/上限/角色池/子工具
 var _ev_scroll: ScrollContainer    # 事件编辑区滚动壳（2026-11-28 关卡事件二期收尾）
 var _ev_section: VBoxContainer     # 事件编辑区本体（EventSection）
+var _supply_scroll: ScrollContainer  # 辎重编辑区滚动壳（2026-11-29 辎重编辑区批次）
+var _supply_section: VBoxContainer   # 辎重编辑区本体（SupplySection）
 var _deploy_enable: CheckBox
 var _deploy_cap: SpinBox
 var _deploy_cap_warn: Label
@@ -412,7 +421,7 @@ func _build_ui() -> void:
 	_campaign_row.add_child(_campaign_register_btn)
 	_campaign_unregister_btn = Button.new()
 	_campaign_unregister_btn.text = "取消登记"
-	_campaign_unregister_btn.tooltip_text = "从 campaign.json 移除本关（末章/extras 内的本关节点，幂等；测试关用完即删）。奖励随节点一并移除"
+	_campaign_unregister_btn.tooltip_text = "从 campaign.json 移除本关（末章/extras 内的本关节点，弹确认框；测试关用完即删）。奖励随节点一并移除"
 	_campaign_unregister_btn.pressed.connect(_on_campaign_unregister)
 	_campaign_row.add_child(_campaign_unregister_btn)
 	_campaign_state = Label.new()
@@ -540,6 +549,7 @@ func _build_ui() -> void:
 	_build_deploy_bar()
 	_build_ai_summary()
 	_build_event_section()
+	_build_supply_section()
 	# 画布
 	canvas = LevelCanvas.new()
 	canvas.size_flags_vertical = SIZE_EXPAND_FILL
@@ -554,6 +564,7 @@ func _build_ui() -> void:
 	canvas.camera_clear_requested.connect(_on_camera_clear)
 	canvas.deploy_click_requested.connect(_on_deploy_click)
 	canvas.event_cell_clicked.connect(_on_event_cell_clicked)
+	canvas.supply_cell_clicked.connect(_on_supply_cell_clicked)
 	# 角色引用单位的显示名归面板解析（画布纯视图不持目录）
 	canvas.unit_display = func(u: Dictionary) -> Dictionary:
 		var rid := str(u.get("character", ""))
@@ -751,10 +762,10 @@ func _build_inspector() -> void:
 	_ins_ai_row.add_child(_mk_label("AI"))
 	_ins_ai_type = OptionButton.new()
 	for spec: Array in [["default", "默认"], ["hold", "坚守原地"], ["advance", "向目标点移动"],
-			["turret", "炮台"], ["alert", "警戒"]]:
+			["turret", "炮台"], ["alert", "警戒"], ["guard", "区间守卫"]]:
 		_ins_ai_type.add_item(spec[1])
 		_ins_ai_type.set_item_metadata(_ins_ai_type.item_count - 1, spec[0])
-	_ins_ai_type.tooltip_text = "坚守/前进需配目标点（-1 = 未设置，退化为炮台/默认）；警戒触发区 = 自身危险区（与画面危险区显示一致）；回合 0 = 永久，到期自动转默认"
+	_ins_ai_type.tooltip_text = "坚守/前进需配目标点（-1 = 未设置，退化为炮台/默认）；警戒触发区 = 自身危险区（与画面危险区显示一致）；区间守卫需配区间两角点（全程不出区间，无区间退化炮台）；回合 0 = 永久，到期自动转默认"
 	# 换类型先写回（按旧类型口径收集字段）再刷显隐，避免残留 point 被下一类型误收
 	_ins_ai_type.item_selected.connect(func(_i: int) -> void:
 		_apply_inspector()
@@ -769,6 +780,33 @@ func _build_inspector() -> void:
 	_ins_ai_y.value_changed.connect(func(_v: float) -> void: _apply_inspector())
 	_ins_ai_pt_box.add_child(_ins_ai_y)
 	_ins_ai_row.add_child(_ins_ai_pt_box)
+	# 守卫区间两角点（区间守卫可见；与目标点同 -1 = 未设置语义）
+	_ins_ai_area_box = HBoxContainer.new()
+	_ins_ai_area_box.add_child(_mk_label("区间"))
+	_ins_ai_x1 = _mk_coord_spin("x1 ")
+	_ins_ai_x1.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_ins_ai_area_box.add_child(_ins_ai_x1)
+	_ins_ai_y1 = _mk_coord_spin("y1 ")
+	_ins_ai_y1.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_ins_ai_area_box.add_child(_ins_ai_y1)
+	_ins_ai_x2 = _mk_coord_spin("x2 ")
+	_ins_ai_x2.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_ins_ai_area_box.add_child(_ins_ai_x2)
+	_ins_ai_y2 = _mk_coord_spin("y2 ")
+	_ins_ai_y2.value_changed.connect(func(_v: float) -> void: _apply_inspector())
+	_ins_ai_area_box.add_child(_ins_ai_y2)
+	_ins_ai_row.add_child(_ins_ai_area_box)
+	# 抵达后转（2026-11-29，仅区间守卫可见）：守卫巡逻抵达区间中心后一次性切换的 AI，无 = 常驻守卫
+	_ins_ai_next = OptionButton.new()
+	_ins_ai_next.add_item("无（常驻守卫）")
+	_ins_ai_next.set_item_metadata(_ins_ai_next.item_count - 1, "")
+	for spec: Array in [["default", "自由（评分追击）"], ["turret", "炮台"], ["hold", "坚守原地"],
+			["advance", "向目标点移动"], ["alert", "警戒"]]:
+		_ins_ai_next.add_item(spec[1])
+		_ins_ai_next.set_item_metadata(_ins_ai_next.item_count - 1, spec[0])
+	_ins_ai_next.tooltip_text = "守卫巡逻抵达区间中心后一次性转为所选 AI（新 AI 下一回合接管）；无 = 常驻守卫"
+	_ins_ai_next.item_selected.connect(func(_i: int) -> void: _apply_inspector())
+	_ins_ai_row.add_child(_ins_ai_next)
 	_ins_ai_row.add_child(_mk_label("回合"))
 	_ins_ai_turns = SpinBox.new()
 	_ins_ai_turns.min_value = 0
@@ -780,6 +818,10 @@ func _build_inspector() -> void:
 	_wire_spin_focus_commit(_ins_ai_x)
 	_wire_spin_focus_commit(_ins_ai_y)
 	_wire_spin_focus_commit(_ins_ai_turns)
+	_wire_spin_focus_commit(_ins_ai_x1)
+	_wire_spin_focus_commit(_ins_ai_y1)
+	_wire_spin_focus_commit(_ins_ai_x2)
+	_wire_spin_focus_commit(_ins_ai_y2)
 	_inspector.add_child(_ins_ai_row)
 	_inspector.visible = false
 	# 注意：此处不 add_child——挂到 VBox 的顺序在 _build_ui 里紧随 canvas 之后（见该处注释）
@@ -945,11 +987,20 @@ func _on_dialog_table_pressed() -> void:
 		sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_dlg_section = DialogSection.new()
 		_dlg_section.size_flags_horizontal = SIZE_EXPAND_FILL
+		# 落盘/重载即刷新事件编辑区下拉：事件界面的对话可选清单跟对话表实时一致
+		_dlg_section.table_saved.connect(_on_dialog_table_saved)
 		sc.add_child(_dlg_section)
 		_dlg_window.add_child(sc)
 		add_child(_dlg_window)
 	_dlg_section.refresh()  # 未改动才从盘重载；有改动保留现场
 	_dlg_window.popup_centered()
+
+
+## 对话表保存/重载落盘后：事件编辑区的对话（与特效）下拉从盘重读重建，
+## 新增/重命名/删除的对话即刻进入可选清单（editor_panel 是唯一宿主接线点）
+func _on_dialog_table_saved() -> void:
+	if _ev_section != null:
+		_ev_section.refresh_dialog_catalogs()
 
 
 func _build_event_section() -> void:
@@ -977,6 +1028,23 @@ func _build_event_section() -> void:
 	_ev_scroll.add_child(_ev_section)
 	_ev_scroll.visible = false
 	add_child(_ev_scroll)
+
+## 辎重编辑区（2026-11-29 批次）：supply 段可视化编辑（启用/经济/限制/复阵/支援点/占领点/全局技能）。
+## 挂 ScrollContainer 滚动壳；可见性同 events 由模式流管理（supply 模式）；坐标表单口径，无画布拾格。
+func _build_supply_section() -> void:
+	_supply_scroll = ScrollContainer.new()
+	_supply_scroll.name = "SupplyScroll"
+	_supply_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	_supply_section = SupplySection.new()
+	_supply_section.size_flags_horizontal = SIZE_EXPAND_FILL
+	_supply_section.setup(
+		func() -> Dictionary: return data.doc if data != null else {},
+		func() -> RefCounted: return data,
+		func() -> void: _mark_dirty(),
+		func(t: String) -> void: _set_msg(t))
+	_supply_scroll.add_child(_supply_section)
+	_supply_scroll.visible = false
+	add_child(_supply_scroll)
 
 
 func _build_ai_summary() -> void:
@@ -1162,7 +1230,7 @@ func _switch_doc_type(t: String) -> void:
 func _rebuild_mode_opt() -> void:
 	_mode_opt.clear()
 	var specs: Array = [["place", "单位放置"], ["select", "选择/迁移"],
-		["camera", "视角"], ["deploy", "布阵"], ["events", "事件"]] if doc_type == "level" \
+		["camera", "视角"], ["deploy", "布阵"], ["supply", "辎重"], ["events", "事件"]] if doc_type == "level" \
 		else [["paint", "地形笔刷"], ["bg", "背景取景"]]
 	for spec: Array in specs:
 		_mode_opt.add_item(spec[1])
@@ -1184,14 +1252,24 @@ func _apply_doc_type_ui() -> void:
 	_scene_row.visible = not is_scene
 	_ai_sum_row.visible = not is_scene
 	# 单位面板/检查器/视角行/布阵条由模式流管理；切页签先收起
-	_palette.visible = false
-	_inspector.visible = false
-	_bg_tools.visible = false
-	_camera_row.visible = false
-	_deploy_bar.visible = false
-	_ev_scroll.visible = false
+	if _palette != null:
+		_palette.visible = false
+	if _inspector != null:
+		_inspector.visible = false
+	if _bg_tools != null:
+		_bg_tools.visible = false
+	if _camera_row != null:
+		_camera_row.visible = false
+	if _deploy_bar != null:
+		_deploy_bar.visible = false
+	if _ev_scroll != null:
+		_ev_scroll.visible = false
+	if _supply_scroll != null:
+		_supply_scroll.visible = false
 	if _ev_section != null:
 		_ev_section.cancel_pick()
+	if _supply_section != null:
+		_supply_section.cancel_pick()  # 切页签/换文档取消辎重拾格态（同 events 口径）
 	_refresh_ai_summary()  # 切页签即时收展总览（2026-11-27 批次）
 
 
@@ -1232,11 +1310,22 @@ func _on_mode_selected(i: int) -> void:
 	editor_mode = str(_mode_opt.get_item_metadata(i))
 	canvas.editor_mode = editor_mode
 	canvas.place_size = 1 if editor_mode == "deploy" else u_size
-	_palette.visible = editor_mode == "place" and doc_type == "level"
-	_bg_tools.visible = editor_mode == "bg" and doc_type == "scene"
-	_camera_row.visible = editor_mode == "camera" and doc_type == "level"
+	# 判空：@tool 热重载会把成员重置为 null，而旧控件残留的信号仍可触发本函数
+	if _palette != null:
+		_palette.visible = editor_mode == "place" and doc_type == "level"
+	if _bg_tools != null:
+		_bg_tools.visible = editor_mode == "bg" and doc_type == "scene"
+	if _camera_row != null:
+		_camera_row.visible = editor_mode == "camera" and doc_type == "level"
 	_deploy_bar.visible = editor_mode == "deploy" and doc_type == "level"
-	_ev_scroll.visible = editor_mode == "events" and doc_type == "level"
+	# 判空：@tool 热重载会把成员重置为 null，而旧控件残留的信号仍可触发本函数
+	if _ev_scroll != null:
+		_ev_scroll.visible = editor_mode == "events" and doc_type == "level"
+	if _supply_scroll != null:
+		_supply_scroll.visible = editor_mode == "supply" and doc_type == "level"
+	if editor_mode == "supply" and _supply_section != null:
+		_supply_section.refresh()
+		_set_msg("辎重编辑：勾选「启用」写入 supply 段；点行内 📍 移动点 / 「＋添加」后点画布放置")
 	if editor_mode == "events":
 		_ev_section.refresh()
 		_set_msg("事件编辑：坐标旁📍可在画布拾格；⚠ 行为配置问题清单")
@@ -1253,10 +1342,12 @@ func _on_mode_selected(i: int) -> void:
 		_set_msg("" if data != null and data.deploy_enabled() else "勾选「启用布阵」后开始配置")
 	if editor_mode != "select":
 		_on_selection_changed(-1)
-	else:
+	elif _inspector != null and canvas != null:
 		_inspector.visible = canvas.selected_unit >= 0
 	if editor_mode != "events" and _ev_section != null:
 		_ev_section.cancel_pick()  # 离开事件模式取消未完成的📍拾格，防残留提示
+	if editor_mode != "supply" and _supply_section != null:
+		_supply_section.cancel_pick()  # 离开辎重模式同理（2026-11-29 辎重画布批次）
 
 
 func _on_palette_character(i: int) -> void:
@@ -1368,6 +1459,15 @@ func _on_event_cell_clicked(cell: Vector2i) -> void:
 		return
 	if not _ev_section.apply_cell_pick(cell):
 		_set_msg("事件编辑：先点坐标旁的 📍 再拾格")
+
+
+## 画布 supply 模式左键：路由到辎重编辑区拾格（📍 移动 / ＋添加放置）；
+## 无拾格目标时提示操作方式（不静默吞掉）
+func _on_supply_cell_clicked(cell: Vector2i) -> void:
+	if _supply_section == null:
+		return
+	if not _supply_section.apply_cell_pick(cell):
+		_set_msg("辎重编辑：点行内 📍 后点画布 = 移动该点；点「＋添加」后点画布 = 放置")
 
 
 func _on_deploy_click(cell: Vector2i) -> void:
@@ -1539,9 +1639,13 @@ func _on_selection_changed(index: int) -> void:
 	_ins_ref.text = str(u.get("ref", ""))
 	_ins_x.value = int(u.get("x", 0))
 	_ins_y.value = int(u.get("y", 0))
-	_backfill_ai(u)
+	var ai_ok := _backfill_ai(u)
 	_updating = false
-	_set_msg("")
+	# 半死实例（热重载前创建、缺当批控件）：不静默沿用上一单位显示，藏 AI 行 + 提示重建
+	if ai_ok:
+		_set_msg("")
+	else:
+		_set_msg("⚠ 检查器为热重载前实例（缺当批 AI 控件），已隐藏 AI 行；开关一次 level_editor 插件重建面板")
 
 
 func _select_metadata(opt: OptionButton, meta: Variant) -> void:
@@ -1551,10 +1655,19 @@ func _select_metadata(opt: OptionButton, meta: Variant) -> void:
 			return
 
 
-## 选中单位时回填 AI 行（_updating 已由调用方置 true，纯 set_value_no_signal/select 不触发写回）
-func _backfill_ai(u: Dictionary) -> void:
-	if _ins_ai_type == null:
-		return
+## 选中单位时回填 AI 行（_updating 已由调用方置 true，纯 set_value_no_signal/select 不触发写回）。
+## 返回 false = 半死实例整组跳过（AI 行已藏，调用方提示重建面板），此时不得沿用旧显示
+func _backfill_ai(u: Dictionary) -> bool:
+	# 整组判空：@tool 热重载后旧成员保留引用、当批新增成员为 null——单点守卫 _ins_ai_type
+	# 拦不住（2026-11-29 实报：1687 _ins_ai_x1.set_value_no_signal 炸 null），
+	# 而本组控件在 _build_inspector 里原子创建，故按组放行：任一为 null 即整组跳过
+	if _ins_ai_row == null or _ins_ai_type == null or _ins_ai_pt_box == null \
+			or _ins_ai_x == null or _ins_ai_y == null or _ins_ai_area_box == null \
+			or _ins_ai_x1 == null or _ins_ai_y1 == null or _ins_ai_x2 == null \
+			or _ins_ai_y2 == null or _ins_ai_next == null or _ins_ai_turns == null:
+		if _ins_ai_row != null:
+			_ins_ai_row.visible = false  # 不静默显示上一单位配置（2026-11-29 实报）
+		return false
 	var ai: Variant = u.get("ai", {})
 	if typeof(ai) != TYPE_DICTIONARY:
 		ai = {}
@@ -1569,14 +1682,43 @@ func _backfill_ai(u: Dictionary) -> void:
 	else:
 		_ins_ai_x.set_value_no_signal(-1)
 		_ins_ai_y.set_value_no_signal(-1)
+	# 守卫区间两角点：存档/关卡平铺 [x1,y1,x2,y2] 或 [[x1,y1],[x2,y2]] 两种载体（与 unit_factory 同口径）
+	var area: Variant = ai.get("area", null)
+	var area_vals := [-1, -1, -1, -1]
+	if typeof(area) == TYPE_ARRAY and (area as Array).size() >= 4 \
+			and typeof((area as Array)[0]) in [TYPE_INT, TYPE_FLOAT]:
+		area_vals = [int(area[0]), int(area[1]), int(area[2]), int(area[3])]
+	elif typeof(area) == TYPE_ARRAY and (area as Array).size() >= 2 \
+			and typeof((area as Array)[0]) == TYPE_ARRAY:
+		var a1: Array = (area as Array)[0]
+		var a2: Array = (area as Array)[1]
+		if a1.size() >= 2 and a2.size() >= 2:
+			area_vals = [int(a1[0]), int(a1[1]), int(a2[0]), int(a2[1])]
+	elif typeof(area) == TYPE_DICTIONARY:
+		area_vals = [int((area as Dictionary).get("x1", -1)), int((area as Dictionary).get("y1", -1)),
+			int((area as Dictionary).get("x2", -1)), int((area as Dictionary).get("y2", -1))]
+	_ins_ai_x1.set_value_no_signal(area_vals[0])
+	_ins_ai_y1.set_value_no_signal(area_vals[1])
+	_ins_ai_x2.set_value_no_signal(area_vals[2])
+	_ins_ai_y2.set_value_no_signal(area_vals[3])
 	_ins_ai_turns.set_value_no_signal(int(ai.get("turns", 0)))
+	# 抵达后转：仅 guard 消费；缺省/空 = 常驻守卫（下拉里 "" 项）
+	var nxt := str(ai.get("next", ""))
+	for i: int in _ins_ai_next.item_count:
+		if str(_ins_ai_next.get_item_metadata(i)) == nxt:
+			_ins_ai_next.select(i)
+			break
 	_refresh_ai_row_ui()
+	return true
 
 
 ## AI 行显隐：整行仅敌方单位（玩家单位无 AI 概念）；目标点输入仅坚守/前进；
-## 回合数全类型可见。团队下拉变化时经 _apply_inspector → 此处联动
+## 区间输入仅区间守卫；回合数全类型可见。团队/类型下拉变化时经 _apply_inspector → 此处联动
 func _refresh_ai_row_ui() -> void:
 	if _ins_ai_row == null or _ins_ai_type == null:
+		return
+	# 热重载后半组新增成员为 null：显隐联动整组跳过（2026-11-29 实报同口径）
+	if _ins_ai_pt_box == null or _ins_ai_area_box == null or _ins_ai_next == null:
 		return
 	var is_enemy := _ins_team != null and _ins_team.selected >= 0 \
 		and str(_ins_team.get_item_metadata(_ins_team.selected)) == "enemy"
@@ -1584,9 +1726,12 @@ func _refresh_ai_row_ui() -> void:
 	var t := str(_ins_ai_type.get_item_metadata(_ins_ai_type.selected)) \
 		if _ins_ai_type.selected >= 0 else "default"
 	_ins_ai_pt_box.visible = t == "hold" or t == "advance"
+	_ins_ai_area_box.visible = t == "guard"
+	_ins_ai_next.visible = t == "guard"
 
 
-## 检查器 AI 行 → 单位 "ai" 段（省键：全缺省 = null 删键；point 仅坚守/前进收。
+## 检查器 AI 行 → 单位 "ai" 段（省键：全缺省 = null 删键；point 仅坚守/前进收、
+## area 仅区间守卫收（平铺 [x1,y1,x2,y2]，两角点任 -1 = 不收，退化为炮台）。
 ## 无 radius：警戒触发区恒 = 自身危险区（与画面危险区显示同口径，2026-11-26 设计裁定））
 func _collect_ai_field() -> Variant:
 	var t := "default"
@@ -1597,9 +1742,16 @@ func _collect_ai_field() -> Variant:
 		ai["type"] = t
 	if (t == "hold" or t == "advance") and int(_ins_ai_x.value) >= 0 and int(_ins_ai_y.value) >= 0:
 		ai["point"] = [int(_ins_ai_x.value), int(_ins_ai_y.value)]
+	if t == "guard" and int(_ins_ai_x1.value) >= 0 and int(_ins_ai_y1.value) >= 0 \
+			and int(_ins_ai_x2.value) >= 0 and int(_ins_ai_y2.value) >= 0:
+		ai["area"] = [int(_ins_ai_x1.value), int(_ins_ai_y1.value), int(_ins_ai_x2.value), int(_ins_ai_y2.value)]
 	# 回合数仅非默认类型收集：default 到期降级是 no-op，写进 JSON 只是噪音
 	if t != "default" and int(_ins_ai_turns.value) > 0:
 		ai["turns"] = int(_ins_ai_turns.value)
+	# 抵达后转仅区间守卫收集：空 = 常驻守卫不写键
+	if t == "guard" and _ins_ai_next.selected >= 0 \
+			and str(_ins_ai_next.get_item_metadata(_ins_ai_next.selected)) != "":
+		ai["next"] = str(_ins_ai_next.get_item_metadata(_ins_ai_next.selected))
 	return ai if not ai.is_empty() else null
 
 
@@ -1613,7 +1765,7 @@ func _refresh_ai_summary() -> void:
 	_ai_sum_list.visible = show
 	if not show or data == null or canvas == null:
 		return
-	var type_names := {"hold": "坚守原地", "advance": "向目标点移动", "turret": "炮台", "alert": "警戒"}
+	var type_names := {"hold": "坚守原地", "advance": "向目标点移动", "turret": "炮台", "alert": "警戒", "guard": "区间守卫"}
 	var rows := []          # [text, color, 子列表下标]
 	var configured := 0
 	var warn := 0
@@ -1643,6 +1795,23 @@ func _refresh_ai_summary() -> void:
 						detail += " · ⚠不可停留"
 						color = Color(1.0, 0.45, 0.4)
 						warn += 1
+			elif t == "guard":
+				# 区间守卫：区间两角点展示与校验（缺任一角 = 退化为炮台；角点越界标红）
+				var area: Variant = ai.get("area", null)
+				var av: Array = area if typeof(area) == TYPE_ARRAY and (area as Array).size() >= 4 else []
+				if av.is_empty() or int(av[0]) < 0 or int(av[1]) < 0 or int(av[2]) < 0 or int(av[3]) < 0:
+					detail += " · ⚠缺区间"
+					color = Color(1.0, 0.45, 0.4)
+					warn += 1
+				else:
+					detail += " · 区间(%d,%d)~(%d,%d)" % [int(av[0]), int(av[1]), int(av[2]), int(av[3])]
+					if not data.in_bounds(int(av[0]), int(av[1])) or not data.in_bounds(int(av[2]), int(av[3])):
+						detail += " · ⚠角点越界"
+						color = Color(1.0, 0.45, 0.4)
+						warn += 1
+				var nxt := str(ai.get("next", ""))
+				if nxt != "":
+					detail += " · 抵达后转%s" % type_names.get(nxt, nxt)
 			var turns := int(ai.get("turns", 0))
 			if turns > 0:
 				detail += " · %d回合" % turns
@@ -1679,10 +1848,14 @@ func _on_ai_sum_selected(idx: int) -> void:
 func _apply_inspector() -> void:
 	if _updating:
 		return
-	# 控件空值守卫：@tool 热重载后旧检查器信号仍可触发，此时成员变量已重置为 null
+	# 控件空值守卫：@tool 热重载后旧检查器信号仍可触发；旧成员保留引用、
+	# 当批新增成员为 null（2026-11-29 实报），AI 组按原子创建组整组判空
 	if _ins_x == null or _ins_y == null or _ins_size == null \
 			or _ins_team == null or _ins_character == null or _ins_level == null \
-			or _ins_dir == null or _ins_ref == null or _ins_ai_type == null:
+			or _ins_dir == null or _ins_ref == null \
+			or _ins_ai_x == null or _ins_ai_y == null or _ins_ai_x1 == null \
+			or _ins_ai_y1 == null or _ins_ai_x2 == null or _ins_ai_y2 == null \
+			or _ins_ai_next == null or _ins_ai_turns == null or _ins_ai_type == null:
 		return
 	var idx: int = canvas.selected_unit
 	if doc_type != "level" or data == null or idx < 0 or idx >= data.get_units().size():

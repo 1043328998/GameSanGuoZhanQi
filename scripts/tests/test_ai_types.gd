@@ -1,5 +1,5 @@
 extends SceneTree
-## 单角色 AI 类型测试（2026-11-26 AI 类型批次）：调度器 + 五种 ai_type 行为钉死。
+## 单角色 AI 类型测试（2026-11-26 AI 类型批次）：调度器 + 六种 ai_type 行为钉死。
 ## ① 炮台：射程内有目标 → 原地攻击（不挪窝）；射程外 → 原地待机不动
 ## ② 坚守：未到达 ai_point 前纯移动不主动出手（路人掉血=红）；到达后驻防 = 原地攻击
 ## ③ 前进：向 ai_point 推进且沿途能打就打（移动 + 攻击一回合内同时发生）
@@ -9,6 +9,10 @@ extends SceneTree
 ## ⑤ 到期降级：全局 turn_no 越过 start+turns → 自动转 default（全局回合计数，多动角色口径一致）
 ## ⑥ 配置透传：关卡 JSON "ai" 段（type/point/turns）经 UnitFactory.spawn 正确装配，
 ##    start_turn 缺省由 main._spawn_unit 落账为当前全局回合
+## ⑦ 区间守卫（2026-11-29）：全程不出指定矩形区间——区间内够得着就打（站位仍不越界）、
+##    够不着不回追（区间内朝中心巡逻）、区间未设置退化为炮台；ai.area 两角点配置透传；
+##    ⑦b 抵达切换：巡逻目的地 = 区间中心（场距 0）且配置 ai.next → 当回合一次性转该 AI
+##    （新 AI 下回合接管；next 消费清空），未配置 = 常驻守卫；ai.next 配置透传（缺省空串）
 ##
 ## 运行：godot --headless --path D:\game-01 -s res://scripts/tests/test_ai_types.gd
 
@@ -236,6 +240,121 @@ func _run() -> void:
 		and gm_u.ai_turns == 4, "配置透传：ai 段字段正确装配")
 	_check(gm_u != null and gm_u.ai_start_turn == m.game_manager.turn_no,
 		"配置透传：start_turn 缺省落账为当前全局回合（%d）" % (gm_u.ai_start_turn if gm_u != null else -1))
+	# ---- ⑦ 区间守卫：全程不出指定矩形区间（2026-11-29） ----
+	# 7a 区间内目标：够得着就打，站位仍不越界
+	var keeper := _mk("enemy", "守区", Vector2i(2, 2), 1)
+	keeper.move = 3
+	keeper.range = 1
+	keeper.atk = 10
+	keeper.ai_type = "guard"
+	keeper.ai_area_a = Vector2i(2, 2)
+	keeper.ai_area_b = Vector2i(6, 6)
+	var intruder := _mk("player", "闯入者", Vector2i(4, 4), 1)  # 区间 (2,2)~(6,6) 内
+	intruder.hp = 30
+	intruder.max_hp = 30
+	for u: Unit in [keeper, intruder]:
+		m.add_child(u)
+	_scene([keeper, intruder])
+	await m.ai.enemy_act(keeper)
+	_check(intruder.hp < 30, "守卫：区间内目标被攻击（闯入者 hp=%d/30）" % intruder.hp)
+	_check(keeper.anchor_cell().x >= 2 and keeper.anchor_cell().x <= 6 \
+		and keeper.anchor_cell().y >= 2 and keeper.anchor_cell().y <= 6,
+		"守卫：出手后站位不越界（停在 %s，区间 (2,2)~(6,6)）" % keeper.anchor_cell())
+	# 7b 区间外目标：不回追——只在区间内巡逻（朝中心），目标不掉血
+	var outsider := _mk("player", "区外人", Vector2i(14, 2), 1)  # 区间外远处
+	outsider.hp = 30
+	outsider.max_hp = 30
+	m.add_child(outsider)
+	_scene([keeper, outsider])
+	await m.ai.enemy_act(keeper)
+	_check(outsider.hp == 30, "守卫：区间外目标不追猎（区外人 hp=%d/30）" % outsider.hp)
+	_check(keeper.anchor_cell().x >= 2 and keeper.anchor_cell().x <= 6 \
+		and keeper.anchor_cell().y >= 2 and keeper.anchor_cell().y <= 6,
+		"守卫：巡逻也不越界（停在 %s）" % keeper.anchor_cell())
+	# 7c 退化：区间未设置（任一角缺省）→ 炮台（驻守出生位，原地攻击/待机）
+	var nozone := _mk("enemy", "无区守卫", Vector2i(10, 8), 1)
+	nozone.range = 1
+	nozone.atk = 10
+	nozone.ai_type = "guard"  # ai_area_a/b 出厂 (-1,-1) = 未设置
+	var near := _mk("player", "近靶", Vector2i(11, 8), 1)
+	near.hp = 30
+	near.max_hp = 30
+	for u: Unit in [nozone, near]:
+		m.add_child(u)
+	_scene([nozone, near])
+	await m.ai.enemy_act(nozone)
+	_check(nozone.anchor_cell() == Vector2i(10, 8) and near.hp < 30,
+		"守卫：无区间退化为炮台（原地 %s 攻击，近靶 hp=%d/30）" % [nozone.anchor_cell(), near.hp])
+	# 7d 配置透传：ai.area 两种载体（两点数组 / 平铺四元数组）正确装配
+	var gm_g1: Unit = m.gm_spawn_unit({"x": 1, "y": 2, "team": "enemy", "name": "GM区间守", "hp": 10,
+		"atk": 5, "move": 3, "range": 1,
+		"ai": {"type": "guard", "area": [[3, 3], [7, 7]]}})
+	_check(gm_g1 != null and gm_g1.ai_type == "guard" and gm_g1.ai_area_a == Vector2i(3, 3) \
+		and gm_g1.ai_area_b == Vector2i(7, 7), "守卫透传：area 两点数组装配（%s~%s）" % [
+		gm_g1.ai_area_a if gm_g1 != null else Vector2i(-9, -9), gm_g1.ai_area_b if gm_g1 != null else Vector2i(-9, -9)])
+	var gm_g2: Unit = m.gm_spawn_unit({"x": 1, "y": 3, "team": "enemy", "name": "GM区间守乙", "hp": 10,
+		"atk": 5, "move": 3, "range": 1,
+		"ai": {"type": "guard", "area": [1, 1, 5, 5]}})
+	_check(gm_g2 != null and gm_g2.ai_area_a == Vector2i(1, 1) and gm_g2.ai_area_b == Vector2i(5, 5),
+		"守卫透传：area 平铺四元数组装配")
+	# 7e 抵达切换（2026-11-29）：ai_next 配置后巡逻抵达区间中心 → 当回合落账转 AI，一次性消费
+	var march_keeper := _mk("enemy", "抵达守卫", Vector2i(4, 4), 1)  # 区间 (2,2)~(6,6) 中心 = (4,4)
+	march_keeper.move = 3
+	march_keeper.range = 1
+	march_keeper.atk = 10
+	march_keeper.ai_type = "guard"
+	march_keeper.ai_area_a = Vector2i(2, 2)
+	march_keeper.ai_area_b = Vector2i(6, 6)
+	march_keeper.ai_next = "turret"
+	m.add_child(march_keeper)
+	_scene([march_keeper])  # 场上无玩家单位 → 无目标 → 巡逻：已站中心 = 场距 0 → 抵达切换
+	await m.ai.enemy_act(march_keeper)
+	_check(march_keeper.ai_type == "turret" and march_keeper.ai_next == "",
+		"守卫：抵达中心一次性转 AI（type=%s next='%s'）" % [march_keeper.ai_type, march_keeper.ai_next])
+	# 7e-2 常驻守卫：无 ai_next，抵达中心也不切换（行为同旧，原地待机）
+	var stay_keeper := _mk("enemy", "常驻守卫", Vector2i(4, 4), 1)
+	stay_keeper.move = 3
+	stay_keeper.range = 1
+	stay_keeper.atk = 10
+	stay_keeper.ai_type = "guard"
+	stay_keeper.ai_area_a = Vector2i(2, 2)
+	stay_keeper.ai_area_b = Vector2i(6, 6)
+	m.add_child(stay_keeper)
+	_scene([stay_keeper])
+	await m.ai.enemy_act(stay_keeper)
+	_check(stay_keeper.ai_type == "guard" and stay_keeper.anchor_cell() == Vector2i(4, 4),
+		"守卫：未配置 next 常驻不切换（type=%s 停 %s）" % [stay_keeper.ai_type, stay_keeper.anchor_cell()])
+	# 7f 配置透传：ai.next 经 UnitFactory 装配；缺省 = 空串（常驻守卫）
+	var gm_g3: Unit = m.gm_spawn_unit({"x": 1, "y": 4, "team": "enemy", "name": "GM抵达守", "hp": 10,
+		"atk": 5, "move": 3, "range": 1,
+		"ai": {"type": "guard", "area": [1, 1, 5, 5], "next": "default"}})
+	_check(gm_g3 != null and gm_g3.ai_next == "default",
+		"守卫透传：next 装配（next='%s'）" % (gm_g3.ai_next if gm_g3 != null else "?"))
+	_check(gm_g2 != null and gm_g2.ai_next == "", "守卫透传：next 缺省 = 空串（常驻守卫）")
+	# 7g 区外进发（2026-11-30）：出生在区间外且一步进不去 → 逐回合朝最近区间格推进，
+	# 进区后正常守卫逻辑接管；进发途中不追猎/不出手
+	var far_keeper := _mk("enemy", "区外守卫", Vector2i(10, 4), 1)
+	far_keeper.move = 2
+	far_keeper.range = 1
+	far_keeper.atk = 10
+	far_keeper.ai_type = "guard"
+	far_keeper.ai_area_a = Vector2i(2, 2)
+	far_keeper.ai_area_b = Vector2i(6, 6)  # 最近区间格 (6,4)，距离 4 > move 2
+	var passer := _mk("player", "路人乙", Vector2i(10, 6), 1)  # 区外远处，考验"不追猎不出手"
+	passer.hp = 30
+	passer.max_hp = 30
+	for u: Unit in [far_keeper, passer]:
+		m.add_child(u)
+	_scene([far_keeper, passer])
+	await m.ai.enemy_act(far_keeper)
+	_check(far_keeper.anchor_cell() == Vector2i(8, 4) and passer.hp == 30,
+		"守卫：区外朝最近区间格进发（停 %s，路人 hp=%d/30 未被打）" % [far_keeper.anchor_cell(), passer.hp])
+	await m.ai.enemy_act(far_keeper)
+	_check(far_keeper.anchor_cell().x >= 2 and far_keeper.anchor_cell().x <= 6 \
+		and far_keeper.anchor_cell().y >= 2 and far_keeper.anchor_cell().y <= 6,
+		"守卫：进发两回合后进区（停 %s）" % far_keeper.anchor_cell())
+	_check(passer.hp == 30 and far_keeper.ai_type == "guard",
+		"守卫：进区接管正常逻辑（路人 hp=%d/30，type=%s）" % [passer.hp, far_keeper.ai_type])
 	print("")
 	if failures == 0:
 		print("单角色 AI 类型测试：全绿，%d 项通过" % checks)

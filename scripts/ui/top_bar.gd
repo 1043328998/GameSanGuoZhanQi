@@ -6,11 +6,13 @@ extends Node
 ## 上下文提示文案按 main.state 切换；完整操作帮助收进「?」弹层；GM 提示只在帮助弹层内（不对玩家常显）。
 ## 文案口径（批次⓪）：本文件全部玩家文本经 main.text_db 查询（key 见 data/texts.json ui.top_bar.*）。
 
+# 行动槽正方形大钮边长（1080p px；用户口径：240 方形大钮、无底图纯文字，层级压过抽屉——hud.LAYER_ACTION）
+const ACTION_SIZE := 240
+
 # 上下文提示 key（按 main.state 切换；文案在 texts.json ui.top_bar.hint.*）
 const HINT_KEY_IDLE := "ui.top_bar.hint.idle"
 const HINT_KEY_SELECTED := "ui.top_bar.hint.selected"
 const HINT_KEY_MOVING := "ui.top_bar.hint.moving"
-const HINT_KEY_COMMAND := "ui.top_bar.hint.command"
 const HELP_KEY := "ui.top_bar.help_text"
 
 var main: Main
@@ -18,17 +20,20 @@ var main: Main
 var hint_label: Label
 var objectives_button: Button  # 「目标」胜负条件二级窗口开关（2026-11-25：原左上目标卡收编至此）
 var end_turn_button: Button    # 主按钮（琥珀大色块，右下锚定，Enter 快捷）
+var action_button: Button      # 行动槽钮（2026-12-02 四期）：右下正方形大钮，与结束回合角位互斥——选中己方单位 = 待机，
+							   # 普攻目标态（含落位后，2026-12-03 修订）= 待机，技能/换位/辎重目标选择中 = 取消，
+							   # 查看敌人 = 留空；独占 action_layer（压抽屉）；模式由 main.action_slot_mode 驱动
 var menu_button: Button        # ⚙ 系统菜单入口（右上角）
 var help_button: Button        # 「?」完整操作帮助弹层入口
 var threat_button: Button      # 危险区开关（toggle：全体敌人移动∪攻击威胁并集，仅手动开关控制）
 var undo_button: Button        # 悔棋（2026-11-26：单击打开回溯面板——退一步/任选历史步同控件，Ctrl+Z 同出口；使能由 main._refresh_undo_button）
 var supply_button: Button      # 辎重（2026-11-26 批次②）：读数「辎重 v（+i）」+ 抽屉开关合一，仅辎重关可见
-var system_menu: PopupMenu     # 保存 / 读取 / 返回选关 / GM 面板
+var system_menu: PopupMenu     # 保存 / 读取 / 重新挑战 / 返回选关 / GM 面板
 var help_popup: PopupPanel
 var _hint_extra := ""          # 追加段：已保存时间 / 通关标记 / 读档失败提示（compose_hint 存入）
 
 
-func build(ui_layer: CanvasLayer) -> void:
+func build(ui_layer: CanvasLayer, action_layer: CanvasLayer) -> void:
 	var tr := main.text_db
 	# 上下文提示：左下角锚定（2026-11-25：正上方让位给回合计数，指引条挪到左下）
 	hint_label = Label.new()
@@ -61,6 +66,31 @@ func build(ui_layer: CanvasLayer) -> void:
 	end_turn_button.tooltip_text = tr.plain("ui.top_bar.end_turn.tooltip")
 	end_turn_button.pressed.connect(main._on_end_turn_pressed)
 	ui_layer.add_child(end_turn_button)
+
+	# 行动槽钮（2026-12-02 四期）：右下锚定 240² 正方形大钮（通用纯黑板底 + 文字黑描边，用户口径），
+	# 独占 action_layer（层 3 > 抽屉 popup 层 2）——选中单位时结束回合让位给本钮：SELECTED = 待机 /
+	# TARGETING = 普攻目标态待机（落位后收工口，2026-12-03）/ 其余目标态取消
+	action_button = Button.new()
+	action_button.add_theme_font_size_override("font_size", UITheme.SPX(44))
+	UITheme.light_button_font(action_button)
+	UITheme.apply_chrome(action_button)
+	# 底图 = 通用纯黑板（用户口径：黑底 + 文字深色描边；UITheme.black_panel_style 不查木框贴图）；
+	# 五态同板，悬停/按下/禁用只走 light_button_font 字色档；outline 给白字黑描边保亮图可读
+	var black_bg: StyleBox = UITheme.black_panel_style()
+	for state_key: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		action_button.add_theme_stylebox_override(state_key, black_bg)
+	action_button.add_theme_constant_override("outline_size", UITheme.SPX(6))
+	action_button.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
+	action_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	action_button.offset_left = -(27 + ACTION_SIZE)
+	action_button.offset_top = -(27 + ACTION_SIZE)
+	action_button.offset_right = -27
+	action_button.offset_bottom = -27
+	action_button.visible = false   # refresh_action_slot（main 每帧去重驱动）决定四态
+	action_button.pressed.connect(func() -> void:
+		if main != null:
+			main._on_action_slot_pressed())
+	action_layer.add_child(action_button)
 
 	# 悔棋按钮（2026-11-26）：结束回合主按钮左侧同排（右下锚定），Ctrl+Z 快捷键同出口；
 	# 使能 = 玩家回合 + 非 busy + 栈非空（main._refresh_undo_button 驱动）
@@ -145,6 +175,7 @@ func build(ui_layer: CanvasLayer) -> void:
 	system_menu = PopupMenu.new()
 	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.save"), 0)
 	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.load"), 1)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.retry"), 4)
 	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.back_select"), 3)
 	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.gm"), 2)
 	system_menu.id_pressed.connect(_on_system_menu_id_pressed)
@@ -167,13 +198,15 @@ func _on_menu_button_pressed() -> void:
 	system_menu.popup(Rect2i(int(gp.position.x), int(gp.position.y + gp.size.y + 7), 0, 0))
 
 
-## 系统菜单分派：保存 / 读取 / 返回选关 / GM 面板（保存与读取打开存档槽面板的对应模式）
+## 系统菜单分派：保存 / 读取 / 重新挑战 / 返回选关 / GM 面板（保存与读取打开存档槽面板的对应模式）
 func _on_system_menu_id_pressed(id: int) -> void:
 	match id:
 		0:
 			main.slots_panel.open_save()
 		1:
 			main.slots_panel.open_load()
+		4:
+			main._request_retry_level()  # 本关重开：二次确认后重载场景回布阵阶段（本菜单只发请求）
 		3:
 			main._request_return_to_level_select()  # 中局退出：二次确认后换场景（本菜单只发请求）
 		2:
@@ -220,9 +253,18 @@ func set_supply_visible(on: bool) -> void:
 		supply_button.visible = on
 
 
-func refresh_supply(value: int, income: int) -> void:
+## 辎重按钮读数刷新（supply_changed 驱动）；occupied = 上次边界占点产出（2026-11-29 辎重表现批次）：
+## >0 时读数拆为「+回合+占领」双段、tooltip 给出产出拆分与三态角标图例；0 = 无占点，保持原单段口径
+func refresh_supply(value: int, income: int, occupied := 0) -> void:
 	if supply_button != null and main != null:
-		supply_button.text = main.text_db.plain("ui.supply.button", {"v": value, "i": income})
+		if occupied > 0:
+			supply_button.text = main.text_db.plain("ui.supply.button.split",
+				{"v": value, "i": income, "o": occupied})
+			supply_button.tooltip_text = main.text_db.plain("ui.supply.button.tooltip.parts",
+				{"i": income, "o": occupied})
+		else:
+			supply_button.text = main.text_db.plain("ui.supply.button", {"v": value, "i": income})
+			supply_button.tooltip_text = main.text_db.plain("ui.supply.button.tooltip")
 
 
 func _on_supply_button_pressed() -> void:
@@ -249,12 +291,42 @@ func refresh_hint() -> void:
 			ctx = tr.plain(HINT_KEY_SELECTED)
 		Main.State.MOVING:
 			ctx = tr.plain(HINT_KEY_MOVING)
-		Main.State.COMMAND:
-			ctx = tr.plain(HINT_KEY_COMMAND)
 		Main.State.TARGETING:
-			ctx = tr.plain("ui.top_bar.hint.targeting.attack") if main.targeting_mode == "attack" \
-				else tr.plain("ui.top_bar.hint.targeting.skill")
+			if main.targeting_mode == "attack":
+				ctx = tr.plain("ui.top_bar.hint.targeting.attack")
+			elif main.targeting_mode == "skill_aoe_self":
+				# 自身技（列阵/紧急补给等非面积 buff/治疗，2026-12-02）：专属文案明确"还需一次
+				# 点击完成释放"，否则玩家不知道游戏正在等第二击（棋盘引导同链见 main self 分支）
+				ctx = tr.plain("ui.top_bar.hint.targeting.skill_self",
+					{"name": str(main.active_skill.get("name", ""))})
+			else:
+				ctx = tr.plain("ui.top_bar.hint.targeting.skill")
 	hint_label.text = ctx + _hint_extra
+
+
+# ---------------- 行动槽（2026-12-02 四期：右下主槽位单大按钮） ----------------
+
+## 行动槽四态刷新：END_TURN = 结束回合原位显示；STANDBY = 待机大钮（选中与普攻目标态/落位后，
+## 2026-12-03 同槽——使能 = main.can_standby_now，main 侧已并入模式键，传入即终态）；
+## CANCEL = 取消大钮（技能/换位/辎重目标态，动作与右键第一级同口径，见 main 契约）；
+## EMPTY（查看敌人）= 两钮全隐，槽位留空。底图 = 通用纯黑板（UITheme.black_panel_style），
+## 文字黑描边；悬停/按下/禁用反馈走 light_button_font 字色档
+func refresh_action_slot(mode: int, standby_enabled := false) -> void:
+	if action_button == null or end_turn_button == null or main == null:
+		return
+	end_turn_button.visible = (mode == Main.ActionSlot.END_TURN)
+	action_button.visible = mode == Main.ActionSlot.STANDBY or mode == Main.ActionSlot.CANCEL
+	if not action_button.visible:
+		return
+	var tr := main.text_db
+	if mode == Main.ActionSlot.STANDBY:
+		action_button.text = tr.plain("command.wait")
+		action_button.tooltip_text = tr.plain("ui.top_bar.action.standby.tooltip")
+		action_button.disabled = not standby_enabled
+	else:
+		action_button.text = tr.plain("command.cancel_target")
+		action_button.tooltip_text = tr.plain("ui.top_bar.action.cancel.tooltip")
+		action_button.disabled = false
 
 
 ## 回合指示（2026-11-08 起）：已整合进 ObjectiveHud 左上角目标卡首行，

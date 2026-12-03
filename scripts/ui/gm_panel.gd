@@ -7,6 +7,7 @@ extends Node
 
 var main: Main
 var placing := false          # 点棋盘放置模式：下一次棋盘左键落子，右键取消
+var killing := false          # 点棋盘击杀模式：下一次棋盘左键无条件致死该格单位，右键取消
 
 var ui_layer: CanvasLayer
 var panel: PanelContainer
@@ -16,6 +17,7 @@ var team_option: OptionButton
 var level_spin: SpinBox
 var msg_label: Label
 var place_button: Button
+var kill_button: Button
 
 var _level_paths: Array[String] = []
 var _class_ids: Array[String] = []
@@ -113,6 +115,18 @@ func build() -> void:
 	auto_button.pressed.connect(_on_place_auto)
 	vbox.add_child(auto_button)
 
+	# ---- 击杀调试 ----
+	var sec_kill := Label.new()
+	sec_kill.text = "— 击杀调试 —"
+	sec_kill.add_theme_font_size_override("font_size", UITheme.SPX(12))
+	sec_kill.add_theme_color_override("font_color", Color(0.7, 0.75, 0.7))
+	vbox.add_child(sec_kill)
+
+	kill_button = Button.new()
+	kill_button.text = "点棋盘击杀"
+	kill_button.pressed.connect(_on_kill_click)
+	vbox.add_child(kill_button)
+
 	# ---- 辎重系统（批次① GM 调试） ----
 	var sec3 := Label.new()
 	sec3.text = "— 辎重系统 —"
@@ -142,6 +156,7 @@ func toggle() -> void:
 	panel.visible = not panel.visible
 	if not panel.visible:
 		cancel_placing()
+		cancel_killing()
 
 
 ## 选中项与当前关卡同步 + 按钮标签刷新（main 在 level_path 确定后调用；
@@ -173,11 +188,37 @@ func place_at_mouse() -> void:
 	spawn_at(cell)
 
 
+## GM 击杀模式的棋盘左键入口（main._handle_left_click 分派进来）：
+## 取鼠标所在格上的单位无条件致死（空格/界外点击保持击杀模式等待并提示）
+func kill_at_mouse() -> void:
+	if not _spawn_guard():
+		cancel_killing()
+		return
+	var cell: Vector2i = main.board.world_to_grid(main.get_global_mouse_position())
+	if not main.board.is_in_bounds(cell):
+		return
+	var u: Unit = Rules.unit_at(cell, main.units)
+	if u == null or u.dying:
+		_message("(%d,%d) 上没有可击杀的单位" % [cell.x, cell.y])
+		return
+	var uname := u.unit_name
+	if await main.gm_kill_unit_at(cell):
+		cancel_killing()
+		_message("已击杀 %s @(%d,%d)" % [uname, cell.x, cell.y])
+
+
 ## 退出放置模式（右键取消 / 关面板时调用）
 func cancel_placing() -> void:
 	placing = false
 	if place_button != null:
 		place_button.text = "点棋盘放置"
+
+
+## 退出击杀模式（右键取消 / 关面板时调用）
+func cancel_killing() -> void:
+	killing = false
+	if kill_button != null:
+		kill_button.text = "点棋盘击杀"
 
 
 func _message(text: String) -> void:
@@ -219,7 +260,22 @@ func _on_place_click() -> void:
 		return
 	placing = not placing
 	place_button.text = "取消放置" if placing else "点棋盘放置"
+	if placing:
+		cancel_killing()
 	_message("点击棋盘空格放置，右键取消" if placing else "")
+
+
+## "点棋盘击杀"：进入/退出击杀模式，真正落刀经 kill_at_mouse → main.gm_kill_unit_at
+func _on_kill_click() -> void:
+	if not _spawn_guard():
+		return
+	killing = not killing
+	kill_button.text = "取消击杀" if killing else "点棋盘击杀"
+	if killing:
+		cancel_placing()
+		_message("点击棋盘上的单位直接击杀，右键取消")
+	else:
+		_message("")
 
 
 ## 自动找空位：行优先扫描第一个 1×1 合法出生格

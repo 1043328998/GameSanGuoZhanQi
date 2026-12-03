@@ -23,6 +23,8 @@
   .tool-btn.active { background: #3e5c3a; color: #fff; border-color: #3e5c3a; }
   .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
   #canvas { border: 1px solid #aab8a0; background: #9ec878; cursor: crosshair; display: block; }
+  #status-bar { margin-top: 6px; font-size: 12px; color: #555; background: #fff; border: 1px solid #cdd6c2; border-radius: 4px; padding: 4px 8px; min-height: 24px; line-height: 1.5; }
+  #status-bar b { color: #3e5c3a; }
   .prop-row { margin-bottom: 8px; font-size: 13px; }
   .prop-row label { display: inline-block; width: 62px; }
   .prop-row input { width: 90px; padding: 3px 6px; }
@@ -45,7 +47,7 @@
 <header>
   <h1>战棋原型 · 关卡编辑器（Godot 4.7 用）</h1>
   <div class="tip">
-    操作说明：左侧选择工具后，在棋盘上<b>点击/拖动绘制地形</b>（地形笔刷可配高度 Ⅰ~Ⅳ，导出为 "forest#3" 格式）；
+    操作说明：棋盘上方与左侧为<b>坐标标尺</b>（0 起算，与导出 JSON 的 x, y 一致），悬停任意格可在下方状态栏查看坐标/地形/单位，画布上同步高亮；左侧选择工具后，在棋盘上<b>点击/拖动绘制地形</b>（地形笔刷可配高度 Ⅰ~Ⅳ，导出为 "forest#3" 格式）；
     选择“玩家单位/敌人单位”后先设<b>新单位体型</b>，在空格上<b>单击放置</b>（2×2/3×3 以点击格为左上角锚点向右下扩展，越界或与已有单位重叠会拒绝放置）；
     <b>再次点击已放置的单位</b>可在右侧面板编辑名称/<b>锚点ID</b>/HP/移动力/攻击力/防御力/攻击距离/体型，或删除（锚点ID = 仅本关生效的定位标识，供胜利条件与事件引用，画布上以金字显示）；
     右下「<b>胜利条件</b>」面板可配置胜利类型（全灭敌人 / 击杀锚点单位 / 坚守 N 回合）与胜利文案。
@@ -91,6 +93,7 @@
 
   <div>
     <canvas id="canvas"></canvas>
+    <div id="status-bar">将鼠标移到棋盘上查看单元格坐标（与导出 JSON 一致：0 起算的 x, y，x = 列向右，y = 行向下）。</div>
   </div>
 
   <div class="right-col">
@@ -99,6 +102,7 @@
       <div id="prop-empty" class="empty">未选中单位。<br>点击棋盘上已放置的单位进行编辑。</div>
       <div id="prop-form" style="display:none">
         <div class="prop-row"><label>阵营</label><input id="p-team" disabled></div>
+        <div class="prop-row" title="锚点格坐标（footprint 左上角），与导出 JSON 的 x, y 一致（0 起算）"><label>位置</label><input id="p-pos" disabled></div>
         <div class="prop-row"><label>名称</label><input id="p-name"></div>
         <div class="prop-row" title="仅本关生效的定位 ID（objectives v2）：供击杀目标等胜利条件引用；字母/数字/下划线，关卡内唯一，留空 = 普通单位"><label>锚点ID</label><input id="p-ref" placeholder="留空=无"></div>
         <div class="prop-row"><label>HP</label><input id="p-hp" type="number" min="1"></div>
@@ -147,6 +151,8 @@
   // ---------- 常量 ----------
   var CELL = 40;               // 画布显示用的格子像素（导出的 cell_size 固定 64）
   var EXPORT_CELL_SIZE = 64;
+  var LABEL_X = 30;            // 左侧行号标尺宽度（像素），棋盘原点偏移
+  var LABEL_Y = 20;            // 顶部列号标尺高度（像素），棋盘原点偏移
   var COLORS = {
     plain: "#9ec878",
     obstacle: "#525258",
@@ -179,8 +185,8 @@
     { id: "huge_wave", name: "巨浪", type: "active", mp_cost: 4, desc: "对面向直线5×3范围内敌方造成【/攻击60%/】点伤害并击退2格" },
     { id: "emergency_supply", name: "紧急补给", type: "active", mp_cost: 0, desc: "消耗自身全部 MP，恢复等量 HP" },
     { id: "supply_pack", name: "补给", type: "active", mp_cost: 4, desc: "恢复友方【/攻击+2/】点生命" },
-    { id: "sinister_scheme", name: "恶计", type: "active", mp_cost: 4, desc: "目标获得【虚弱】1回合（攻击-1）" },
-    { id: "charged_shot", name: "蓄力一击", type: "active", mp_cost: 2, desc: "对射程内敌方造成【6-防御】点伤害（镂空射程；单体技能触发反击）" },
+    { id: "sinister_scheme", name: "恶计", type: "active", mp_cost: 4, desc: "目标获得【虚弱】1回合（攻击-2）" },
+    { id: "charged_shot", name: "蓄力一击", type: "active", mp_cost: 3, desc: "对射程内敌方造成【6】点伤害（计算目标防御；镂空射程；单体技能触发反击）" },
     { id: "displacement", name: "移形换位", type: "active", mp_cost: 4, desc: "与菱形2格内任一单位（不分敌我）交换位置，自身恢复【2】点HP" },
     { id: "breakthrough_dash", name: "突破", type: "active", mp_cost: 4, desc: "沿面向突刺5格：穿越的所有单位受到【/攻击-1/】点伤害（不分敌我），停在最后空格" },
     { id: "pierce", name: "对穿", type: "active", mp_cost: 4, desc: "对面向直线2格内敌方造成【/攻击/】点伤害，之后每个单位伤害-1（最低为0）" },
@@ -235,24 +241,25 @@
 
   // ---------- 渲染 ----------
   function resizeCanvas() {
-    canvas.width = gridW * CELL;
-    canvas.height = gridH * CELL;
+    canvas.width = LABEL_X + gridW * CELL;
+    canvas.height = LABEL_Y + gridH * CELL;
   }
 
   function draw() {
+    var ox = LABEL_X, oy = LABEL_Y;   // 棋盘原点：左上让位给坐标标尺
     // 地形（含高度叠加与角标：terrains 值可能是 "forest#3"）
     for (var y = 0; y < gridH; y++) {
       for (var x = 0; x < gridW; x++) {
         var parsed = parseTerrain(terrains[key(x, y)] || "plain");
         ctx.fillStyle = COLORS[parsed.t] || "#8a8a7a";   // 未知地貌 id（配置表新增）灰底回退
-        ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+        ctx.fillRect(ox + x * CELL, oy + y * CELL, CELL, CELL);
         if (parsed.h > 1) {
           ctx.fillStyle = HEIGHT_TINT[parsed.h];          // 高度色阶叠加层
-          ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+          ctx.fillRect(ox + x * CELL, oy + y * CELL, CELL, CELL);
           ctx.fillStyle = "rgba(255,255,255,0.9)";        // 右上角罗马数字角标（Ⅰ 不显示）
           ctx.font = "bold 12px Microsoft YaHei, sans-serif";
           ctx.textAlign = "right";
-          ctx.fillText(ROMAN[parsed.h], x * CELL + CELL - 3, y * CELL + 13);
+          ctx.fillText(ROMAN[parsed.h], ox + x * CELL + CELL - 3, oy + y * CELL + 13);
         }
       }
     }
@@ -260,39 +267,64 @@
     ctx.strokeStyle = COLORS.gridLine;
     ctx.lineWidth = 1;
     for (var i = 0; i <= gridW; i++) {
-      ctx.beginPath(); ctx.moveTo(i * CELL + 0.5, 0); ctx.lineTo(i * CELL + 0.5, canvas.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ox + i * CELL + 0.5, oy); ctx.lineTo(ox + i * CELL + 0.5, oy + gridH * CELL); ctx.stroke();
     }
     for (var j = 0; j <= gridH; j++) {
-      ctx.beginPath(); ctx.moveTo(0, j * CELL + 0.5); ctx.lineTo(canvas.width, j * CELL + 0.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ox, oy + j * CELL + 0.5); ctx.lineTo(ox + gridW * CELL, oy + j * CELL + 0.5); ctx.stroke();
+    }
+    // 悬停格高亮（白填充 + 亮绿描边，便于对准坐标）
+    if (hoverCell) {
+      ctx.fillStyle = "rgba(255,255,255,0.18)";
+      ctx.fillRect(ox + hoverCell.x * CELL, oy + hoverCell.y * CELL, CELL, CELL);
+      ctx.strokeStyle = "rgba(255,255,255,0.95)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ox + hoverCell.x * CELL + 1, oy + hoverCell.y * CELL + 1, CELL - 2, CELL - 2);
     }
     // 单位（色块随体型铺满 footprint；选中单位画黄色外轮廓，未选中的大单位画半透明 footprint 轮廓）
     units.forEach(function (u) {
       var us = u.size || 1;
-      var px = u.x * CELL + 3, py = u.y * CELL + 3, s = CELL * us - 6;
+      var px = ox + u.x * CELL + 3, py = oy + u.y * CELL + 3, s = CELL * us - 6;
       ctx.fillStyle = COLORS[u.team];
       ctx.fillRect(px, py, s, s);
       if (u.id === selectedUnitId) {
         ctx.strokeStyle = COLORS.selected;
         ctx.lineWidth = 3;
-        ctx.strokeRect(u.x * CELL + 1.5, u.y * CELL + 1.5, CELL * us - 3, CELL * us - 3);
+        ctx.strokeRect(ox + u.x * CELL + 1.5, oy + u.y * CELL + 1.5, CELL * us - 3, CELL * us - 3);
       } else if (us > 1) {
         ctx.strokeStyle = COLORS.footprint;
         ctx.lineWidth = 2;
-        ctx.strokeRect(u.x * CELL + 1.5, u.y * CELL + 1.5, CELL * us - 3, CELL * us - 3);
+        ctx.strokeRect(ox + u.x * CELL + 1.5, oy + u.y * CELL + 1.5, CELL * us - 3, CELL * us - 3);
       }
       ctx.fillStyle = "#fff";
       ctx.font = "bold 11px Microsoft YaHei, sans-serif";
       ctx.textAlign = "center";
-      var cx = u.x * CELL + CELL * us / 2, cy = u.y * CELL + CELL * us / 2;
+      var cx = ox + u.x * CELL + CELL * us / 2, cy = oy + u.y * CELL + CELL * us / 2;
       ctx.fillText(u.name + (us > 1 ? " " + us + "×" + us : ""), cx, cy - 2);
       ctx.fillText("HP" + u.hp, cx, cy + 11);
       // 锚点ID 标记：有 ref 的单位在块下方画金字（与胜利条件 kill_units 联动的定位标识）
       if (u.ref) {
         ctx.fillStyle = "#ffe14d";
         ctx.font = "9px Microsoft YaHei, sans-serif";
-        ctx.fillText("⚓" + u.ref, cx, u.y * CELL + CELL * us - 4);
+        ctx.fillText("⚓" + u.ref, cx, oy + u.y * CELL + CELL * us - 4);
       }
     });
+    // 坐标标尺：顶部列号（x）+ 左侧行号（y），与导出 JSON 一致 0 起算；悬停列/行高亮
+    ctx.fillStyle = "#f2f5ea";
+    ctx.fillRect(0, 0, canvas.width, LABEL_Y);
+    ctx.fillRect(0, 0, LABEL_X, canvas.height);
+    ctx.fillStyle = "#7a8a70";
+    ctx.fillRect(LABEL_X - 1, 0, 1, LABEL_Y);       // 标尺与棋盘间的分隔线
+    ctx.fillRect(0, LABEL_Y - 1, LABEL_X, 1);
+    ctx.font = "10px Microsoft YaHei, sans-serif";
+    ctx.textAlign = "center";
+    for (var lx = 0; lx < gridW; lx++) {
+      ctx.fillStyle = (hoverCell && hoverCell.x === lx) ? "#3e5c3a" : "#66755c";
+      ctx.fillText(String(lx), ox + lx * CELL + CELL / 2, LABEL_Y - 6);
+    }
+    for (var ly = 0; ly < gridH; ly++) {
+      ctx.fillStyle = (hoverCell && hoverCell.y === ly) ? "#3e5c3a" : "#66755c";
+      ctx.fillText(String(ly), LABEL_X / 2, oy + ly * CELL + CELL / 2 + 3);
+    }
   }
 
   // 解析 terrains 值："forest#3" -> {t:"forest", h:3}；对象覆盖形式取 terrain/height 展示；
@@ -385,12 +417,44 @@
   }
 
   // ---------- 画布事件 ----------
+  var hoverCell = null;        // 悬停格 {x,y}（高亮 + 状态栏坐标）
+  var statusBar = document.getElementById("status-bar");
+  // 地貌中文名（状态栏展示用；未知 id 回退显示原文）
+  var TERRAIN_NAMES = { plain: "平地", obstacle: "障碍", forest: "森林" };
+
   function eventCell(e) {
     var rect = canvas.getBoundingClientRect();
-    var x = Math.floor((e.clientX - rect.left) / CELL);
-    var y = Math.floor((e.clientY - rect.top) / CELL);
+    var x = Math.floor((e.clientX - rect.left - LABEL_X) / CELL);
+    var y = Math.floor((e.clientY - rect.top - LABEL_Y) / CELL);
     if (x < 0 || y < 0 || x >= gridW || y >= gridH) return null;
     return { x: x, y: y };
+  }
+
+  // 状态栏：坐标 + 地貌/高度 + 悬停单位信息（与导出 JSON 同口径：0 起算 x,y）
+  function updateStatus(c) {
+    if (!c) {
+      statusBar.textContent = "将鼠标移到棋盘上查看单元格坐标（与导出 JSON 一致：0 起算的 x, y，x = 列向右，y = 行向下）。";
+      return;
+    }
+    var parts = ["光标：<b>(" + c.x + ", " + c.y + ")</b>"];
+    var parsed = parseTerrain(terrains[key(c.x, c.y)] || "plain");
+    var tname = TERRAIN_NAMES[parsed.t] || parsed.t;
+    parts.push("地形：" + tname + (parsed.h > 1 ? " 高度" + ROMAN[parsed.h] : ""));
+    var u = unitAt(c.x, c.y);
+    if (u) {
+      var us = u.size || 1;
+      parts.push("单位：[" + (u.team === "player" ? "我" : "敌") + "] " + u.name +
+        "（锚点 (" + u.x + ", " + u.y + ")" + (us > 1 ? "，" + us + "×" + us : "") +
+        (u.ref ? "，⚓" + u.ref : "") + "）");
+    }
+    statusBar.innerHTML = parts.join("　｜　");
+  }
+
+  function setHover(c) {
+    var changed = (c === null) !== (hoverCell === null) ||
+      (c && hoverCell && (c.x !== hoverCell.x || c.y !== hoverCell.y));
+    hoverCell = c;
+    if (changed) redraw();   // 仅在跨格时重绘，避免无谓开销
   }
 
   canvas.addEventListener("mousedown", function (e) {
@@ -411,9 +475,15 @@
   });
 
   canvas.addEventListener("mousemove", function (e) {
-    if (!painting) return;
     var c = eventCell(e);
-    if (c) paintTerrain(c.x, c.y);
+    setHover(c);
+    updateStatus(c);
+    if (painting && c) paintTerrain(c.x, c.y);
+  });
+
+  canvas.addEventListener("mouseleave", function () {
+    setHover(null);
+    updateStatus(null);
   });
 
   document.addEventListener("mouseup", function () { painting = false; });
@@ -433,6 +503,7 @@
   var propForm = document.getElementById("prop-form");
   var fields = {
     team: document.getElementById("p-team"),
+    pos: document.getElementById("p-pos"),
     name: document.getElementById("p-name"),
     ref: document.getElementById("p-ref"),
     hp: document.getElementById("p-hp"),
@@ -508,6 +579,8 @@
       propEmpty.style.display = "none";
       propForm.style.display = "";
       fields.team.value = u.team === "player" ? "玩家" : "敌人";
+      var us0 = u.size || 1;
+      fields.pos.value = u.x + ", " + u.y + "（" + us0 + "×" + us0 + " 锚点格）";
       fields.name.value = u.name;
       fields.ref.value = u.ref || "";
       validateRefInput();   // 回显时刷新锚点ID 校验态（重复/非法红框）

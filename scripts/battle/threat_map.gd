@@ -2,7 +2,8 @@ class_name ThreatMap
 extends Node
 ## 威胁范围统一出口（2026-11-01，敌情可视化两件套——点看敌人范围 / 危险区——共用的计算层）。
 ## 口径与 AI 决策完全同源，禁止另算（rules.gd / targeting.gd 同原则）：
-## - 移动范围 = GridBoard.bfs_landing_map（与 ai_controller 同一实现，双占位集语义不变）
+## - 移动范围 = GridBoard.bfs_landing_map（与 ai_controller 同一实现，双占位集语义不变；
+##   移动力统一走 eff_move() 修正出口，禁裸读 move——迟滞/振奋/疑兵等 buff 必须反映到点看/危险区）
 ## - 有效射程 eff_range = 普攻 range 与"当前可用的主动单体伤害技"射程取 max
 ##   （ai_controller enemy_act ②.5 机会攻击的同一条公式，已重构为共用本类 eff_range_of）
 ## 不含 AOE 技能的落点威胁（AI 的 aoe 评估是独立分支，v1 危险区不做 aoe 口径，见手册）。
@@ -36,7 +37,7 @@ func eff_range_of(u: Unit) -> int:
 ##   （targeting.compute_attackable 同口径，射程参数传入 eff_range 覆盖普攻 range）
 func for_unit(u: Unit) -> Dictionary:
 	var eff := eff_range_of(u)
-	var landing := board.bfs_landing_map(board.world_to_grid(u.position), u.move, u.size,
+	var landing := board.bfs_landing_map(board.world_to_grid(u.position), u.eff_move(), u.size,
 		Rules.path_blocked(u, units), Rules.land_blocked(u, units))
 	var attack := {}
 	for a: Vector2i in landing:
@@ -47,6 +48,22 @@ func for_unit(u: Unit) -> Dictionary:
 	landing_only.erase(board.world_to_grid(u.position))
 	var targets: Dictionary = targeting.compute_attackable(u, landing_only, eff)
 	return {"eff_range": eff, "landing": landing, "attack": attack, "targets": targets}
+
+
+## guard 守卫区间格集（查看敌人叠加层用，2026-11-29）：两角点归一化、含端点、越界裁剪——
+## 与 ai_controller._ai_zone / 编辑器画布琥珀矩形同一口径；任一角未设置 → 空集（退化炮台无可视化对象）
+func guard_zone(u: Unit) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if u.ai_area_a.x < 0 or u.ai_area_a.y < 0 or u.ai_area_b.x < 0 or u.ai_area_b.y < 0:
+		return out
+	var x1 := clampi(mini(u.ai_area_a.x, u.ai_area_b.x), 0, board.grid_width - 1)
+	var y1 := clampi(mini(u.ai_area_a.y, u.ai_area_b.y), 0, board.grid_height - 1)
+	var x2 := clampi(maxi(u.ai_area_a.x, u.ai_area_b.x), 0, board.grid_width - 1)
+	var y2 := clampi(maxi(u.ai_area_a.y, u.ai_area_b.y), 0, board.grid_height - 1)
+	for y in range(y1, y2 + 1):
+		for x in range(x1, x2 + 1):
+			out.append(Vector2i(x, y))
+	return out
 
 
 ## 全体威胁并集（危险区用）：指定队伍每个存活单位跑 for_unit，取并集。

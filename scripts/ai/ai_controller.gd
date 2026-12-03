@@ -45,6 +45,11 @@ func run_enemy_turn() -> void:
 			continue
 		await main.focus_camera_on(enemy)  # 镜头跟随：行动前平移到该敌人（视野内则不动），看不到行动的问题
 		await enemy_act(enemy)
+		if main.event_runner != null and not main.event_runner.is_idle():
+			# 到格触发（拍板⑦：行动后判定）：纯移动/原地待机的抵达判定已在行动末尾 upkeep 入队，
+			# 于此步间安全序列点播出（出手分支由 main._finish_action 的 drain 播完，此处空转不进来）
+			await main.event_runner.drain()
+		main._refresh_capture_point_marks()  # 2026-12-01 拍板⑥：敌方到点即时夺取/摘除（refresh 内联持有结算）
 		if main.game_manager.game_over:
 			return
 	# 敌人回合结束：清集火目标（生命周期 = 本回合）
@@ -113,6 +118,16 @@ func enemy_target_score(enemy: Unit, u: Unit) -> float:
 	return score
 
 
+## ②.5 共用：本回合移动后是否够得着目标（可达集中存在能命中目标的锚点格）。
+## 射程形状感知（cross 打不到斜向 / hollow 贴脸死角都算够不着），与 ④ 落点评分同一 can_hit_unit_at 口径
+func _can_reach_after_move(dist_map: Dictionary, enemy: Unit, target: Unit, eff_range: int) -> bool:
+	for c: Vector2i in dist_map:
+		if targeting.can_hit_unit_at(c, enemy.size, eff_range, enemy.range_pattern, target):
+			return true
+	return false
+
+
+
 ## BFS 落点可达表（带步数）走棋盘统一出口 GridBoard.bfs_landing_map（2026-10-29 起本模块不再自带实现）：
 ## path_blocked = 敌方占位（穿越禁）；land_blocked = 全部单位占位（仅禁落点）；返回 锚点->步数（AI 落点评分用）
 
@@ -126,6 +141,15 @@ func adjacent_player_count(cell: Vector2i) -> int:
 		if u != null and is_instance_valid(u) and u.hp > 0 and u.team == TEAM_PLAYER:
 			count += 1
 	return count
+
+
+## 锚点 footprint 是否覆盖任一可夺取辎重点格（拍板⑤ 敌方 AI 占领权重用，与占点判定同 footprint 口径）
+func _covers_capture_point(anchor: Vector2i, usz: int, point_cells: Dictionary) -> bool:
+	for dy in range(usz):
+		for dx in range(usz):
+			if point_cells.has(Vector2i(anchor.x + dx, anchor.y + dy)):
+				return true
+	return false
 
 
 ## 到期降级全场结算（2026-11-28 实报修复）：ai_turns > 0 且全局回合数越过 start+turns → 转 default。
@@ -143,7 +167,7 @@ func expire_turn_limited() -> void:
 ## ① 到期降级：ai_turns > 0 且全局回合数越过 start+turns → 自动转 default（判定本体 = expire_turn_limited，
 ##    敌方回合开始已全场结算；此处单点复检兜底直调入口）
 ## ② 警戒触发：alert 在自己回合开始时查危险区，有存活玩家单位停留 → 永久转 default，本回合立即按默认行动
-## 之后按 ai_type 分派：default 走原评分管线（enemy_act_default），turret/hold/advance 为新增分支
+## 之后按 ai_type 分派：default 走原评分管线（enemy_act_default），turret/hold/advance/guard 为新增分支
 func enemy_act(enemy: Unit) -> void:
 	if enemy.ai_turns > 0 and main.game_manager.turn_no >= enemy.ai_start_turn + enemy.ai_turns:
 		enemy.ai_type = "default"
@@ -156,6 +180,8 @@ func enemy_act(enemy: Unit) -> void:
 			await enemy_act_hold(enemy)
 		"advance":
 			await enemy_act_advance(enemy)
+		"guard":
+			await enemy_act_guard(enemy)
 		"alert":
 			main.action_end_upkeep(enemy)  # 未触发：潜伏不动（upkeep 照算：DoT/医师光环）
 		_:
@@ -249,6 +275,134 @@ func enemy_act_advance(enemy: Unit) -> void:
 	main.action_end_upkeep(enemy)
 
 
+## 区间守卫（guard，2026-11-29）：全程不离开指定矩形单元格区间——
+## ① 可达落点集（BFS）过滤为"footprint 完全落在区间内"的锚点格（含自身占格）；
+## ①b 过滤后为空（单位在区间外且一步进不去）→ 朝最近区间格进发一回合直至进区，不回追不出手；
+## ② 区间内（移动后）够得着的玩家单位 → 区间内按落点评分（够得着/地貌/邻敌/步数）选点移动并出手；
+##    够不着任何目标 → 不回追：区间内朝区间中心巡逻一步（受限可达集内取场距最小者，
+##    同 enemy_move_toward_point 思路；中心不可达/已在最优则原地待机）；
+## ③b 抵达切换（2026-11-29）：本回合巡逻目的地场距 = 0（即区间中心格）且配置了 ai_next
+##    → 落位后一次性转为该 AI，本回合收尾（新 AI 下回合接管，不当回合二次行动）；ai_next 消费清空
+## 区间未设置（任一角点缺省）→ 退化为炮台（驻守出生位，与 hold 无点退化同口径）
+func enemy_act_guard(enemy: Unit) -> void:
+	var zone := _ai_zone(enemy)
+	if zone.size == Vector2i.ZERO:
+		await enemy_act_turret(enemy)
+		return
+	var enemy_cell := board.world_to_grid(enemy.position)
+	var dist_map := board.bfs_landing_map(enemy_cell, enemy.eff_move(), enemy.size,
+		Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
+	# ① 区间过滤：footprint 完全落在区间内才保留（守卫 = 格子都不越界，不只是锚点）
+	for c: Vector2i in dist_map.keys():
+		if not _footprint_in_zone(c, enemy.size, zone):
+			dist_map.erase(c)
+	if dist_map.is_empty():
+		# ---- ①b 区外进发（2026-11-30）：过滤后为空 = 本回合一步都迈不进区间（出生/被位移在
+		# 区间外且距离超一回合移动力）→ 不原地傻站：朝最近的区间格推进一回合（引导场移动件与
+		# patrol 同思路，不回追敌人、不出手——进区前的唯一任务就是进区；区间整体被地形封闭时
+		# 同样尽量靠近，同 enemy_move_toward_point 曼哈顿兜底口径）。进入区间内后正常守卫逻辑接管
+		await enemy_move_toward_point(enemy, _nearest_zone_cell(enemy_cell, zone))
+		main.action_end_upkeep(enemy)  # 纯移动回合：补未出手 upkeep
+		return
+	# ---- ② 目标：区间内移动后够得着的玩家单位中取评分最高者（够不着的直接跳过，不回追） ----
+	const CELL_CAN_HIT := 40.0
+	const CELL_FOREST := 12.0
+	const CELL_ADJ_PENALTY := 2.0
+	const CELL_STEP := 0.2
+	var can_hit_bonus := w("can_hit_bonus", CELL_CAN_HIT)
+	var forest_bonus := w("forest_bonus", CELL_FOREST)
+	var adj_penalty := w("adj_penalty", CELL_ADJ_PENALTY)
+	var step_cost := w("step_cost", CELL_STEP)
+	var eff_range: int = main.threat_map.eff_range_of(enemy)
+	var guard_target: Unit = null
+	var guard_score := -1e9
+	for u: Unit in main.units:
+		if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:  # 尸体不评分
+			continue
+		var reachable := false
+		for c: Vector2i in dist_map:
+			if targeting.can_hit_unit_at(c, enemy.size, eff_range, enemy.range_pattern, u):
+				reachable = true
+				break
+		if not reachable:
+			continue  # 区间内无论如何够不着：守卫不越界追猎
+		var s: float = enemy_target_score(enemy, u)
+		if s > guard_score:
+			guard_score = s
+			guard_target = u
+	if guard_target == null:
+		# ---- ③ 巡逻：朝区间中心推进一个回合（不回追区外目标） ----
+		var center := zone.position + zone.size / 2  # 区间几何中心格（偶数边长取上半侧，确定性）
+		var field := board.bfs_distance_field([center], enemy.size)
+		var best_cell := enemy_cell if dist_map.has(enemy_cell) else (dist_map.keys()[0] as Vector2i)
+		var best_field: int = int(field.get(best_cell, 1 << 30))
+		for c: Vector2i in dist_map:
+			var fd: int = int(field.get(c, 1 << 30))
+			if fd < best_field or (fd == best_field and dist_map[c] < dist_map.get(best_cell, 1 << 30)):
+				best_field = fd
+				best_cell = c
+		# ③b 抵达切换：本回合目的地即区间中心（场距 0）且配置了 ai_next = 巡逻抵达——
+		# 落位后一次性转 ai_next（新 AI 下回合接管：本回合已耗移动段，不当回合二次行动）；
+		# ai_next 消费清空防自环；中心不可达（场距哨兵）/未配置 → 常驻守卫，行为同旧
+		var arriving := enemy.ai_next != "" and best_field == 0
+		await enemy_move_to(enemy, best_cell)
+		if arriving and is_instance_valid(enemy):
+			enemy.ai_type = enemy.ai_next
+			enemy.ai_next = ""
+		main.action_end_upkeep(enemy)  # 纯移动/原地待机回合：补未出手 upkeep
+		return
+	# ---- ② 落点评分（区间内够得着 guard_target 的格子；口径同 default 落点段） ----
+	var best_cell := enemy_cell
+	var best_cell_score := -1e9
+	for c: Vector2i in dist_map:
+		var score: float = -float(dist_map[c]) * step_cost \
+			- float(adjacent_player_count(c)) * adj_penalty
+		if targeting.can_hit_unit_at(c, enemy.size, eff_range, enemy.range_pattern, guard_target):
+			score += can_hit_bonus
+		if board.get_terrain_prop(c, "defense_bonus", 0) != 0:
+			score += forest_bonus
+		if score > best_cell_score:
+			best_cell_score = score
+			best_cell = c
+	await enemy_move_to(enemy, best_cell)
+	if main.game_manager.game_over or not is_instance_valid(guard_target):
+		return
+	if await enemy_pick_attack(enemy, guard_target):
+		return
+	if await enemy_opportunity_attack(enemy):
+		return
+	main.action_end_upkeep(enemy)
+
+
+## guard 守卫区间归一化：ai_area_a/b 两个角点 → Rect2i（含端点）；
+## 任一角未设置 → 空 Rect（size = ZERO，调用方退化炮台）
+func _ai_zone(enemy: Unit) -> Rect2i:
+	if enemy.ai_area_a.x < 0 or enemy.ai_area_a.y < 0 or enemy.ai_area_b.x < 0 or enemy.ai_area_b.y < 0:
+		return Rect2i()
+	var x1 := mini(enemy.ai_area_a.x, enemy.ai_area_b.x)
+	var y1 := mini(enemy.ai_area_a.y, enemy.ai_area_b.y)
+	var x2 := maxi(enemy.ai_area_a.x, enemy.ai_area_b.x)
+	var y2 := maxi(enemy.ai_area_a.y, enemy.ai_area_b.y)
+	return Rect2i(x1, y1, x2 - x1 + 1, y2 - y1 + 1)
+
+
+## anchor 的 footprint（size×size 向右下延伸）是否完全落在区间内（guard 区间过滤口径）
+func _footprint_in_zone(anchor: Vector2i, usz: int, zone: Rect2i) -> bool:
+	for dy in range(usz):
+		for dx in range(usz):
+			if not zone.has_point(Vector2i(anchor.x + dx, anchor.y + dy)):
+				return false
+	return true
+
+
+## 区间外进发目标格（2026-11-30）：anchor  clamp 到区间矩形 = 曼哈顿距离最近的区间格
+## （矩形外点钳制即最近点，轴对齐无歧义；确定性）。区外守卫逐回合朝它推进直至进区
+func _nearest_zone_cell(anchor: Vector2i, zone: Rect2i) -> Vector2i:
+	var last := zone.position + zone.size - Vector2i.ONE  # 含端点矩形右下角
+	return Vector2i(clampi(anchor.x, zone.position.x, last.x),
+		clampi(anchor.y, zone.position.y, last.y))
+
+
 ## 朝目标锚点推进一个回合（hold/advance 共用移动件）：
 ## 引导场 = 以 goal 为种子的纯地形 BFS 步数场（无视占位，与 default"够不着目标"推进同思路），
 ## 在可达集中取场距最小者（同场距取步数少者——含起点 0 步，已在最优则不动）；
@@ -311,11 +465,19 @@ func enemy_act_default(enemy: Unit) -> void:
 	const CELL_FOREST := 12.0        # 森林格（防御加成 +2）
 	const CELL_ADJ_PENALTY := 2.0    # 每个相邻玩家单位（避免被围）
 	const CELL_STEP := 0.2           # 每步移动成本（省移动力）
+	const CELL_POINT := 15.0         # 落点为可夺取辎重点（拍板⑤：敌方 AI 占领权重，可经 profile point_weight 调）
 	var can_hit_bonus := w("can_hit_bonus", CELL_CAN_HIT)
 	var forest_bonus := w("forest_bonus", CELL_FOREST)
 	var adj_penalty := w("adj_penalty", CELL_ADJ_PENALTY)
 	var step_cost := w("step_cost", CELL_STEP)
+	var point_bonus := w("point_weight", CELL_POINT)
 	var enemy_cell := board.world_to_grid(enemy.position)
+	# 可夺取辎重点格集（中立/我方持有；敌方已持有 = 夺取无收益不再计入）——落点覆盖即加分
+	var point_cells := {}
+	if point_bonus != 0.0 and main.supply != null:
+		for pi: int in main.supply.points.size():
+			if main.supply.owner_of(pi) != "enemy":
+				point_cells[main.supply.points[pi]["cell"]] = true
 	# ---- ① 目标评分（共用件 pick_best_target） ----
 	var best_target := pick_best_target(enemy)
 	if best_target == null:
@@ -324,22 +486,24 @@ func enemy_act_default(enemy: Unit) -> void:
 	if await enemy_try_heal(enemy):
 		return
 	# ---- ②.5 机会攻击（台账 #24）：先算有效射程与可达集——
-	# 若本回合无论如何移动都够不着 best_target（如远处可击杀残血），而射程内有其他玩家单位，
-	# 则改打够得着的最优者；否则会出现"贴身敌人不打、全程追远处残血"的呆滞感（泰坦类慢速大单位尤其明显）。
+	# 若本回合无论如何移动都够不着 best_target（如远处可击杀残血），而【本回合移动后】能命中其他
+	# 玩家单位，则改打够得着的最优者；否则会出现"贴身敌人不打、全程追远处残血"的呆滞感。
+	# 口径 2026-11-29 修订（北地虎卫实报）：替代目标由"当前站位射程内"放宽为"本回合移动后可命中"
+	# （_can_reach_after_move 逐可达格判定，射程形状感知）——侧向掠过的近身目标不再被全程无视：
+	# 全局评分仍决定"够得着的人里先打谁"，但"本回合打得到谁"优先于"全场谁的评分最高"。
 	# 若 best_target 本回合可达（含移动后），不干预——保留追杀优先级
 	var eff_range: int = main.threat_map.eff_range_of(enemy)  # 公式本体在 battle/threat_map.gd（与危险区显示同源）
 	var dist_map := board.bfs_landing_map(enemy_cell, enemy.eff_move(), enemy.size, Rules.path_blocked(enemy, main.units), Rules.land_blocked(enemy, main.units))
-	var best_reach := eff_range + 1  # best_target 本回合可达的最近边缘距离（> eff_range = 够不着）
-	for c: Vector2i in dist_map:
-		best_reach = mini(best_reach, Rules.anchor_unit_distance(c, enemy.size, best_target))
-	if best_reach > eff_range:
+	if not _can_reach_after_move(dist_map, enemy, best_target, eff_range):
 		var alt: Unit = null
 		var alt_score := -1e9
 		for u: Unit in main.units:
 			if not is_instance_valid(u) or u.team != TEAM_PLAYER or u.hp <= 0:  # 尸体不作机会攻击目标
 				continue
-			if not targeting.can_hit_unit(enemy, eff_range, enemy.range_pattern, u):
-				continue  # 只考虑当前站位就够得着的目标（射程形状口径：镂空贴脸不算够得着）
+			if u == best_target:
+				continue  # 主目标已判定本回合不可达，无需再评自己
+			if not _can_reach_after_move(dist_map, enemy, u, eff_range):
+				continue  # 只考虑本回合移动后（含原地）够得着的目标，与 ④ 落点判定同一口径
 			var s: float = enemy_target_score(enemy, u)
 			if s > alt_score:
 				alt_score = s
@@ -363,6 +527,9 @@ func enemy_act_default(enemy: Unit) -> void:
 		# 防御地貌偏好（表驱动：terrains.json defense_bonus，原"森林偏好"语义泛化）
 		if board.get_terrain_prop(c, "defense_bonus", 0) != 0:
 			score += forest_bonus
+		# 拍板⑤：落点覆盖可夺取辎重点 → 占领权重加分（站在点上边界即翻持有/转化，顺路夺点）
+		if point_bonus != 0.0 and not point_cells.is_empty() and _covers_capture_point(c, enemy.size, point_cells):
+			score += point_bonus
 		if score > best_cell_score:
 			best_cell_score = score
 			best_cell = c
@@ -392,9 +559,16 @@ func enemy_act_default(enemy: Unit) -> void:
 		var best_field := 1 << 30
 		for c: Vector2i in dist_map:
 			var fd: int = int(field.get(c, 1 << 30))
-			if fd < best_field or (fd == best_field and dist_map[c] < dist_map.get(best_cell, 1 << 30)):
+			if fd < best_field:
 				best_field = fd
 				best_cell = c
+			elif fd == best_field and fd < 1 << 30:
+				# 同场距择优：优先覆盖可夺取辎重点的落点（顺路夺点），再按步数少者
+				var c_pt := point_bonus != 0.0 and not point_cells.is_empty() \
+					and _covers_capture_point(c, enemy.size, point_cells)
+				var b_pt := _covers_capture_point(best_cell, enemy.size, point_cells)
+				if (c_pt and not b_pt) or (c_pt == b_pt and dist_map[c] < dist_map.get(best_cell, 1 << 30)):
+					best_cell = c
 		if best_field >= 1 << 30:
 			best_cell = enemy_cell
 			if ["hollow_diamond", "ring"].has(Rules.norm_range_pattern(enemy.range_pattern)):
@@ -447,10 +621,9 @@ func enemy_move_to(enemy: Unit, cell: Vector2i) -> bool:
 		tw.tween_property(enemy, "position", board.grid_to_world(p), 0.12)
 	await tw.finished
 	enemy.play_action("idle")  # 批次③：到位回待机
-	if main.event_runner != null:
-		# 到格触发（拍板②）：移动出口即时查。notify 只入队，drain 在此播出（AI 行动步间 = 安全序列点）
-		main.event_runner.notify_unit_settled(enemy)
-		await main.event_runner.drain()
+	# 到格触发（拍板⑦：行动后判定）不再此处即时查——AI 移动后还可能出手（出手走 _finish_action
+	# 的 drain 播出），纯移动/原地待机的抵达判定由行动末尾 action_end_upkeep 入队、
+	# run_enemy_turn 步间 drain 播出
 	await get_tree().create_timer(0.15).timeout
 	return true
 

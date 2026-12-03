@@ -3,6 +3,9 @@ extends Node
 ## 悔棋系统（2026-11-26，对标天地劫「逆时溯刻」+ 2024「分步悔棋」；
 ## 2026-11-27 三期：快照栈 → 时间线 + 游标，◀ 前一步 / ▶ 后一步 双向导航，官方"回到任意一次行动之前"）：
 ## 每次玩家行动提交前向时间线推入一帧全量战场快照，悔棋 = 把游标移回某拍并应用该拍快照。
+## 行动段合并（2026-11-29 实报修复）：移动+攻击/技能/待机/换位 = 一个行动段——本段已移动过的
+## 后续行动不再单独拍帧（移动帧即"该行动之前"），杜绝"移动后、行动前"中间帧重建出可再移动的
+## 单位（移动力全额复活）。拍帧粒度：行动段（非单操作）。
 ##
 ## 时间线模型（替代旧弹出式栈）：
 ## - _timeline 旧→新，每项 = {"snap": 全量快照, "label": 拍取点标签}；帧 = "该行动之前"的状态；
@@ -25,6 +28,8 @@ var main: Main
 
 var _timeline: Array[Dictionary] = []  # 每项 = {"snap": 全量快照, "label": 拍取点标签}（旧→新）
 var _pos := -1  # 当前应用的下标；-1 = 实时状态（时间线顶帧之"后"）
+var _live_frame: Variant = null  # 实物化「当前状态」帧引用：悔棋面板退出时游标停在它上面则回收出列
+# （见 dematerialize_if_live）——否则打开面板取消一次，该帧就永久烙进时间线，列表多一个常驻状态
 ## 悔棋次数限制预留（天地劫「轮时台」economy）：-1 = 不限；接入时改正数并在 UI 显示剩余
 var uses_left := -1
 
@@ -70,22 +75,55 @@ func history() -> Array[Dictionary]:
 ## 这些窗口内不存在"可悔的玩家行动"，AI 行动经 main 同一入口但回合归属被此处拦截。
 ## 分支语义：历史态（_pos != -1）发起行动 = 覆盖未来——截断到当前帧、游标回实时态，
 ## 当前状态即所在帧，不重复入列；实时态（_pos == -1）行动正常 append。
-## 成功 append 后刷新悔棋按钮（行动拍帧即"有可悔内容"——按钮使能不依赖后续 _set_state 路径）
-func capture(label := "") -> void:
+## 成功 append 后刷新悔棋按钮（行动拍帧即"有可悔内容"——按钮使能不依赖后续 _set_state 路径）。
+## 返回拍入的帧本体（未入列/被守卫跳过返回 null）——调用方持引用，右键撤销移动时 discard_if_top 出列用
+func capture(label := "") -> Variant:
+	return _capture_impl(label, false)
+
+
+## 行动段合并拍帧（2026-11-29 修"悔棋刷移动力"实报）：移动+攻击/技能/待机/换位 = 一个行动段只拍
+## 一帧（移动帧即"该行动之前"）。本段已移动过（seg_moved_cells > 0，回合开始/再行动清零，见
+## unit.moved_cells）时行动拍帧不入列——否则"移动后、行动前"的中间帧重建出 moved=false 的自由态
+## 单位，选中即显示满移动力范围，移动后可再行动，一回合内白嫖整套行动。守卫/分支截断语义与
+## capture 完全一致（历史态下本段已移动过仍可截断回实时态，只是不入列）
+func capture_merged(label := "", seg_moved_cells := 0) -> Variant:
+	return _capture_impl(label, seg_moved_cells > 0)
+
+
+func _capture_impl(label: String, skip_append: bool) -> Variant:
 	if main == null or main.game_manager == null:
-		return
+		return null
 	if main.game_manager.game_over or main.game_manager.current != GameManager.Turn.PLAYER:
-		return
+		return null
 	if main.busy or main.dying_count() > 0 or main.deploy_panel != null:
-		return
+		return null
 	if _pos != -1:
 		_timeline.resize(_pos + 1)  # 分支：新行动覆盖其后的历史
 		_pos = -1
+		_live_frame = null  # 截断区间覆盖实物化帧（其必在游标之后），引用同步清防 stale
 		# 游标回实时态后 can_undo 可能由 false（最旧帧）转 true——同样要刷新按钮
 		main._refresh_undo_button()
-		return  # 当前状态 == 截断后的顶帧，拍取无新信息
-	_timeline.append({"snap": SaveSystem.serialize_battle_state(main).duplicate(true), "label": label})  # 深拷贝隔离：后续行动对战场的一切修改不得污染快照
+		return null  # 当前状态 == 截断后的顶帧，拍取无新信息
+	if skip_append:
+		return null  # 同行动段已拍移动帧：移动帧即"该行动之前"，行动不再单独拍帧（防中间帧重建刷移动力）
+	var frame := {"snap": SaveSystem.serialize_battle_state(main).duplicate(true), "label": label}  # 深拷贝隔离：后续行动对战场的一切修改不得污染快照
+	_timeline.append(frame)
 	main._refresh_undo_button()
+	return frame
+
+
+## 丢弃指定帧（仅当它仍是时间线顶帧且处于实时态）：右键撤销移动（main._undo_move）把单位原位
+## 回退后，该"行动前"帧不再对应任何行动——不出列则反复"移动-右键取消"会把等值帧刷进时间线
+## （2026-12-02 实报修复）。帧由拍取时返回的引用比对：顶帧已被实物化「当前状态」帧等覆盖时
+## 拒删（返回 false），绝不误删别的帧；删除后刷新悔棋按钮（can_undo 可能随帧数归零关闭）
+func discard_if_top(frame: Variant) -> bool:
+	if frame == null or typeof(frame) != TYPE_DICTIONARY or _pos != -1:
+		return false
+	if _timeline.is_empty() or _timeline[-1] != frame:
+		return false
+	_timeline.pop_back()
+	main._refresh_undo_button()
+	return true
 
 
 ## 实物化实时帧：首次离开实时态时把当前战场拍为顶帧"当前状态"，游标指向它——
@@ -95,9 +133,29 @@ func materialize_live() -> void:
 		return
 	if main == null or main.game_manager == null:
 		return
-	_timeline.append({"snap": SaveSystem.serialize_battle_state(main).duplicate(true),
-		"label": main.text_db.plain("ui.undo.live")})
+	var frame := {"snap": SaveSystem.serialize_battle_state(main).duplicate(true),
+		"label": main.text_db.plain("ui.undo.live")}
+	_timeline.append(frame)
 	_pos = _timeline.size() - 1
+	_live_frame = frame
+
+
+## 退出悔棋面板时回收实物化帧：游标正停在「当前状态」帧上（进入帧即它、或 ◀ ▶ 后又走回它）
+## 且实时状态与其内容完全等价——出列该帧回实时态（pos=-1）。不出列则"打开面板取消一次"就把它
+## 永久烙进时间线：列表多一个常驻「当前状态」状态，且 pos 卡住 ≠ -1 导致其后首次行动拍帧走分支
+## 被跳过（该行动失去悔棋保护）——2026-12-02 实报修复。游标停在真实历史帧时无操作（实物化帧
+## 在其后保留 = 可 ▶ 走回实时的"未来"，设计语义不变）；游标停在其上时它必为顶帧（面板内无拍帧/
+## 截断入口），pop_back 安全
+func dematerialize_if_live() -> bool:
+	if _live_frame == null or typeof(_live_frame) != TYPE_DICTIONARY:
+		return false
+	if _pos < 0 or _pos >= _timeline.size() or _timeline[_pos] != _live_frame:
+		return false
+	_timeline.pop_back()
+	_live_frame = null
+	_pos = -1
+	main._refresh_undo_button()
+	return true
 
 
 ## 守卫（restore/step 共用）：玩家回合可操作窗口（can_undo/can_redo 由调用方先行判定）
@@ -210,6 +268,17 @@ func apply(snap: Dictionary) -> void:
 	# 该事件的 once 落账一并回滚——回到战场后可正常重新触发
 	if m.event_runner != null:
 		m.event_runner.restore_fired(snap.get("events_fired", []))
+		m.event_runner.restore_progress(snap.get("events_progress", {}))  # 复数条件阈值进度随快照回滚（2026-11-29，语义同拍板 ⑤）
+	# 辎重运行态随快照还原（2026-11-29 实报修复）：单位死亡进复阵队列后再悔棋，单位虽随快照
+	# 重建复活，但 respawn_queue/辎重值不还原——复阵界面仍挂"已复活"单位、悬赏/消费不回滚。
+	# supply 段与单位/events 同一序列化出口（serialize_battle_state，三同原则）；support/capture
+	# 角标、顶栏读数、辎重抽屉随应用即时回流（帧间支援点表可能因转化/摘除而不同）
+	if m.supply != null:
+		m.supply.restore(snap.get("supply", {}))
+		m._refresh_supply_readout()
+		m._refresh_support_point_marks()
+		if m.supply_panel != null:
+			m.supply_panel.refresh()
 	if m.threat_zone_on:
 		m._update_threat_cells()
 	if m.board != null:
@@ -222,3 +291,4 @@ func apply(snap: Dictionary) -> void:
 	m.busy = false
 	m._refresh_threat_button()
 	m._refresh_undo_button()
+	m._refresh_capture_point_marks()  # 辎重表现批次：单位整跳重建后占位格局变 → 占领三态角标同步
