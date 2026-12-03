@@ -39,7 +39,7 @@ func _run() -> void:
 	talent_defs = catalog.load_talents()
 	var growth: Dictionary = catalog.load_growth()
 	var chars: Dictionary = catalog.load_characters()
-	_check(talent_defs.size() == 11, "ability-db 加载 %d 条天赋（2026-11-21 名将落地：10；+1 久经沙场 v7）" % talent_defs.size())
+	_check(talent_defs.size() == 15, "ability-db 加载 %d 条天赋（10 基础 +1 久经沙场 +4 职业触发效果迁入 2026-12-02）" % talent_defs.size())
 	_check(growth.has("line_xiandeng") and (growth["line_xiandeng"].get("tiers", []) as Array).size() == 3,
 		"growth.json 先登虎贲示例线 3 档（弓兵线已随旧技能移除）")
 	_check(chars.has("chr_bow_soldier"), "characters.json 每职业角色：chr_bow_soldier 存在")
@@ -201,7 +201,6 @@ func _test_spawn_grants() -> void:
 
 func _mk_resolver() -> AbilityResolver:
 	var r := AbilityResolver.new()
-	r.class_defs = class_defs
 	r.talent_defs = talent_defs
 	return r
 
@@ -275,16 +274,16 @@ func _test_resolver_multi_defs() -> void:
 	lancer_u.moved_cells = 2
 	_check(r.attack_bonus(lancer_u, cav) == 2, "移动后仅反骑生效 +2")
 
-	# 触发类 effects 合并：重骑兵 knockback（职业 effects 规则）+ 合成天赋 followup_damage
+	# 触发类 effects 合并：多天赋并存（2026-12-02 职业 effects 退役，唯一来源 = 天赋表）
 	talent_defs["test_followup"] = {"id": "test_followup", "params": {"fixed": 2},
 		"gameplay": {"type": "none", "effects": [{"func": "followup_damage", "fixed": 2}]}}
-	var hc := _mk_unit("heavy_cavalry", 5, {"test_followup": 1}, made)
+	var hc := _mk_unit("heavy_cavalry", 5, {"test_followup": 1, "raid_knockback": 1}, made)
 	var effs: Array = r._effects_of(hc)
 	var funcs: Array = []
 	for e: Variant in effs:
 		funcs.append(str((e as Dictionary).get("func", "")))
-	_check(funcs == ["knockback", "followup_damage"], "触发类 effects 职业规则+天赋合并（结算/护卫同入口）")
-	_check(int((effs[1] as Dictionary).get("fixed", 0)) == 2, "合成天赋 followup fixed 2 进效果表")
+	_check(funcs == ["followup_damage", "knockback"], "触发类 effects 多天赋合并（结算/护卫同入口）")
+	_check(int((effs[0] as Dictionary).get("fixed", 0)) == 2, "合成天赋 followup fixed 2 进效果表")
 
 	# 无职业单位：class_id 空 → 无 effects（防御性）
 	var noob := Unit.new()

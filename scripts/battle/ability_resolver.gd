@@ -12,9 +12,9 @@ extends Node
 ## 载体两类（gameplay 字段，取参统一经 AbilityConfig.effective(entry, rank) 投影）：
 ##   条件/行动类（狙击/冲锋/反骑/再行动/再移动）= gameplay.type 显式分支（下方 match）；
 ##   触发类（护卫/追击/击退/溅射）= gameplay.effects 效果枚举，表驱动注册表；
-##     职业的触发类效果挂载点 = classes.json "effects" 字段（与本注册表同一套 func 口径；
-##     属于职业底层规则，不在角色层，出厂不并入 unit.talents）。
-##   注册表是这类特殊逻辑的唯一实现处；结算/预估/AI 共用同一入口，禁止另算口径。
+##   2026-12-02 职业底层规则移除：classes.json "effects" 挂载点退役，原职业触发效果全量迁入
+##   talents.json（guard/guard_xiandeng/followup_strike/raid_knockback/raid_knockback_sunder），
+##   经角色档案 characters.json 授予并入 unit.talents——注册表仍是这类逻辑唯一实现处；结算/预估/AI 共用同一入口，禁止另算口径。
 ##
 ## 效果 func 一览（规范 = docs/能力配置规范.md）：
 ##   {"func": "guard",          "radius": 1}        护卫：radius 格内友军被普攻时代为承受（按已算伤害原值转移）
@@ -48,8 +48,8 @@ var board: GridBoard            # 注入：击退落位校验用
 var units: Array                # 注入：护卫/溅射的目标扫描
 var vfx: BattleVFX              # 注入：能力飘字演出
 var main: Main                  # 注入（2026-11-28 到格触发二期）：击退落点即时查经此回 runner
-var class_defs: Dictionary = {} # 注入：职业表（"effects" 触发类规则挂载点）
 var talent_defs: Dictionary = {} # 注入：ability-db 天赋目录（unit.talents 的 id 都在此解析）
+var buff_defs: Dictionary = {}  # 注入：ability-db 状态目录（威压施加碎甲/击退被阻挡施加碎甲用，2026-11-29）
 
 var _registry: Dictionary = {}  # func id -> Callable，_init 装配
 
@@ -73,13 +73,12 @@ func _init() -> void:
 	# 注意：guard 不在注册表——它参与「谁承伤」的判定（guard_for/guard_radius），不是命中后效果
 
 
-## 职业的触发类效果列表（classes.json effects 职业规则 + unit.talents 天赋 effects 合并，
-## 天赋按 rank 取参数；无挂载/无职业 = 空数组）
+## 单位的触发类效果列表（unit.talents 固有天赋 + unit.passives 被动技能的生效定义 effects 合并，
+## 按 rank 取参数；无挂载 = 空数组）。2026-12-02 起唯一来源 = 天赋表（classes.json effects 已退役）
 func _effects_of(u: Unit) -> Array:
-	if u == null or not is_instance_valid(u) or u.class_id == "":
+	if u == null or not is_instance_valid(u):
 		return []
-	var cdef: Dictionary = class_defs.get(u.class_id, {})
-	var out: Array = cdef.get("effects", []).duplicate()
+	var out: Array = []
 	var entries := _passive_entries(u)
 	for tid: Variant in entries:
 		var tdef: Dictionary = talent_defs.get(str(tid), {})
@@ -373,11 +372,10 @@ func counter_bonus(defender: Unit, striker: Unit) -> int:
 	return bonus
 
 
-## 协防防御加成（ally_defense，大将军·张奇）：菱形1格内每有一个其他存活友方防御 +bonus×rank
+## 久经沙场防御加成（veteran_presence，大将军·张奇）：2格范围内每有一个其他存活友方防御 +bonus×rank
 ##（cap 封顶）；被攻击/技能/反击结算统一经此读取（combat_resolver 三处），预估=结算同口径。
-## "周围"口径 = 菱形1格（曼哈顿距离 ≤ 1，不含自身）；大单位以 anchor 判定
-## 2026-11-28 v7 修订：同名效果的多条天赋各自独立计数、独立封顶后相加（遍历全部 ally_defense 条目）——
-## 注意：协防（ally_defense id）效果已替换为召唤（gameplay.type=summon_full_mp），不再贡献防御加成；
+## "2格范围"口径 = 菱形2格（曼哈顿距离 ≤ radius，不含自身，v8 修订：原"周围"=菱形1）；大单位以 anchor 判定
+## 2026-11-28 v7 修订：同名效果的多条天赋各自独立计数、独立封顶后相加（遍历全部 ally_defense 条目）
 ## 当前唯一 ally_defense 条目 = 久经沙场（veteran_presence），张奇最高 +2（cap）
 func ally_def_bonus(u: Unit) -> int:
 	if u == null or not is_instance_valid(u) or u.class_id == "":
@@ -389,29 +387,71 @@ func ally_def_bonus(u: Unit) -> int:
 		if tdef.is_empty() or str(tdef.get("gameplay", {}).get("type", "")) != "ally_defense":
 			continue
 		var rank := maxi(1, int(entries[tid]))
+		var radius := maxi(1, int(tdef.get("gameplay", {}).get("radius", 1)))
 		var home := u.anchor_cell()
 		var allies := 0
 		for a: Unit in units:
 			if not is_instance_valid(a) or a == u or a.team != u.team or a.hp <= 0:
 				continue
 			var d: Vector2i = a.anchor_cell() - home
-			if absi(d.x) + absi(d.y) <= 1:  # 菱形1格内的其他存活友方，逐个计数
+			if absi(d.x) + absi(d.y) <= radius:  # 菱形radius格内的其他存活友方，逐个计数
 				allies += 1
 		var p: Dictionary = tdef.get("params", {})
 		total += mini(int(p.get("cap", 1 << 30)), allies * int(p.get("bonus", 1)) * rank)
 	return total
 
 
-## 召唤剑卫（summon_full_mp，大将军·张奇）：MP 值满时消耗所有 MP 在自身周围召唤——
-## 返回该天赋定义（无此天赋返回空字典）；出生落格/耗蓝/生成由 main._try_summon_full_mp 编排
-func summon_full_mp_def(u: Unit) -> Dictionary:
-	if u == null or not is_instance_valid(u):
-		return {}
-	for tid: Variant in _passive_entries(u):
-		var tdef: Dictionary = talent_defs.get(str(tid), {})
-		if not tdef.is_empty() and str(tdef.get("gameplay", {}).get("type", "")) == "summon_full_mp":
-			return tdef
-	return {}
+## 威压（overawe，大将军·张奇，2026-11-29 设计.xlsx v8 替换协防召唤）：敌方【行动结束】时若停留在
+## 自身十字 radius 格内——该敌方本行动段攻击/施技过 → 施加【碎甲】，未攻击 → MP-mp_drain；
+## 每名张奇每回合最多触发 max_triggers 次（unit.overawe_triggers 计数，回合开始复位）。
+## 返回可对 actor 触发威压的张奇列表（main.action_end_upkeep 遍历后逐个结算）
+func overawe_sources_for(actor: Unit) -> Array:
+	var out := []
+	if actor == null or not is_instance_valid(actor) or actor.hp <= 0:
+		return out
+	for z: Unit in units:
+		if not is_instance_valid(z) or z == actor or z.team == actor.team or z.hp <= 0:
+			continue
+		var entries := _passive_entries(z)
+		var tdef: Dictionary = {}
+		for tid: Variant in entries:
+			var cand: Dictionary = talent_defs.get(str(tid), {})
+			if not cand.is_empty() and str(cand.get("gameplay", {}).get("type", "")) == "overawe":
+				tdef = cand
+				break
+		if tdef.is_empty():
+			continue
+		var radius := maxi(1, int(tdef.get("params", {}).get("radius", 3)))
+		if z.overawe_triggers >= int(tdef.get("params", {}).get("max_triggers", 2)):
+			continue
+		# 十字 range：同行或同列、曼哈顿距离 ≤ radius（与 classes.json cross 射程同形状口径）
+		var d: Vector2i = actor.anchor_cell() - z.anchor_cell()
+		if (d.x == 0 or d.y == 0) and absi(d.x) + absi(d.y) <= radius:
+			out.append([z, tdef])
+	return out
+
+
+## 威压单次结算（main.action_end_upkeep 对 overawe_sources_for 的每个来源调用）：
+## 攻击/施技过 → 施加【碎甲】（buff id 取天赋 gameplay.buff）；未攻击 → MP 扣减（下限 0）。
+## 返回 true = 已触发（调用方无需再计数）；同步无副作用外溢，预估面板不经此处（行动后触发类）
+func apply_overawe(source: Unit, actor: Unit, tdef: Dictionary) -> bool:
+	if source == null or actor == null or not is_instance_valid(source) or not is_instance_valid(actor) or actor.hp <= 0:
+		return false
+	var p: Dictionary = tdef.get("params", {})
+	source.overawe_triggers += 1
+	vfx.spawn_buff_text(source.position, "威压", true)
+	if actor.acted:
+		var bid := str(tdef.get("gameplay", {}).get("buff", ""))
+		if bid != "" and buff_defs.has(bid):
+			actor.add_buff(buff_defs[bid], "威压")
+			vfx.spawn_buff_text(actor.position, str(buff_defs[bid].get("name", bid)), true)
+	else:
+		var drain := mini(int(p.get("mp_drain", 2)), actor.mp)  # 扣到 0 为止，不欠费
+		if drain > 0:
+			actor.mp -= drain
+			vfx.spawn_damage_text(actor.position, drain)
+	hp_changed.emit(actor)  # 面板刷新（main 接线 hud.refresh_panel_if_showing）
+	return true
 
 
 ## 反击击退距离（counter_strike）：反击命中后将攻击方击退 N 格（0 = 无该天赋）
@@ -547,7 +587,7 @@ func on_attack_landed(attacker: Unit, target: Unit, victim: Unit, landed: bool) 
 ## 攻击后能力宣告（2026-11-21 框架）：普攻命中后、触发类效果结算前，对攻方【天赋来源】且
 ## 将触发的触发类效果逐条发金色横幅（天赋名）。预检口径：knockback 的 threshold（本回合移动格数）
 ## 与 cross_only（与目标十字直线）用与 _fx_knockback 相同的表达式；落点合法性/列阵免疫等棋盘子判定
-## 不预检（宣告允许轻微超前于结算）。classes.json 职业 effects（底层规则，无角色层名字）不宣告
+## 不预检（宣告允许轻微超前于结算）。无角色层名字的挂载不宣告（原 classes.json 职业 effects 已退役）
 func _announce_post_attack(attacker: Unit, target: Unit) -> void:
 	if vfx == null or not is_instance_valid(attacker):
 		return
@@ -710,7 +750,14 @@ func _fx_knockback(ctx: AbilityContext, params: Dictionary) -> void:
 		t.face_toward(from)
 		vfx.spawn_buff_text(t.position, "击退", true)
 		if main != null and main.event_runner != null:
-			main.event_runner.notify_unit_settled(t)  # 到格触发（拍板②）：只入队，播放在 _finish_action 的 drain
+			main.event_runner.notify_unit_settled(t)  # 到格触发（拍板⑦）：只入队，播放在 _finish_action 的 drain
+	elif str(params.get("blocked_buff", "")) != "" and buff_defs.has(str(params.get("blocked_buff", ""))):
+		# 2026-11-29 设计 v8：击退被阻挡（一格都退不了）时施加 blocked_buff——羽林重骑【碎甲】
+		#（同先登"被阻挡施加脱力"口径；部分受阻仍退了几格的不算"被阻挡"）
+		var bdef: Dictionary = buff_defs[str(params.get("blocked_buff", ""))]
+		t.add_buff(bdef, str(bdef.get("name", "blocked_buff")))
+		vfx.spawn_buff_text(t.position, str(bdef.get("name", "")), true)
+		hp_changed.emit(t)
 
 
 ## 统一反馈：受击白闪 + 面板刷新

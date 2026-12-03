@@ -28,17 +28,26 @@
  {
   "category": "防御",
   "createdAt": "2026-11-07T01:34:39",
-  "description": "周围友军被普通攻击命中时代为承受伤害",
-  "gameplay": {},
+  "description": "{radius}格范围内友军被攻击命中时，代为承受伤害（每回合1次）",
+  "gameplay": {
+   "effects": [
+	{
+	 "func": "guard",
+	 "radius": 1.0
+	}
+   ]
+  },
   "icon": "guard",
   "id": "guard",
   "kind": "talent",
   "name": "护卫",
-  "params": {},
+  "params": {
+   "radius": 1.0
+  },
   "rarity": "普通",
   "status": "enabled",
   "tags": [],
-  "updatedAt": "2026-11-08T20:46:16"
+  "updatedAt": "2026-12-02T01:50:00"
  },
  {
   "category": "攻击",
@@ -82,7 +91,7 @@
   "category": "攻击",
   "createdAt": "2026-11-20T01:20:00",
   "updatedAt": "2026-11-20T01:20:00",
-  "description": "主动攻击前移动≥{threshold}格，攻击后恢复{heal}点HP",
+  "description": "主动攻击前移动≥{threshold}格，攻击后恢复{heal}点生命值",
   "gameplay": {
    "type": "charge_heal"
   },
@@ -91,8 +100,8 @@
   "kind": "passive",
   "name": "千里奔袭",
   "params": {
-   "heal": 3.0,
-   "threshold": 5.0
+   "heal": 4.0,
+   "threshold": 4.0
   },
   "rarity": "稀有",
   "status": "enabled",
@@ -157,27 +166,6 @@
   "tags": []
  },
  {
-  "category": "召唤",
-  "createdAt": "2026-11-21T10:20:00",
-  "updatedAt": "2026-11-28T10:55:00",
-  "description": "MP 值满时消耗所有 MP，在自身周围召唤 2 名【剑卫】",
-  "gameplay": {
-   "type": "summon_full_mp",
-   "summon_character": "chr_sword_warden",
-   "summon_class": "sword_warden",
-   "count": 2.0,
-   "radius": 1.0
-  },
-  "icon": "ally_defense",
-  "id": "ally_defense",
-  "kind": "talent",
-  "name": "协防",
-  "params": {},
-  "rarity": "稀有",
-  "status": "enabled",
-  "tags": []
- },
- {
   "category": "攻击",
   "createdAt": "2026-11-21T10:20:00",
   "updatedAt": "2026-11-21T10:20:00",
@@ -200,11 +188,11 @@
  {
   "category": "防御",
   "createdAt": "2026-11-28T10:45:00",
-  "updatedAt": "2026-11-28T10:55:00",
-  "description": "自身周围每有一个其他友方，Def+1（上限+2）",
+  "updatedAt": "2026-11-29T21:45:00",
+  "description": "2格范围内每有一个其他友方，Def+{bonus}（上限+{cap}）",
   "gameplay": {
    "type": "ally_defense",
-   "radius": 1.0
+   "radius": 2.0
   },
   "icon": "guard",
   "id": "veteran_presence",
@@ -219,5 +207,130 @@
   "tags": [
    "被动"
   ]
+ },
+ {
+  "category": "控制",
+  "createdAt": "2026-11-29T21:45:00",
+  "updatedAt": "2026-11-29T21:45:00",
+  "description": "敌方停留在十字3格时，若未发动攻击则MP值减少4，反之施加【碎甲】状态（每回合2次）",
+  "gameplay": {
+   "type": "overawe",
+   "buff": "sunder_armor"
+  },
+  "icon": "overawe",
+  "id": "overawe",
+  "kind": "talent",
+  "name": "6",
+  "params": {
+   "radius": 3.0,
+   "mp_drain": 4.0,
+   "max_triggers": 2.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": []
+ },
+ {
+  "category": "防御",
+  "createdAt": "2026-12-02T01:50:00",
+  "updatedAt": "2026-12-02T01:50:00",
+  "description": "{radius}格范围内友军被攻击命中时，代为承受伤害（每回合1次）",
+  "gameplay": {
+   "effects": [
+	{
+	 "func": "guard",
+	 "radius": 2.0
+	}
+   ]
+  },
+  "icon": "guard",
+  "id": "guard_xiandeng",
+  "kind": "talent",
+  "name": "护卫",
+  "params": {
+   "radius": 2.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": []
+ },
+ {
+  "category": "攻击",
+  "createdAt": "2026-12-02T01:50:00",
+  "updatedAt": "2026-12-02T01:50:00",
+  "description": "主动攻击或使用技能后，对周围{radius}格内HP最低的敌方造成{fixed}点固定伤害",
+  "gameplay": {
+   "effects": [
+	{
+	 "func": "followup_lowest",
+	 "fixed": 1.0,
+	 "radius": 1.0
+	}
+   ]
+  },
+  "icon": "curse_blade",
+  "id": "followup_strike",
+  "kind": "talent",
+  "name": "追击",
+  "params": {
+   "fixed": 1.0,
+   "radius": 1.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": []
+ },
+ {
+  "category": "控制",
+  "createdAt": "2026-12-02T01:50:00",
+  "updatedAt": "2026-12-02T01:50:00",
+  "description": "主动攻击前移动≥{threshold}格，命中后将目标击退{distance}格（落点非法则无效）",
+  "gameplay": {
+   "effects": [
+	{
+	 "func": "knockback",
+	 "distance": 1.0,
+	 "threshold": 4.0
+	}
+   ]
+  },
+  "icon": "knockback",
+  "id": "raid_knockback",
+  "kind": "talent",
+  "name": "突击",
+  "params": {
+   "distance": 1.0,
+   "threshold": 4.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": []
+ },
+ {
+  "category": "控制",
+  "createdAt": "2026-12-02T01:50:00",
+  "updatedAt": "2026-12-02T01:50:00",
+  "description": "主动攻击前移动≥{threshold}格，命中后将目标击退{distance}格；击退被阻挡时施加【碎甲】",
+  "gameplay": {
+   "effects": [
+	{
+	 "func": "knockback",
+	 "blocked_buff": "sunder_armor",
+	 "distance": 1.0,
+	 "threshold": 4.0
+	}
+   ]
+  },
+  "icon": "knockback",
+  "id": "raid_knockback_sunder",
+  "kind": "talent",
+  "name": "破甲突击",
+  "params": {
+   "distance": 1.0,
+   "threshold": 4.0
+  },
+  "rarity": "稀有",
+  "status": "enabled",
+  "tags": []
  }
 ]

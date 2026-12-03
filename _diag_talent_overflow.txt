@@ -1,0 +1,16 @@
+region.size = (490.32, 519.4)
+talents 集：
+  [0] kind=talent name=威压 desc(61字)=敌方行动结束停留在自身十字3格内时：该敌方本行动段攻击/施技过则施加【碎甲】，未攻击则 MP-2（每回合最多触发 2 次）
+当前 _talent_idx=0 _talent_is_talent=true
+desc_box 槽尺寸 = (352.0497, 112.8137)（锚 0.2790~0.9970 × 0.5428~0.7600）
+_talent_desc 实给尺寸 = (337.0, 103.0)
+_talent_desc 字号 = 20
+_talent_desc.scroll_active = true
+内容高 get_content_height() = 96.0 px
+槽内可用高 = 103.0 px
+差值 = +7.0 px（>0 即超高，靠滚动/裁切兜底）
+行数 = 4，估算行高 ≈ 24.0 px
+超出 ≈ -0.3 行
+--- 切到条目 [1]：_talent_is_talent=true name=威压
+desc_box 槽尺寸 = (352.0497, 112.8137)
+_talent_desc 实给尺寸 = (337.0, 103.0)，内容高 = 96.0，scroll_active = true

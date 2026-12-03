@@ -190,6 +190,7 @@ func _run() -> void:
 	var board_f := _mk_board()
 	var sword_f := _mk_attacker("player", "剑卫", Vector2i(3, 5), 4, 2)
 	sword_f.class_id = "sword_warden"
+	sword_f.talents = {"followup_strike": 1}  # 2026-12-02 职业 effects 退役：追击 = 天赋条目授予
 	var hi_f := _mk_unit("enemy", "高血", Vector2i(4, 5), 30)
 	var lo_f := _mk_unit("enemy", "低血", Vector2i(3, 4), 6)
 	var out_f := _mk_unit("enemy", "圈外", Vector2i(8, 8), 3)
@@ -198,8 +199,9 @@ func _run() -> void:
 	res_f.board = board_f
 	res_f.units = [sword_f, hi_f, lo_f, out_f]
 	res_f.vfx = _mk_vfx(board_f)
-	res_f.class_defs = {"sword_warden": {"effects": [{"func": "followup_lowest", "fixed": 1, "radius": 1}]}}
-	res_f.talent_defs = {}
+	res_f.talent_defs = {"followup_strike": {"id": "followup_strike", "name": "追击",
+		"params": {"fixed": 1.0, "radius": 1.0},
+		"gameplay": {"effects": [{"func": "followup_lowest", "fixed": 1.0, "radius": 1.0}]}}}
 	await res_f.on_skill_landed(sword_f, hi_f)
 	_check(lo_f.hp == 5, "F：追击圈内 HP 最低敌方（6→%d），非主目标" % lo_f.hp)
 	_check(hi_f.hp == 30 and out_f.hp == 3, "F：主目标与圈外敌方不受影响")

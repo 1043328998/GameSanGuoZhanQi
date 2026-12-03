@@ -2,7 +2,7 @@
  {
   "category": "攻击",
   "createdAt": "2026-11-08T10:50:00",
-  "description": "选择射程内格子（含敌方所在格），对菱形1格内所有单位造成【/攻击-2/】点伤害并施加【碎甲】1回合（不分敌我）",
+  "description": "对范围所有单位造成【/攻击-2/】点伤害并施加【碎甲】，持续1回合",
   "gameplay": {
    "effects": [
 	{
@@ -39,7 +39,7 @@
  {
   "category": "法术",
   "createdAt": "2026-11-08T10:50:00",
-  "description": "对目标造成【/攻击+3/】点伤害（策士系无视防御；单体技能触发反击）",
+  "description": "对目标造成【/攻击+3/】点伤害",
   "gameplay": {
    "effects": [
 	{
@@ -68,7 +68,7 @@
  {
   "category": "法术",
   "createdAt": "2026-11-08T10:50:00",
-  "description": "对面向3×3范围所有单位造成【/攻击-1/】点伤害并击退1格（不分敌我）",
+  "description": "向3×3范围所有单位造成【/攻击-1/】点伤害并击退1格",
   "gameplay": {
    "effects": [
 	{
@@ -105,7 +105,7 @@
  {
   "category": "辅助",
   "createdAt": "2026-11-19T00:00:00",
-  "description": "消耗自身全部 MP，恢复等量 HP",
+  "description": "消耗全部法力值，恢复等量生命值",
   "gameplay": {
    "effects": [
 	{
@@ -161,7 +161,7 @@
  {
   "category": "法术",
   "createdAt": "2026-11-19T00:00:00",
-  "description": "目标获得【虚弱】1回合（攻击-1）",
+  "description": "目标获得【虚弱】状态，持续1回合",
   "gameplay": {
    "effects": [
 	{
@@ -184,12 +184,12 @@
   "rarity": "稀有",
   "status": "enabled",
   "tags": [],
-  "updatedAt": "2026-11-19T23:30:00"
+  "updatedAt": "2026-11-29T22:15:00"
  },
  {
   "category": "攻击",
   "createdAt": "2026-11-19T00:00:00",
-  "description": "对射程内敌方造成【6-防御】点伤害（镂空射程；单体技能触发反击）",
+  "description": "对射程内敌方造成【6】点伤害",
   "gameplay": {
    "effects": [
 	{
@@ -213,12 +213,12 @@
   "rarity": "普通",
   "status": "enabled",
   "tags": [],
-  "updatedAt": "2026-11-28T10:40:00"
+  "updatedAt": "2026-12-01T22:09:00"
  },
  {
   "category": "辅助",
   "createdAt": "2026-11-19T00:00:00",
-  "description": "与菱形2格内任一单位（不分敌我）交换位置，自身恢复【4】点HP",
+  "description": "与任一单位交换位置，自身恢复【4】点生命",
   "gameplay": {
    "effects": [
 	{
@@ -245,7 +245,7 @@
  {
   "category": "攻击",
   "createdAt": "2026-11-19T00:00:00",
-  "description": "沿面向突刺5格：穿越的所有单位受到【/攻击-1/】点伤害（不分敌我），停在最后空格",
+  "description": "沿面向突刺5格，对范围内所有单位造成【/攻击-1/】点伤害",
   "gameplay": {
    "effects": [
 	{
@@ -275,7 +275,7 @@
  {
   "category": "攻击",
   "createdAt": "2026-11-20T00:10:00",
-  "description": "对面向直线2格内所有单位造成【/攻击-1/】点伤害（不分敌我）",
+  "description": "对直线2格内所有单位造成【/攻击-1/】点伤害",
   "gameplay": {
    "effects": [
 	{
@@ -307,7 +307,7 @@
  {
   "category": "攻击",
   "createdAt": "2026-11-20T00:10:00",
-  "description": "对自身菱形1格内所有单位造成【/攻击-1/】点伤害并施加【断足】1回合（不分敌我，不含自身）",
+  "description": "对自身1格内所有单位造成【/攻击-1/】点伤害并施加【断足】，持续1回合",
   "gameplay": {
    "effects": [
 	{
@@ -345,7 +345,7 @@
  {
   "category": "攻击",
   "createdAt": "2026-11-20T01:20:00",
-  "description": "对目标造成【/防御+2/】点伤害并击退1格，若目标被阻挡则施加【脱力】1回合",
+  "description": "对目标造成【/防御+2/】点伤害并击退1格，若被阻挡则施加【脱力】，持续1回合",
   "gameplay": {
    "effects": [
 	{
@@ -374,7 +374,7 @@
  {
   "category": "辅助",
   "createdAt": "2026-11-20T01:20:00",
-  "description": "自身获得【列阵】1回合（防御+1，无法被击退）",
+  "description": "自身获得【列阵】，持续1回合",
   "gameplay": {
    "effects": [
 	{

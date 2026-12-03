@@ -51,8 +51,8 @@ func _run() -> void:
 
 ## ---- 目录与引用校验（配置错误在此一次性暴露） ----
 func _test_catalog_valid() -> void:
-	_check(talent_defs.size() == 10 and skill_defs.size() == 13 and buff_defs.size() == 16,
-		"目录加载 talents=%d skills=%d buffs=%d（2026-11-21 名将落地：10/13/16）" % [talent_defs.size(), skill_defs.size(), buff_defs.size()])
+	_check(talent_defs.size() == 15 and skill_defs.size() == 13 and buff_defs.size() == 16,
+		"目录加载 talents=%d skills=%d buffs=%d（2026-12-02：职业触发效果迁入天赋表 +4 = 15/13/16）" % [talent_defs.size(), skill_defs.size(), buff_defs.size()])
 	var cfg := AbilityConfig.new()
 	cfg.load_all()
 	var all_errs := cfg.validate_all()
@@ -108,13 +108,13 @@ func _test_catalog_valid() -> void:
 				broken.append("%s 缺固有天赋 %s" % [rid, tid])
 			elif not talent_defs.has(tid):
 				broken.append("%s.talents→%s" % [rid, tid])
-	# 策士仅保留火系（设计表唯一策士）：火计/补给/巨浪 + 无视防御；
+	# 策士仅保留火系（设计表唯一策士）：火计/补给 + 无视防御（设计 v7 起巨浪移除、归白羽谋臣专属）；
 	# 谋士五系拆分与策士旧四系（雷/风/土/水）档案随旧技能体系一并移除（2026-11-20 三期）
 	var tact_fire: Dictionary = chars.get("chr_tactician_fire", {})
 	if tact_fire.is_empty():
 		broken.append("缺角色档案 chr_tactician_fire")
 	else:
-		for sid: String in ["fire_plan", "supply_pack", "huge_wave"]:
+		for sid: String in ["fire_plan", "supply_pack"]:
 			if not (tact_fire.get("skills", []) as Array).has(sid):
 				broken.append("chr_tactician_fire 缺 %s" % sid)
 		if not (tact_fire.get("talents", {}) as Dictionary).has("arcane_insight"):
@@ -143,7 +143,6 @@ func _mk_unit(team: String, atk: int, def: int, hp: int, move: int) -> Unit:
 func _mk_resolver() -> AbilityResolver:
 	var r := AbilityResolver.new()
 	r.units = []
-	r.class_defs = {}
 	r.talent_defs = talent_defs
 	return r
 
@@ -388,18 +387,17 @@ func _test_ignore_def_guard() -> void:
 	_check(resolver.calc_skill_damage(caster, target, {"atk_scale": 0.5, "power": 0}) == 3,
 		"无天赋对照：9−6=3")
 	# 护卫：radius 内友军被普攻/单体技能时 guard_for 命中承伤者（不含自身、每回合 1 次）
+	# 2026-12-02 职业 effects 退役：护卫规则 = 天赋 guard 条目（gameplay.effects，与角色档案同口径）
 	var r := _mk_resolver()
 	var guard := _mk_unit("player", 10, 5, 30, 3)
-	guard.class_id = "heavy_guard"
+	guard.talents = {"guard": 1}
 	var ward := _mk_unit("player", 10, 5, 30, 3)
-	ward.class_id = "sword_warden"
 	var foe := _mk_unit("enemy", 10, 5, 30, 3)
 	guard.position = Vector2(64 * 5 + 32, 64 * 5 + 32)
 	ward.position = Vector2(64 * 6 + 32, 64 * 5 + 32)  # 曼哈顿 1 ≤ 护卫半径
 	foe.position = Vector2(64 * 8 + 32, 64 * 5 + 32)
 	r.units = [guard, ward, foe]
-	r.class_defs = {"heavy_guard": {"effects": [{"func": "guard", "radius": 1.0}]}}
-	_check(r._guard_radius(guard) == 1, "护卫半径读取 class effects")
+	_check(r._guard_radius(guard) == 1, "护卫半径读取天赋 effects（guard 条目）")
 	_check(r.guard_for(ward, false) == guard, "护卫：半径内友方受保护（不消耗承伤次数）")
 	_check(r.guard_for(foe, false) == foe, "护卫：敌方不受我方护卫")
 	_check(r.guard_for(guard, false) == guard, "护卫：不含自身")
@@ -438,8 +436,8 @@ func _test_passive_merge() -> void:
 	ds = r.defs_of(u)
 	_check(ds.size() == 1 and int(ds[0].get("bonus", 0)) == 2,
 		"反向同样取高（talents2 + passives1 → 仍按 2 取参）")
-	# 3) 触发类 effects 合并：passives 里的触发效果进 _effects_of（合成探针；guard 天赋本体 gameplay 为空，
-	#    其承伤规则挂在 classes.json effects，不适合做本用例载体）
+	# 3) 触发类 effects 合并：passives 里的触发效果进 _effects_of（合成探针 fx_probe，避免与真实
+	#    guard 条目半径叠加干扰）
 	r.talent_defs["fx_probe"] = {"id": "fx_probe", "name": "触发探针", "params": {},
 		"gameplay": {"effects": [{"func": "guard", "radius": 2.0}]}}
 	var g := _mk_unit("player", 10, 5, 30, 3)

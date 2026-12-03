@@ -100,7 +100,7 @@ func _run() -> void:
 	# ---- ③ 结算演出：攻击前/后宣告不挂死 + 千里奔袭按阈值回血 ----
 	var atk2 := _mk("player", "游骑", Vector2i(6, 4))
 	var tgt2 := _mk("enemy", "卫戍", Vector2i(6, 5))
-	atk2.talents = {"raid_rush": 1}  # 千里奔袭：移动≥5 命中后回血 3
+	atk2.talents = {"raid_rush": 1}  # 千里奔袭：移动≥4 命中后回血 4（用户调参后口径）
 	atk2.atk = 10
 	atk2.max_hp = 30
 	atk2.hp = 20
@@ -113,11 +113,11 @@ func _run() -> void:
 	var roster2: Array[Unit] = [atk2, tgt2]
 	m.units = roster2
 	m.abilities.units = roster2
-	atk2.moved_cells = 5
+	atk2.moved_cells = 4
 	var expect_dmg: int = m.resolver.calc_damage(atk2, tgt2)
 	await m.resolver.do_attack(atk2, tgt2)  # 能走到这里=正手前宣告/命中后宣告协程未挂死
 	_check(tgt2.hp == 20 - expect_dmg, "普攻伤害=预估（20→%d，期望 %d）" % [tgt2.hp, 20 - expect_dmg])
-	_check(atk2.hp == 23, "千里奔袭命中后回血 3（20→%d）" % [atk2.hp])
+	_check(atk2.hp == 24, "千里奔袭命中后回血 4（20→%d）" % [atk2.hp])
 	var atk3 := _mk("player", "游骑二", Vector2i(8, 4))
 	var tgt3 := _mk("enemy", "卫戍二", Vector2i(8, 5))
 	atk3.talents = {"raid_rush": 1}
@@ -133,7 +133,7 @@ func _run() -> void:
 	var roster3: Array[Unit] = [atk3, tgt3]
 	m.units = roster3
 	m.abilities.units = roster3
-	atk3.moved_cells = 2  # 未达阈值 5
+	atk3.moved_cells = 2  # 未达阈值 4
 	await m.resolver.do_attack(atk3, tgt3)
 	_check(atk3.hp == 20, "移动2格未达阈值：千里奔袭不回血（hp=%d）" % [atk3.hp])
 	print("")

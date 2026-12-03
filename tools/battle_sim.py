@@ -212,7 +212,7 @@ def do_skill(board, u, skill, tgt, log):
         hurt(board, victim, d2, log, "技能")
         maybe_counter(board, victim, u, log)
     if kind == 'single_nodmg':
-        tgt.weak = 1
+        tgt.weak = 2
         log.append(f"    {tgt.name}#{tgt.uid} 获得【虚弱】")
     if kind == 'shift':
         u.pos, tgt.pos = tgt.pos, u.pos

@@ -83,13 +83,13 @@
  {
   "category": "减益",
   "createdAt": "2026-11-07T01:34:39",
-  "description": "1 回合内攻击 -1（重复施加刷新持续时间）",
+  "description": "1 回合内攻击 -2（重复施加刷新持续时间）",
   "gameplay": {
    "modifiers": [
     {
      "op": "add",
      "stat": "atk",
-     "value": -1.0
+     "value": -2.0
     }
    ]
   },
@@ -106,7 +106,7 @@
   "tags": [
    "减益"
   ],
-  "updatedAt": "2026-11-19T23:30:00"
+  "updatedAt": "2026-11-29T21:45:00"
  },
  {
   "category": "减益",

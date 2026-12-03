@@ -12,14 +12,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": [
-   {
-	"func": "guard",
-	"icon": "guard",
-	"radius": 1.0
-   }
-  ]
+  "sprite_art": "static"
  },
  {
   "id": "sword_warden",
@@ -35,15 +28,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": [
-   {
-	"fixed": 1.0,
-	"func": "followup_lowest",
-	"icon": "curse_blade",
-	"radius": 1.0
-   }
-  ]
+  "sprite_art": "static"
  },
  {
   "id": "lancer",
@@ -54,7 +39,8 @@
    "atk": 4,
    "def": 1,
    "move": 3,
-   "range": 2
+   "range": 2,
+   "mp_regen": 1
   },
   "growth": {},
   "range_pattern": "cross",
@@ -121,15 +107,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": [
-   {
-	"distance": 1.0,
-	"func": "knockback",
-	"icon": "knockback",
-	"threshold": 4.0
-   }
-  ]
+  "sprite_art": "static"
  },
  {
   "id": "behemoth",
@@ -211,15 +189,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": [
-   {
-	"fixed": 1.0,
-	"func": "followup_lowest",
-	"icon": "curse_blade",
-	"radius": 1.0
-   }
-  ]
+  "sprite_art": "static"
  },
  {
   "id": "white_strategist",
@@ -235,8 +205,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": []
+  "sprite_art": "static"
  },
  {
   "id": "shenji_camp",
@@ -247,12 +216,12 @@
    "atk": 5,
    "move": 3,
    "range": 2,
-   "def": 1
+   "def": 1,
+   "mp_regen": 1
   },
   "growth": {},
   "range_pattern": "hollow_diamond",
-  "sprite_art": "static",
-  "effects": []
+  "sprite_art": "static"
  },
  {
   "id": "yulin_heavy_cavalry",
@@ -269,15 +238,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": [
-   {
-	"distance": 1.0,
-	"func": "knockback",
-	"icon": "knockback",
-	"threshold": 4.0
-   }
-  ]
+  "sprite_art": "static"
  },
  {
   "id": "xiandeng_huben",
@@ -293,14 +254,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": [
-   {
-	"func": "guard",
-	"icon": "guard",
-	"radius": 2.0
-   }
-  ]
+  "sprite_art": "static"
  },
  {
   "id": "beidi_huwei",
@@ -317,8 +271,7 @@
   },
   "growth": {},
   "range_pattern": "cross",
-  "sprite_art": "static",
-  "effects": []
+  "sprite_art": "static"
  },
  {
   "id": "xiqiang_light_cavalry",
@@ -334,8 +287,7 @@
   },
   "growth": {},
   "range_pattern": "diamond",
-  "sprite_art": "static",
-  "effects": []
+  "sprite_art": "static"
  },
  {
   "id": "zhangqi",
@@ -347,7 +299,7 @@
    "mp_regen": 1,
    "hp_regen": 1,
    "atk": 4,
-   "def": 2,
+   "def": 1,
    "move": 4,
    "range": 1
   },

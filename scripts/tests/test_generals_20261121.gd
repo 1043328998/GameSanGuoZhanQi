@@ -76,7 +76,6 @@ func _mk_resolver(board: GridBoard, list: Array) -> AbilityResolver:
 			"gameplay": {"type": "counter_up"},
 		},
 	}
-	r.class_defs = {}
 	return r
 
 

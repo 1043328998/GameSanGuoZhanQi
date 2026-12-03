@@ -42,7 +42,7 @@ func _run() -> void:
 	var atk := _mk("enemy", "袭击者", Vector2i(4, 4), 1)
 	var tgt := _mk("player", "弓手", Vector2i(4, 5), 1)
 	var grd := _mk("player", "重盾兵", Vector2i(5, 5), 1)
-	grd.class_id = "heavy_guard"  # classes.json：重盾兵带 {"func":"guard","radius":2}
+	grd.talents = {"guard": 1}  # 2026-12-02 职业 effects 退役：护卫 = 天赋 guard 条目（radius 1）
 	for u: Unit in [atk, tgt, grd]:
 		m.add_child(u)
 	var roster: Array[Unit] = [atk, tgt, grd]
@@ -73,7 +73,7 @@ func _run() -> void:
 	var atk2 := _mk("enemy", "处刑者", Vector2i(8, 4), 1)
 	var tgt2 := _mk("player", "祭司", Vector2i(8, 5), 1)
 	var grd2 := _mk("player", "死士", Vector2i(9, 5), 1)
-	grd2.class_id = "heavy_guard"
+	grd2.talents = {"guard": 1}
 	for u: Unit in [atk2, tgt2, grd2]:
 		m.add_child(u)
 	var roster2: Array[Unit] = [atk2, tgt2, grd2]
@@ -82,10 +82,10 @@ func _run() -> void:
 	grd2.hp = 3
 	grd2.max_hp = 3
 	# P2 负向：摘掉护卫能力后，预估面板不再显示护卫预告
-	grd2.class_id = ""
+	grd2.talents = {}
 	m.forecast.update_battle_forecast(atk2, tgt2)
 	_check(not m.forecast.info.visible, "预估面板：无护卫时不显示预告")
-	grd2.class_id = "heavy_guard"  # 还原，继续致死场景
+	grd2.talents = {"guard": 1}  # 还原，继续致死场景
 	await m.resolver.do_attack(atk2, tgt2)  # 能走到这里=协程未挂死
 	_check(tgt2.hp == 10, "场景②：被保护者毫发无损")
 	if is_instance_valid(grd2):

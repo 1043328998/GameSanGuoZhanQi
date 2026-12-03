@@ -4,8 +4,9 @@ extends Node
 ## （相对中区容器，容器 = 窗口宽 0.3433~0.6157、整高）。底板归抽屉窗口根统一整合图，本区透明。
 ##   6 小横槽（2列×3行）= 攻/射程/生命恢复 与 防/移/法力恢复（2026-11-28：射程槽文本化，
 ##   「菱形N格/十字N格/弓兵N格」，口径同设计表；生命恢复随 hp_regen 装配实际生效）
-##   圆形槽         = 单位天赋图标（多条天赋时点击圆环循环切换）
-##   圆右宽槽       = 天赋效果描述（名称+正文）
+##   圆形槽         = 单位天赋图标（多条天赋时点击圆环循环切换；锚点固定，勿随版式调整）
+##   圆环下半悬浮   = 天赋名（2026-12-01 中区版式统一：所有条目 23px 金色，半透明衬底与图标下缘重合）
+##   圆右宽槽       = 天赋效果描述（底板美术框内；固定字号 FONT_NOTE + 滚轮滑动，不再缩字）
 ##   底宽槽         = Buff 信息栏（2026-11-08 右区迁入）：状态前缀 + 增益绿框/减益红框芯片
 ##                  （图标 + 剩余回合角标 + 名称小字），悬停 tooltip 看效果/来源/描述
 ## 窗口开关/单位绑定在 CharacterInfoWindow；本类只负责中区内容构建与填充。
@@ -27,7 +28,12 @@ const SLOT_ROWS := [Vector2(0.1285, 0.2262), Vector2(0.2596, 0.3702), Vector2(0.
 # 槽位排布（从左到右、从上到下）：攻/射程｜防/移｜生命恢复/法力恢复（技巧槽随暴击体系移除，换射程槽，2026-11-20）
 const SLOT_STATS := [["atk", "range", "hp_regen"], ["def", "move", "mp_regen"]]
 const ANCHOR_TALENT_CIRCLE := Vector4(0.0558, 0.5428, 0.2324, 0.7126)   # 天赋圆环
-const ANCHOR_TALENT_DESC := Vector4(0.2790, 0.5583, 0.9970, 0.7249)     # 天赋描述宽槽
+const ANCHOR_TALENT_DESC := Vector4(0.2790, 0.5583, 0.9970, 0.7249)     # 天赋描述宽槽（= 底板美术框）
+# 2026-12-01 中区版式统一（张奇威压描述缩到 12px 看不清的实报修复）：
+#   所有条目同一版式——名称在圆环正下方空白带 + 固定字号 FONT_NOTE + 滚轮滑动（不再缩字/裁切）
+# 注：描述槽不再向上/下扩——底板整合图里描述框是画死的装饰边框（0.5583~0.7249），
+#     扩槽会让文字画出框外（实测 4 行 96px > 框内 87px，末行骑框线，2026-12-01 用户选方案 A 收敛）
+const ANCHOR_TALENT_NAME_UNDER := Vector4(0.0558, 0.6760, 0.2324, 0.7640) # 天赋名：与圆环下半部分重合（Buff 栏顶 0.7661 之上）
 ## 底宽槽（0.7661~0.9280）：2026-11-08 起 = Buff 信息栏（ANCHOR_BARS 锚点沿用本常量）
 const ANCHOR_BARS := Vector4(0.0468, 0.7661, 0.9813, 0.9280)
 # Buff 栏口径
@@ -45,9 +51,10 @@ var _stat_values: Dictionary = {} # stat_id -> Label
 var _talent_chip: PanelContainer  # 天赋圆环内图标芯片（点击循环切换）
 var _talent_icon: TextureRect
 var _talent_glyph: Label          # 无图时的首字占位
-var _talent_name: Label
 var _talent_desc: RichTextLabel   # 富文本（数字标红 / 可写 BBCode，经 RichText.to_bbcode 预加工）
-var _talents: Array = []          # 当前单位天赋集 [{name, desc, icon}]
+var _talent_desc_box: Control     # 描述槽容器（锚点收敛进底板美术框，不再按模式切换）
+var _talent_name_under: Label     # 天赋名（恒显）：圆环正下方
+var _talents: Array = []          # 当前单位天赋集 [{name, desc, icon, cat}]
 var _talent_idx := 0
 # Buff 信息栏（底宽槽）：前缀 + 芯片列 + 空态文案
 var _buff_prefix: Label
@@ -122,6 +129,10 @@ func build(parent: Node) -> void:
 			val.text = "-"
 			_stat_values[stat_id] = val
 			texts.add_child(val)
+			# 属性悬停介绍（2026-12-01）：与 Buff 芯片同套 TipLayer 体系——
+			# 悬停槽位任意处出「属性名 + 机制说明」提示（文案在 texts.json drawer.stat.<id>.desc）
+			TipLayer.bind(_tip_layer(), slot, STAT_CN[stat_id],
+				[tr.plain("drawer.stat.%s.desc" % stat_id)])
 
 	# 天赋圆环：图标芯片（点击循环切换多条天赋）
 	var circle := Control.new()
@@ -155,10 +166,24 @@ func build(parent: Node) -> void:
 	_talent_glyph.add_theme_color_override("font_color", Color(0.12, 0.09, 0.04))
 	_talent_chip.add_child(_talent_glyph)
 
-	# 天赋描述宽槽：名称 + 正文（自动换行）
+	# 天赋名：悬浮在圆环下半部分（上沿 0.6760 入环、下沿 0.7640 贴 Buff 栏上）；
+	# 圆环图标锚点不动。半透明衬底压在图标上保可读
+	_talent_name_under = _mk_label("", UITheme.FONT_BODY, Color(0.95, 0.90, 0.70))
+	_apply_anchor(_talent_name_under, ANCHOR_TALENT_NAME_UNDER)
+	_talent_name_under.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_talent_name_under.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_talent_name_under.clip_text = true
+	_talent_name_under.add_theme_stylebox_override("normal",
+		UITheme.chip_style(Color(0.08, 0.06, 0.04, 0.78), Color(0, 0, 0, 0)))
+	_talent_name_under.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_talent_name_under.visible = false
+	panel.add_child(_talent_name_under)
+
+	# 天赋描述宽槽：正文（自动换行，滚轮滑动）；锚点恒定，不再按模式切换
 	var desc_box := Control.new()
 	_apply_anchor(desc_box, ANCHOR_TALENT_DESC)
 	panel.add_child(desc_box)
+	_talent_desc_box = desc_box
 	var desc_v := VBoxContainer.new()
 	desc_v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	desc_v.anchor_left = 0.02
@@ -167,12 +192,11 @@ func build(parent: Node) -> void:
 	desc_v.anchor_bottom = 0.96
 	desc_v.add_theme_constant_override("separation", 2)
 	desc_box.add_child(desc_v)
-	_talent_name = _mk_label("", UITheme.FONT_BODY, Color(0.95, 0.90, 0.70))
-	desc_v.add_child(_talent_name)
 	_talent_desc = RichTextLabel.new()
 	_talent_desc.bbcode_enabled = true
-	_talent_desc.scroll_active = false
-	_talent_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 2026-12-01 中区版式统一：所有条目开滚轮滑动（固定字号不缩字，超高滚出）
+	_talent_desc.scroll_active = true
+	_talent_desc.mouse_filter = Control.MOUSE_FILTER_STOP
 	_talent_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_talent_desc.add_theme_font_size_override("normal_font_size", UITheme.FONT_NOTE)
 	_talent_desc.add_theme_color_override("default_color", UITheme.COLOR_TEXT)
@@ -264,8 +288,8 @@ func open_unit(u: Unit) -> void:
 
 
 func close_panel() -> void:
-	if _pinned_tip != null and _tip_layer() != null:
-		_tip_layer().hide_tip()
+	if _tip_layer() != null:
+		_tip_layer().hide_tip()   # 顺带清掉属性槽悬停提示，防抽屉收起后残留
 	_pinned_tip = null
 	panel.visible = false
 
@@ -316,23 +340,29 @@ func _on_talent_cycle(event: InputEvent) -> void:
 			_render_talent()
 
 
-## 渲染当前天赋：图标（无图首字占位）+ 名称 + 描述
+## 渲染当前天赋：图标（无图首字占位）+ 名称（圆环正下方）+ 描述（固定字号 FONT_NOTE，滚轮滑动）
+## 2026-12-01 中区版式统一：单位天赋与职业效果（classes.json effects 翻译）条目同一版式，不再按来源分流
 func _render_talent() -> void:
 	if _talents.is_empty():
 		_talent_icon.texture = null
 		_talent_glyph.text = "—"
-		_talent_name.text = ""
+		_talent_name_under.text = ""
+		_talent_name_under.visible = false
 		_talent_desc.text = ""
 		return
 	var raw: Variant = _talents[_talent_idx]
 	# 容错：open() 是演示/外部组装入口，可能传入裸字符串（如 classes.json 的 func id），收敛为字典条目
 	var t: Dictionary = raw if raw is Dictionary else {"name": str(raw)}
 	var tname := str(t.get("name", ""))
-	_talent_name.text = tname
+	# 名称恒在圆环正下方（无名的容错条目隐藏名称条）
+	_talent_name_under.text = tname
+	_talent_name_under.visible = tname != ""
+	# 描述槽锚点恒定（底板美术框 0.5583~0.7249）；正文固定字号不缩字，超高部分滚轮滚出
+	_apply_anchor(_talent_desc_box, ANCHOR_TALENT_DESC)
 	_talent_desc.text = RichText.to_bbcode(str(t.get("desc", "")))
-	# 超框治理：先复位正文字号，再延迟一帧按实际槽高逐级缩字（容长描述如护卫 30 字）
 	_talent_desc.add_theme_font_size_override("normal_font_size", UITheme.FONT_NOTE)
-	_fit_talent_desc.call_deferred()
+	# 切条目滚回顶部（延迟一帧等布局完成）
+	_reset_talent_scroll.call_deferred()
 	var tex: Texture2D = icon_db.get_icon(str(t.get("cat", IconDB.CATEGORY_TALENTS)), str(t.get("icon", ""))) \
 		if icon_db != null else null
 	if tex != null:
@@ -345,43 +375,19 @@ func _render_talent() -> void:
 		_talent_glyph.text = ticon if (ticon != "" 				and IconDB.classify_value(ticon) == IconDB.ValueKind.GLYPH) 			else (icon_db.first_char(tname) if icon_db != null else "?")
 
 
-## 描述正文自适应缩字：内容高于槽内可用高时，正文字号 FONT_NOTE 逐级 -2 直至放下（下限 -8）；
-## RichTextLabel 关闭滚动，缩字失败仍有 clip_contents 保底不越框。槽尚未布局（size=0）时次帧重试。
-var _fit_desc_retries := 0
-
-func _fit_talent_desc() -> void:
-	if not is_instance_valid(_talent_desc):
-		return
-	var avail := _talent_desc.size.y
-	if avail <= 0.0:
-		if _fit_desc_retries < 3:
-			_fit_desc_retries += 1
-			_fit_talent_desc.call_deferred()
-		return
-	_fit_desc_retries = 0
-	var fs: int = UITheme.FONT_NOTE
-	while fs > UITheme.FONT_NOTE - 8 and _talent_desc.get_content_height() > avail:
-		fs -= 2
-		_talent_desc.add_theme_font_size_override("normal_font_size", fs)
+## 切条目时描述滚回顶部（scroll_active 开启中）
+func _reset_talent_scroll() -> void:
+	if is_instance_valid(_talent_desc):
+		_talent_desc.scroll_to_line(0)
 
 
-## 收集单位天赋：[{name, desc}]——unit.talents（出厂已含角色固有 + 成长线授予）+ classes.json effects（职业触发规则）
-## 表现层优先级：单位天赋永远排最前（默认首条即显示天赋本名）；职业触发规则殿后；同名去重
+## 收集单位天赋：[{name, desc, icon, cat}]——unit.talents（出厂已含角色固有 + 成长线授予）。
+## 2026-12-02 职业底层规则移除：原 classes.json effects 已迁入 talents.json 并经角色档案授予，
+## 触发效果与其他天赋同走本列表（本名/{param} 动态填充），不再有殿后翻译块
+## 表现层优先级：单位天赋永远排最前（默认首条即显示天赋本名）；同名去重
 static func collect_talents(m: Main, u: Unit) -> Array:
 	var out: Array = []
-	var class_out: Array = []
 	var seen := {}
-	# 职业触发类规则（classes.json effects，底层规则挂载点，不在角色层）
-	var cdef: Dictionary = m.class_defs.get(u.class_id, {})
-	for eff: Variant in cdef.get("effects", []):
-		if typeof(eff) != TYPE_DICTIONARY:
-			continue
-		var info: Array = _ability_effect_info(m, str(eff.get("func", "")), eff)
-		if info.is_empty() or seen.has(info[0]):
-			continue
-		seen[info[0]] = true
-		class_out.append({"name": info[0], "desc": info[1], "icon": _configured_icon(eff as Dictionary, u.class_id),
-			"cat": IconDB.CATEGORY_SKILLS})
 	for tid: Variant in u.talents:
 		var raw: Dictionary = m.talent_defs.get(str(tid), {})
 		if raw.is_empty():
@@ -400,7 +406,7 @@ static func collect_talents(m: Main, u: Unit) -> Array:
 		seen[tname] = true
 		out.append({"name": tname, "desc": _fill_desc_params(str(tdef.get("desc", "")), tdef), "icon": _configured_icon(raw, str(tid)),
 			"cat": IconDB.CATEGORY_TALENTS})
-	return out + class_out
+	return out
 
 
 ## 图标 id 回退：策划表 "icon" 字段非空优先（天赋支持 "_pool/<名>" 直指备用池），缺省 fallback 约定
@@ -435,30 +441,6 @@ static func _ability_type_name(m: Main, t: String) -> String:
 	if t == "charge_per_step":
 		key = "drawer.talent.type.charge"
 	return m.text_db.plain(key) if m.text_db.has(key) else t
-
-
-static func _ability_effect_info(m: Main, func_id: String, eff: Dictionary) -> Array:
-	var tr2 := m.text_db
-	match func_id:
-		"guard":
-			return [tr2.plain("drawer.talent.fx.guard.name"),
-				tr2.plain("drawer.talent.fx.guard.desc", {"n": int(eff.get("radius", 1))})]
-		"followup_damage":
-			return [tr2.plain("drawer.talent.fx.followup_damage.name"),
-				tr2.plain("drawer.talent.fx.followup_damage.desc", {"n": int(eff.get("fixed", 0))})]
-		"followup_lowest":
-			return [tr2.plain("drawer.talent.fx.followup_lowest.name"),
-				tr2.plain("drawer.talent.fx.followup_lowest.desc",
-					{"n": int(eff.get("radius", 1)), "m": int(eff.get("fixed", 0))})]
-		"splash_damage":
-			return [tr2.plain("drawer.talent.fx.splash_damage.name"),
-				tr2.plain("drawer.talent.fx.splash_damage.desc",
-					{"n": int(eff.get("radius", 1)), "m": int(eff.get("fixed", 0))})]
-		"knockback":
-			return [tr2.plain("drawer.talent.fx.knockback.name"),
-				tr2.plain("drawer.talent.fx.knockback.desc",
-					{"threshold": int(eff.get("threshold", 0)), "n": int(eff.get("distance", 1))})]
-	return []
 
 
 # ---------------- Buff 信息栏（底宽槽；2026-11-08 自右区迁入） ----------------
