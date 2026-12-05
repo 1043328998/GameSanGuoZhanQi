@@ -1709,6 +1709,40 @@ func focus_camera_on(u: Unit) -> void:
 		await get_tree().create_timer(duration + 0.01).timeout
 
 
+## 出手时交战对聚焦（2026-12-05 实报修复：敌方在镜头外攻击，顿帧+震屏落地时画面里没有对应事件，
+## 看起来像屏幕莫名震动——聚焦时刻从"行动前"补到"伤害落地前"）：任一方在视野安全区
+## （margin 160px）外即平移到双方世界坐标中点（钳硬边距），双方都在屏内则 no-op（贴身交战不晃屏）。
+## 口径与 focus_camera_on 同套：时长按距离伸缩 0.2~0.45s、_camera_hold 落点保持（补间结束软边距
+## 弹回不拖走）、定时器而非 tween.finished 等待（补间被滚轮/拖拽 kill 不挂死协程）、kill cam
+## 演出中让行不抢镜。只平移不变焦——战斗取景不打断当前缩放口径
+func focus_camera_on_pair(a: Unit, b: Unit) -> void:
+	if camera == null or _kill_cam_phase != 0:
+		return  # kill cam 演出中让行（与 _focus_camera_on_pos 同一守卫口径）
+	if a == null or not is_instance_valid(a) or b == null or not is_instance_valid(b):
+		return
+	var vp := get_viewport_rect().size
+	var margin := 160.0  # 视野安全区边距：与 focus_camera_on 同口径
+	var rect := Rect2(Vector2(margin, margin), vp - Vector2(margin, margin) * 2.0)
+	var sa := (a.position - camera.position) * camera.zoom + vp / 2.0
+	var sb := (b.position - camera.position) * camera.zoom + vp / 2.0
+	if rect.has_point(sa) and rect.has_point(sb):
+		return
+	var world_mid := (a.position + b.position) * 0.5
+	var screen_mid := (world_mid - camera.position) * camera.zoom + vp / 2.0
+	var target := camera.position + (screen_mid - vp / 2.0) / camera.zoom
+	# 目标先钳到硬边距内（与 _focus_camera_on_pos 同一口径）：贴地图边缘的交战对居中请求
+	# 会让原始落点越界，不钳制则补间全程顶硬限制抖动
+	var hard := _camera_edge_limits(Vector2(CAMERA_EDGE_HARD_PX, CAMERA_EDGE_HARD_PX) / camera.zoom)
+	target = target.clamp(hard[0], hard[1])
+	var duration := clampf((target - camera.position).length() / 2000.0, 0.2, 0.45)
+	_kill_focus_tween()
+	_camera_hold = true  # 聚焦落点保持：补间结束后软边距弹回不拖走镜头（手动拖拽/缩放解除）
+	_focus_tween = create_tween()
+	_focus_tween.tween_property(camera, "position", target, duration) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await get_tree().create_timer(duration + 0.01).timeout
+
+
 ## 镜头看向指定世界坐标（2026-11-09 交互改版：范围技释放推镜等共用的位置版；
 ## 单体锁定的"转向目标"已于 2026-12-01 移除——双击攻击口径，锁定/确认全程镜头零位移）：
 ## 与 focus_camera_on 同一套安全区（margin 160px 内不动）与时长伸缩（0.2~0.45s）口径；
@@ -1797,8 +1831,11 @@ var _shake_duration := 0.0      # 本段震屏总时长（衰减比 = 剩余/总
 
 
 ## 推镜：镜头移向目标（看到目标受击/特效）。zoom_mul 缺省 1.18、zoom_cap 缺省 ZOOM_MAX、
-## dur 缺省 0.22（原硬编码值；2026-12-03 参数化——现仅护卫演出/测试机械驱动，生产点击分派不推入；
-## 击杀聚焦走 kill cam 相位机 _update_kill_cam，真实时间，不经本 tween）。倍率与上限记入
+## dur 缺省 0.22（原硬编码值；2026-12-03 参数化）。生产驱动方（2026-12-05 起）= 普攻出手聚焦
+## （_do_attack 推交战中点，敌我同口径；点击分派仍不推入——双击锁定/确认全程镜头零位移）；
+## 护卫演出改向与测试机械亦走本函数。击杀聚焦走 kill cam 相位机 _update_kill_cam（真实时间，
+## 不经本 tween；推镜进行中击杀由 _kill_focus 并基线接管）。倍率与上限记入
+## _push_zoom_mul/_push_zoom_cap 供改向复用（release 只还原基线机位，与倍率/上限无关）
 ## _push_zoom_mul/_push_zoom_cap 供改向复用（release 只还原基线机位，与倍率/上限无关）
 func _camera_push_toward(world: Vector2, zoom_mul := 1.18, zoom_cap := ZOOM_MAX, dur := 0.22) -> void:
 	if camera == null:
@@ -1937,8 +1974,15 @@ func _hit_stop_restore(duration: float, slow_tail: bool) -> void:
 func _kill_focus(target: Unit) -> void:
 	if camera == null or not is_instance_valid(target):
 		return
+	var adopted := false
 	if not _push_baseline.is_empty():
-		return  # tween 推镜占用中，不抢
+		# 出手推镜进行中落地击杀（2026-12-05 普攻推镜回归生产）：推镜并入 kill cam——基线取推入前
+		# 机位（kill cam 收尾还原它 = 推镜 release 的效果），推镜本体让位清空，避免推镜 tween 与
+		# 相位机双写相机；连锁击杀（phase != 0）基线保持首杀 adopted 值，不重设
+		_kill_cam_base = {"pos": _push_baseline["pos"], "zoom": _push_baseline["zoom"]}
+		_push_baseline = {}
+		_kill_focus_tween()
+		adopted = true
 	if _kill_cam_phase != 0:
 		if _hit_stop_active:
 			return  # 同帧 AoE 多杀：只首杀抢镜
@@ -1949,7 +1993,8 @@ func _kill_focus(target: Unit) -> void:
 		return
 	_kill_focus_tween()
 	_camera_hold = true  # kill cam 期间软边距弹回不拖走镜头（结束/接管时解除，见 _update/_kill）
-	_kill_cam_base = {"pos": camera.position, "zoom": camera.zoom}
+	if not adopted:
+		_kill_cam_base = {"pos": camera.position, "zoom": camera.zoom}
 	_kill_cam_from = {"pos": camera.position, "zoom": camera.zoom}
 	_kill_cam_to = _kill_cam_anchor(target.position)
 	_kill_cam_phase = 1
@@ -3308,8 +3353,15 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		_focus_camera_on_pos(board.grid_to_world(targeting.aoe_center_cell(caster, def, target)))
 	elif targeting.is_directional_skill(def) and target is Vector2i:
 		caster.face_dir(targeting.dir_vec_for_option_cell(caster, target))  # dash_strike 突破类按选项格定向
+		if caster.team == TEAM_ENEMY:
+			# 突进类落点在屏外时镜头先对过去（口径同普攻出手聚焦；屏内 no-op）
+			var dash_d := _focus_camera_on_pos(board.grid_to_world(target))
+			if dash_d > 0.0:
+				await get_tree().create_timer(dash_d + 0.01).timeout
 	elif target is Unit:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
+		if caster.team == TEAM_ENEMY:
+			await focus_camera_on_pair(caster, target)  # 单体技出手聚焦（AoE 分支上方已聚焦范围中心）
 	caster.play_action("cast")  # 批次③：技能宣告（吟唱）动作（无动画层零副作用）
 	vfx.spawn_skill_banner(caster.position, str(def.get("name", "技能")))  # 技能名宣告横幅
 	# 效果结算：effects 列表顺序即时点（首条 = 释放前，末条 = 释放后）；致死清理与面板刷新走 executor 信号
@@ -3916,8 +3968,12 @@ func _do_attack(attacker: Unit, target: Unit) -> void:
 	hud.hide_info_panel()  # 对战演出期间收起底部角色信息抽屉（2026-11-06：抽屉会挡住对战表现区）；收尾 _finish_action 的 _reset_interaction 本就收起，无需恢复
 	forecast.hide()  # 演出期间同步收起预伤害面板（离开 TARGETING 的自然隐藏点在 _finish_action 之后，演出全程会悬在画面顶部挡表现）
 	_aoe_preview_clear()  # 释放开始清范围血条预览（防御性出口，正常普攻路径无预览）
+	await focus_camera_on_pair(attacker, target)  # 出手聚焦：屏外交战对先平移到位（屏内 no-op）——敌方镜头外攻击不再"白震"
+	# 推镜聚焦交战中点（2026-12-05 起敌我同口径——我方攻击也有可见聚焦）：与攻击演出并行，
+	# 命中落地时推镜正好到位；落点由收尾 release 还原推入前机位，击杀档由 kill cam 并基线接管
+	_camera_push_toward((attacker.position + target.position) * 0.5)
 	await resolver.do_attack(attacker, target)
-	_camera_push_release()  # 推镜还原（2026-12-01 起确认不再推镜，基线恒空则零操作；机械保留）
+	_camera_push_release()  # 推镜还原回推入前机位（0.3s；击杀档 release 零操作——基线已被 kill cam 吸收）
 
 
 # ---------------- 敌人回合 AI ----------------
