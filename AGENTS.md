@@ -68,7 +68,7 @@ godot --headless --path . --script scripts/tests/test_<name>.gd
 ### 建议（待试玩确认）
 
 - i18n 规范先不定双列：`data/i18n/ui.csv` 抽取脚本规范可先行，存量文案不迁移，待需要出海时再启动。
-- 逻辑/画面分家对存量代码做"先审计清单、再渐进归拢"，不一次性大搬迁。
+- 逻辑/画面分家对存量代码做"先审计清单、再渐进归拢"，不一次性大搬迁。审计已产出：[docs/逻辑画面分家审计.md](docs/逻辑画面分家审计.md)（2026-12-05，14 合规 / 3 轻度 / 3 结构性违规，归拢分三批）。
 
 ### 待决定
 
@@ -85,6 +85,7 @@ godot --headless --path . --script scripts/tests/test_<name>.gd
 说明书只放链接，专题方案见 `docs/`：
 
 - 设计真相：[docs/concept.md](docs/concept.md)
+- 逻辑画面分家审计：[docs/逻辑画面分家审计.md](docs/逻辑画面分家审计.md)
 - 方法论沉淀：[docs/开发经验与方法论总结.md](docs/开发经验与方法论总结.md)
 - 维护手册：[docs/开发维护手册.md](docs/开发维护手册.md)
 - 其余专题（战役、悔棋、辎重、关卡事件等）见 `docs/` 目录内同名文件。
