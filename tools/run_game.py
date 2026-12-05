@@ -163,6 +163,12 @@ def cmd_check() -> int:
             if not p or not p.exists():
                 err(f"关卡 {lname}: 场景配置 '{sc}' 不存在")
 
+    # 9. 发行版排除清单：编辑器插件与开发工具不进发行版（硬约定 7）
+    presets = (ROOT / "export_presets.cfg").read_text(encoding="utf-8")
+    for need in ("addons/*", "tools/*"):
+        if need not in presets:
+            err(f"export_presets.cfg 排除清单缺少 {need}（编辑器插件/开发工具会进发行版）")
+
     print(f"\n[CHECK] 失败 {len(errors)} 条，警告 {len(warns)} 条")
     return 1 if errors else 0
 

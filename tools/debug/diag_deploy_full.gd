@@ -1,6 +1,6 @@
 extends SceneTree
 ## 一次性诊断脚本（不入库）：布阵底栏布局量测 + 截图。
-## 用法：D:\Godot_v4.7.2-stable_win64_console.exe --path D:\game-01 -s res://tools/diag_deploy_layout.gd
+## 用法：D:\Godot_v4.7.2-stable_win64_console.exe --path D:\game-01 -s res://tools/debug/diag_deploy_layout.gd
 ## 出：stdout 布局数据 + D:/game-01/_diag_deploy_full.png（需窗口模式渲染，非 --headless）。
 
 const LEVEL := "res://data/levels/Battle0004.json"

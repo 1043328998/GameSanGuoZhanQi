@@ -16,7 +16,8 @@
 - `ability-db/` — 技能/增益/天赋数据 JSON（技能数据库）
 - `assets/` — 运行时资源：立绘、头像、地图块、UI 图集、字体、特效序列帧等
 - `addons/` — 编辑器插件（角色设计器、关卡编辑器、特效工具等），**不进发行版**
-- `tools/` — 稳定流程脚本（数据迁移、数值模拟、序列帧烘焙等）；一次性诊断脚本逐步归入 `tools/debug/`
+- `tools/` — 稳定流程脚本（数据迁移、数值模拟、统一自检 run_game.py、shot_runner.gd、序列帧烘焙等）；一次性诊断脚本归 `tools/debug/`；诊断/冒烟脚本不引用即归档，归档后全局搜引用
+- `tools/debug/` — 已结案的一次性诊断脚本（diag_*/debug_*/probe_*/fix_*），不进发行版（export 排除 tools/*）
 - `tools_bin/` — 工具的二进制产物
 - `docs/` — 设计真相与专题方案文档；`docs/concept.md` 是设计层面的单一真相源
 - `_backup/`、`__pycache__/` — 临时产物，不进 Git
@@ -68,6 +69,7 @@ godot --headless --path . --script scripts/tests/test_<name>.gd
 | 2026-12-05 | 沿用"七块砖"工程规范（见 docs/开发经验与方法论总结.md 与本文件硬约定） |
 | 2026-12-05 | 统一自检入口 run-game 采用 Python 分发脚本（tools/run_game.py + run-game.bat），--shot 由 tools/shot_runner.gd 在 Godot 端执行 |
 | 2026-12-05 | 调试接口形态落定：scripts/debug/debug_server.gd 经 Godot 内置 TCPServer 自建极简 HTTP（零依赖），autoload 挂载，仅 OS.is_debug_build() 启动（Release 导出模板自动剔除）；端口 17373 起占用 +1；请求/响应落盘 user://debug_server.log |
+| 2026-12-05 | 发行版排除清单更新：export_presets.cfg 加入 addons/* 与 tools/*（编辑器插件与开发工具不进发行版）；23 个已结案诊断脚本归档 tools/debug/；检查第 9 条守护该清单 |
 
 ### 建议（待试玩确认）
 
