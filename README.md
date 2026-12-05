@@ -3,7 +3,7 @@
 中国古代题材的回合制战棋策略游戏（PC / Web），基于 Godot 4.7 独立开发。
 
 **🎮 [在线试玩（Web 版）](https://1043328998.github.io/GameSanGuoZhanQi/)**
-首次加载需下载约 80 MB 资源（wasm + pck），请稍候片刻；建议使用 Chrome / Edge 桌面版。
+首次加载需下载约 80 MB 资源（wasm + pck），视网速约需 1–10 分钟，期间进度条可能增长缓慢，请耐心等待；建议使用 Chrome / Edge 桌面版。若进度长时间为 0，请按 Ctrl+F5 强制刷新一次。
 
 ## 游戏简介
 
