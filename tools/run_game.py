@@ -12,9 +12,11 @@ run-game：项目统一自检入口（无窗口、静音、CI 友好）
 - 每条检查要反着验一次：故意改坏 → 看报错 → 改回 → 通过。
 """
 import argparse
+import re
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -169,6 +171,43 @@ def cmd_check() -> int:
         if need not in presets:
             err(f"export_presets.cfg 排除清单缺少 {need}（编辑器插件/开发工具会进发行版）")
 
+    # 10. 贴图存在性判定禁裸用 FileAccess.file_exists（硬约定 15）：
+    # 导出包内导入资源无源文件、FileAccess 恒 false，须经 AssetProbe 分流（2026-12-05 导出版丢图根因）。
+    # 判定：FileAccess.file_exists 与贴图扩展名/贴图目录常量同现即违规（AssetProbe 本体与注释豁免）。
+    # 2026-12-05 二进宫加固：路径先拼进变量、下一行才探测的"跨行写法"曾漏掉 ui_theme/level_select
+    # 两处（编辑器内正常、导出版 UI 丢图），现回溯变量赋值来源行（前 4 行内）同判。
+    tex_lits = ('.png"', ".png'", '.jpg"', ".jpg'", '.webp"', '.svg"',
+                "CHAR_DIR", "PORTRAITS_ROOT", "CHARACTERS_ROOT", "ICONS_ROOT",
+                "BAKED_DIR", "MAP_PATH", "BG_PATH", "PORTRAIT_DIR",
+                "CHROME_ROOT", "BUTTONS_ROOT")
+    for gd in sorted((ROOT / "scripts").rglob("*.gd")):
+        rel = gd.relative_to(ROOT)
+        lines_gd = gd.read_text(encoding="utf-8").splitlines()
+        for ln, line in enumerate(lines_gd, 1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            code = line.split("#", 1)[0]  # 去行尾注释（本工程字符串内无 # 号）
+            if "FileAccess.file_exists" not in code:
+                continue
+            if any(t in code for t in tex_lits):
+                err(f"{rel}:{ln} 贴图路径裸用 FileAccess.file_exists（须经 AssetProbe.asset_exists）")
+                continue
+            # 跨行模式：file_exists(var)，回溯 var 的赋值行是否带贴图字面量/常量
+            m = re.search(r"FileAccess\.file_exists\(\s*([A-Za-z_]\w*)\s*\)", code)
+            if not m:
+                continue
+            var = m.group(1)
+            for prev in lines_gd[max(0, ln - 5):ln - 1]:
+                prev_code = prev.split("#", 1)[0]
+                if '.json' in prev_code:
+                    continue  # JSON 原样入包，FileAccess 直探合法（skill_vfx 烘焙元数据模式）
+                if re.search(r"\bvar\s+" + re.escape(var) + r"\b", prev_code) and \
+                        any(t in prev_code for t in tex_lits):
+                    err(f"{rel}:{ln} 贴图路径裸用 FileAccess.file_exists"
+                        f"（{var} 在前一行拼贴图路径，须经 AssetProbe.asset_exists）")
+                    break
+
     print(f"\n[CHECK] 失败 {len(errors)} 条，警告 {len(warns)} 条")
     return 1 if errors else 0
 
@@ -187,6 +226,29 @@ def cmd_simulate() -> int:
 
 # ---------------- --shot ----------------
 
+API_BASE = "http://127.0.0.1:17373"  # DebugServer 起始端口（被占用时实例自动 +1，见 ping 探测口径）
+
+
+def api_ping(timeout: float = 0.6) -> dict | None:
+    """探测运行中的 DebugServer；返回 {"pid":...,"scene":...} 或 None。"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(API_BASE + "/ping", timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except Exception:
+        return None
+
+
+def api_req(method: str, path: str, payload: dict | None = None, timeout: float = 15.0) -> dict:
+    import urllib.request
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(API_BASE + path, data=data, method=method)
+    if data:
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
 def find_godot() -> Path | None:
     for c in GODOT_CANDIDATES:
         if c.exists() and c.stat().st_size > 10_000_000:  # 排除占位/快捷方式
@@ -195,13 +257,59 @@ def find_godot() -> Path | None:
 
 
 def cmd_shot(scene: str, out: str) -> int:
+    out_p = Path(out)
+    if not out_p.is_absolute():
+        out_p = ROOT / out_p
+    ping = api_ping()
+    if ping is not None:
+        return cmd_shot_via_api(scene, out_p, ping)
+    return cmd_shot_cold(scene, out_p)
+
+
+def cmd_shot_via_api(scene: str, out_p: Path, ping: dict) -> int:
+    """走运行中实例的调试接口：切换场景 → 等就绪 → 真点按钮 → 截图。
+    注意：会真实改变该实例的场景与 UI 状态（拍的就是它的当前画面）。"""
+    import urllib.parse
+    print(f"[SHOT] 复用运行中的调试接口实例 pid={ping.get('pid')}（当前 {ping.get('scene', '?')}）")
+    act = api_req("POST", "/action", {"action": "change_scene", "path": scene})
+    if not act.get("ok"):
+        print(f"[FAIL] change_scene 被拒: {act}")
+        return 1
+    loaded = None
+    for _ in range(20):  # 轮询 /state 等场景就绪（最多 ~6s）
+        time.sleep(0.3)
+        st = api_req("GET", "/state", timeout=3.0)
+        if st.get("scene") == scene:
+            loaded = st
+            break
+    if loaded is None:
+        print(f"[FAIL] 场景未就绪: {scene}")
+        return 1
+    press = api_req("POST", "/action", {"action": "press_button", "index": 0})
+    if press.get("ok"):
+        print(f"[SHOT] 模拟点击成功: {press.get('button')}")
+    elif press.get("error") == "no visible button":
+        print("[SHOT] 场景无可见按钮：非交互画面，仅截图")
+    else:
+        print(f"[FAIL] 按钮点不动: {press}")
+        return 1
+    time.sleep(0.5)  # 等点击后的 UI/场景响应
+    shot = api_req("GET", f"/shot?path={urllib.parse.quote(str(out_p))}")
+    if not shot.get("ok"):
+        print(f"[FAIL] 截图失败: {shot}")
+        return 1
+    if not out_p.exists() or out_p.stat().st_size <= 0:
+        print(f"[FAIL] 截图文件缺失或为空: {out_p}")
+        return 1
+    print(f"[OK] 截图已保存 {out_p}")
+    return 0
+
+
+def cmd_shot_cold(scene: str, out_p: Path) -> int:
     godot = find_godot()
     if not godot:
         print("[FAIL] 找不到 Godot 可执行文件（期望 tools_bin/ 或 D:/ 下的 4.7.x win64）")
         return 1
-    out_p = Path(out)
-    if not out_p.is_absolute():
-        out_p = ROOT / out_p
     runner = ROOT / "tools" / "shot_runner.gd"
     # 注意：--headless 下渲染被禁用（视口纹理为 null），
     # 故 --shot 用"屏外窗口"方案：真实渲染、窗口置于屏幕外、静音、不抢焦点。

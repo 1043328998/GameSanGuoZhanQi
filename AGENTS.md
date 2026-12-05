@@ -18,10 +18,12 @@
 - `addons/` — 编辑器插件（角色设计器、关卡编辑器、特效工具等），**不进发行版**
 - `tools/` — 稳定流程脚本（数据迁移、数值模拟、统一自检 run_game.py、shot_runner.gd、序列帧烘焙等）；一次性诊断脚本归 `tools/debug/`；诊断/冒烟脚本不引用即归档，归档后全局搜引用
 - `tools/debug/` — 已结案的一次性诊断脚本（diag_*/debug_*/probe_*/fix_*），不进发行版（export 排除 tools/*）
+- `tools/verify_export_pck.gd` — 导出版完整性验证（挂载 pck 逐项验证资源可解析），用法见项目 skill `godot-pc-export`
 - `tools_bin/` — 工具的二进制产物
 - `docs/` — 设计真相与专题方案文档；`docs/concept.md` 是设计层面的单一真相源
-- `_backup/`、`__pycache__/` — 临时产物，不进 Git
-- 根目录 `序幕之战.html/.js/.pck/.wasm` — Web 导出产物，由导出流程生成，不手改
+- `.agents/skills/` — 项目级技能（如 `godot-pc-export` 导出验证流程）
+- `_backup/`、`__pycache__/` — 临时产物，不进 Git（2026-12-05 已移出项目至 `D:/game-01-external/`）
+- 导出产物一律生成到**项目目录外**（PC：`../Game-序幕之战-pc/`；Web：`../game-01-web-export/`），不手改
 
 ## 3. 硬约定
 
@@ -39,6 +41,7 @@
 12. **GDScript lambda 按值捕获局部变量**：信号回调里的计数器/标志探针必须用引用类型（Dictionary/Array）累加，布尔探针会恒为 false 造成假阴性（2026-12-05 run-game 踩坑实录）。
 13. **Godot 无 `b"..."` 字节字面量、PackedByteArray.find 只收单字节**；HTTP 等字节操作用 `"...".to_utf8_buffer()`，子串搜索转字符串做（ASCII 头部下索引等价）。
 14. **协程里被点击的控件可能因场景跳转已释放**：异步测试/接口在按下前取死所需值（文字、rect），之后读 freed 实例会让协程返回空值——静默失败，极易误判。
+15. **贴图存在性判定必须走 `AssetProbe.asset_exists`**：导出包内被导入资源（png/jpg/ttf…）只有 .import 重映射、不打包源文件，`FileAccess.file_exists` 对 `res://assets/*.png` 恒 false——裸探会把导版本全部贴图误判缺失（2026-12-05 导出版"按钮/角色丢失"根因）。编辑器内双探防缓存骗存在性、导出版单探重映射，分流封在 AssetProbe 一处；检查第 10 条守护。
 
 ## 4. 验证命令
 
@@ -46,7 +49,8 @@
 # 统一自检入口（无窗口、静音、CI 友好；--shot 例外：headless 无渲染，用屏外窗口）
 python tools/run_game.py --check                 # 数据引用/登记校验，出错退出码非 0
 python tools/run_game.py --simulate              # 纯逻辑层战斗模拟（调 tools/battle_sim.py）
-python tools/run_game.py --shot <场景.tscn> <输出.png>   # 离屏渲染存图 + 模拟输入真点按钮
+python tools/run_game.py --shot <场景.tscn> <输出.png>   # 截屏+真点按钮；优先复用运行中实例的调试接口，无实例则冷启动。
+                                                        # 注意：复用模式会真实切换该实例的场景并点其按钮，勿对进行中的游戏会话使用
 python tools/run_game.py --debug-api             # 调试接口端到端自检（真点真截图真关闭）
 run-game.bat --check                             # Windows 等价入口
 
@@ -70,6 +74,8 @@ godot --headless --path . --script scripts/tests/test_<name>.gd
 | 2026-12-05 | 统一自检入口 run-game 采用 Python 分发脚本（tools/run_game.py + run-game.bat），--shot 由 tools/shot_runner.gd 在 Godot 端执行 |
 | 2026-12-05 | 调试接口形态落定：scripts/debug/debug_server.gd 经 Godot 内置 TCPServer 自建极简 HTTP（零依赖），autoload 挂载，仅 OS.is_debug_build() 启动（Release 导出模板自动剔除）；端口 17373 起占用 +1；请求/响应落盘 user://debug_server.log |
 | 2026-12-05 | 发行版排除清单更新：export_presets.cfg 加入 addons/* 与 tools/*（编辑器插件与开发工具不进发行版）；23 个已结案诊断脚本归档 tools/debug/；检查第 9 条守护该清单 |
+| 2026-12-05 | 导出版 UI 资源丢失二进宫：ui_theme.gd（chrome 图）与 level_select.gd（选关立绘）把贴图路径先拼进变量、下一行才裸探 `FileAccess.file_exists`，编辑器内正常、导出版恒 false 丢图；因路径与探测不同行绕过检查第 10 条同行匹配。修复两处改走 AssetProbe；第 10 条加固为"回溯前 4 行变量赋值来源同判，.json 豁免"，两处均反向验证（故意改坏→报错→改回→通过） |
+| 2026-12-05 | PC 导出管线定型：AssetProbe 分流修复导出版丢图（硬约定 15 + 检查第 10 条）；Windows 预设排除清单补齐 + 导出路径外移 `D:/Game-序幕之战-pc/`；垃圾源（_backup/_vfx_check 等 530MB+）移出项目 + 导入缓存重建 140→44MB；发行包 247→143MB；挂载验证工具 tools/verify_export_pck.gd（933 项全过）；项目 skill `.agents/skills/godot-pc-export` 固化流程 |
 
 ### 建议（待试玩确认）
 
