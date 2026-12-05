@@ -9,6 +9,7 @@
 
 ## 2. 目录地图
 
+- `run-game.bat` — 统一自检入口（调 tools/run_game.py）：`--check` / `--simulate` / `--shot`
 - `scenes/` — Godot 场景文件（开始界面、主战斗、选关等）
 - `scripts/` — 全部 GDScript 源码；`battle/` 战斗规则、`ai/` AI 决策、`system/` 存档/配置/文本/事件等通用系统、`ui/` 界面逻辑、`tests/` 无头单元测试
 - `data/` — 全部数值与配置 JSON（角色、兵种、技能特效、关卡、对话、文案 texts.json 等）
@@ -33,18 +34,20 @@
 8. **每踩一个坑：先把规则写进本文件，再补一条检查。修 bug = 修复 + 新增检查。**
 9. **约定不能只写在注释里**：一条前提被破坏会静默出错时，必须有无窗口检查能抓到它；每条检查要反着验一次（故意改坏 → 看报错 → 改回 → 通过）；检查调用真实代码，不在检查里重推公式。
 10. **Git 节奏**：每完成一个阶段提交一次，提交信息用中文、带类型前缀（feat/fix/docs/test/chore）。
+11. **Godot `--headless` 下渲染被禁用**（视口纹理为 null），需要像素的检查（截图/视觉回归）必须用真实渲染进程 + 屏外窗口（`--position -2400,-2400`）+ 静音，不用 headless。
+12. **GDScript lambda 按值捕获局部变量**：信号回调里的计数器/标志探针必须用引用类型（Dictionary/Array）累加，布尔探针会恒为 false 造成假阴性（2026-12-05 run-game 踩坑实录）。
 
 ## 4. 验证命令
 
 ```bash
-# 无头跑单元测试（真跑代码，不推公式）
+# 统一自检入口（无窗口、静音、CI 友好；--shot 例外：headless 无渲染，用屏外窗口）
+python tools/run_game.py --check                 # 数据引用/登记校验，出错退出码非 0
+python tools/run_game.py --simulate              # 纯逻辑层战斗模拟（调 tools/battle_sim.py）
+python tools/run_game.py --shot <场景.tscn> <输出.png>   # 离屏渲染存图 + 模拟输入真点按钮
+run-game.bat --check                             # Windows 等价入口
+
+# 单测直跑（真跑代码，不推公式）
 godot --headless --path . --script scripts/tests/test_<name>.gd
-
-# 战斗数值模拟（纯逻辑层，无窗口）
-python tools/battle_sim.py
-
-# 工程级自检（统一入口，建设中 → run-game）
-# 目标：run-game --check / --simulate / --shot，见待决定第 2 条
 ```
 
 所有验证必须无窗口、静音运行；CI 友好（出错退出码非 0）。
@@ -60,6 +63,7 @@ python tools/battle_sim.py
 | 2026-12-05 | 主目标平台：PC（Windows 优先） |
 | 2026-12-05 | 语言：只做中文，界面与文案不出英文版 |
 | 2026-12-05 | 沿用"七块砖"工程规范（见 docs/开发经验与方法论总结.md 与本文件硬约定） |
+| 2026-12-05 | 统一自检入口 run-game 采用 Python 分发脚本（tools/run_game.py + run-game.bat），--shot 由 tools/shot_runner.gd 在 Godot 端执行 |
 
 ### 建议（待试玩确认）
 
@@ -69,7 +73,7 @@ python tools/battle_sim.py
 ### 待决定
 
 1. 调试接口形态：127.0.0.1 本地 HTTP 接口（截图/读状态/执行动作/关闭）用 Godot 内置 TCPServer 自建，还是等 MCP 插件方案；发行构建剔除方式待定。
-2. 统一自检入口 `run-game` 的实现载体：`tools/run_game.py` 分发 Godot 无头会话，还是纯 GDScript + shell 包装。
+2. ~~统一自检入口 run-game 的实现载体~~（2026-12-05 已定：Python 分发脚本，见已确认栏）
 3. 平台抽象层是否需要：当前纯 PC，若未来上 Steam 再立项。
 
 ### 已作废
