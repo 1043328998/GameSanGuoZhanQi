@@ -221,11 +221,16 @@ def main() -> int:
     g.add_argument("--check", action="store_true", help="校验数据引用与 key 登记")
     g.add_argument("--simulate", action="store_true", help="纯逻辑层战斗模拟")
     g.add_argument("--shot", nargs=2, metavar=("场景.tscn", "输出.png"), help="离屏渲染场景存图")
+    g.add_argument("--debug-api", action="store_true", help="调试接口端到端自检（真点真截图）")
     args = ap.parse_args()
     if args.check:
         return cmd_check()
     if args.simulate:
         return cmd_simulate()
+    if args.debug_api:
+        t = ROOT / "tools" / "test_debug_server.py"
+        print("[DEBUG-API] 调用 tools/test_debug_server.py（启动游戏实例走 127.0.0.1 接口）")
+        return subprocess.run([sys.executable, str(t)], cwd=ROOT).returncode
     return cmd_shot(*args.shot)
 
 

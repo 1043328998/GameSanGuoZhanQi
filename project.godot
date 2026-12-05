@@ -8,10 +8,14 @@
 
 config_version=5
 
+[autoload]
+
+DebugServer="*res://scripts/debug/debug_server.gd"
+
 [application]
 
 config/name="Game01"
-run/main_scene="res://scenes/level_select.tscn"
+run/main_scene="res://scenes/start_screen.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
@@ -24,11 +28,11 @@ window/stretch/aspect="expand"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/character_designer/plugin.cfg", "res://addons/level_editor/plugin.cfg")
+enabled=PackedStringArray("res://addons/character_designer/plugin.cfg", "res://addons/level_editor/plugin.cfg", "res://addons/pixelfx/plugin.cfg")
 
 [gui]
 
-theme/custom_font="res://assets/fonts/NotoSansSC-Regular.ttf"
+theme/custom_font="res://assets/fonts/subset/NotoSansSC-Regular.ttf"
 
 [physics]
 

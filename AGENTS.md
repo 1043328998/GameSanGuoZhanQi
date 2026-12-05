@@ -36,6 +36,8 @@
 10. **Git 节奏**：每完成一个阶段提交一次，提交信息用中文、带类型前缀（feat/fix/docs/test/chore）。
 11. **Godot `--headless` 下渲染被禁用**（视口纹理为 null），需要像素的检查（截图/视觉回归）必须用真实渲染进程 + 屏外窗口（`--position -2400,-2400`）+ 静音，不用 headless。
 12. **GDScript lambda 按值捕获局部变量**：信号回调里的计数器/标志探针必须用引用类型（Dictionary/Array）累加，布尔探针会恒为 false 造成假阴性（2026-12-05 run-game 踩坑实录）。
+13. **Godot 无 `b"..."` 字节字面量、PackedByteArray.find 只收单字节**；HTTP 等字节操作用 `"...".to_utf8_buffer()`，子串搜索转字符串做（ASCII 头部下索引等价）。
+14. **协程里被点击的控件可能因场景跳转已释放**：异步测试/接口在按下前取死所需值（文字、rect），之后读 freed 实例会让协程返回空值——静默失败，极易误判。
 
 ## 4. 验证命令
 
@@ -44,6 +46,7 @@
 python tools/run_game.py --check                 # 数据引用/登记校验，出错退出码非 0
 python tools/run_game.py --simulate              # 纯逻辑层战斗模拟（调 tools/battle_sim.py）
 python tools/run_game.py --shot <场景.tscn> <输出.png>   # 离屏渲染存图 + 模拟输入真点按钮
+python tools/run_game.py --debug-api             # 调试接口端到端自检（真点真截图真关闭）
 run-game.bat --check                             # Windows 等价入口
 
 # 单测直跑（真跑代码，不推公式）
@@ -64,6 +67,7 @@ godot --headless --path . --script scripts/tests/test_<name>.gd
 | 2026-12-05 | 语言：只做中文，界面与文案不出英文版 |
 | 2026-12-05 | 沿用"七块砖"工程规范（见 docs/开发经验与方法论总结.md 与本文件硬约定） |
 | 2026-12-05 | 统一自检入口 run-game 采用 Python 分发脚本（tools/run_game.py + run-game.bat），--shot 由 tools/shot_runner.gd 在 Godot 端执行 |
+| 2026-12-05 | 调试接口形态落定：scripts/debug/debug_server.gd 经 Godot 内置 TCPServer 自建极简 HTTP（零依赖），autoload 挂载，仅 OS.is_debug_build() 启动（Release 导出模板自动剔除）；端口 17373 起占用 +1；请求/响应落盘 user://debug_server.log |
 
 ### 建议（待试玩确认）
 
@@ -72,7 +76,7 @@ godot --headless --path . --script scripts/tests/test_<name>.gd
 
 ### 待决定
 
-1. 调试接口形态：127.0.0.1 本地 HTTP 接口（截图/读状态/执行动作/关闭）用 Godot 内置 TCPServer 自建，还是等 MCP 插件方案；发行构建剔除方式待定。
+1. ~~调试接口形态~~（2026-12-05 已定：TCPServer 自建极简 HTTP，见已确认栏）
 2. ~~统一自检入口 run-game 的实现载体~~（2026-12-05 已定：Python 分发脚本，见已确认栏）
 3. 平台抽象层是否需要：当前纯 PC，若未来上 Steam 再立项。
 
