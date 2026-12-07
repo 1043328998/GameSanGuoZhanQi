@@ -193,7 +193,7 @@
  {
   "category": "增益",
   "createdAt": "2026-11-08T10:50:00",
-  "description": "攻击 +3（攻击后移除）",
+  "description": "攻击 +3",
   "gameplay": {
    "modifiers": [
     {
@@ -201,8 +201,7 @@
      "stat": "atk",
      "value": 3.0
     }
-   ],
-   "remove_on": "attack"
+   ]
   },
   "icon": "⚔️",
   "id": "keen_edge",

@@ -6,6 +6,11 @@
     python tools/make_placeholder_art.py            # 全量：单位 + 地形 + 高度变体 + 图标
     python tools/make_placeholder_art.py --icons    # 只生成图标（改技能/buff 表后快速刷新）
     python tools/make_placeholder_art.py --anim     # 只生成伪序列帧（批次③：6 动作 × 4 方向/职业）
+    python tools/make_placeholder_art.py --normals  # 只补平法线图（HD2D M2：占位图配平法线，零 PIL 依赖）
+
+--normals 模式：为 characters/tiles 下现有占位图按 HD2D 命名契约补平法线图
+（assets/normals/<类别>/..._normal.png），纯标准库实现，不需要 PIL。
+PIL 缺失时其他模式会在用时报错提示，但 --normals 仍可用。
 
 输出（重复运行覆盖）：
     assets/characters/<class_id>_down.png / _up.png / _left.png / _right.png
@@ -23,15 +28,31 @@
 import colorsys
 import hashlib
 import json
+import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+try:
+    from PIL import Image, ImageDraw
+    _PIL_OK = True
+except ImportError:  # --normals 模式零 PIL 依赖；其他模式用时才报错
+    Image = ImageDraw = None
+    _PIL_OK = False
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hd2d_contract import normal_path_for, res_to_path, ROOT
+from flat_normal import write_flat_normal_png
 
 ROOT = Path(__file__).resolve().parent.parent          # 项目根（tools/ 的上一级）
 CLASSES_JSON = ROOT / "data" / "classes.json"
-SKILLS_JSON = ROOT / "data" / "skills.json"
-BUFFS_JSON = ROOT / "data" / "buffs.json"
+# 2026-11-14 能力仓库化：skills/buffs 从 data/ 迁到 ability-db/。
+# 老路径优先（保留历史行为），缺失时回退新路径；回退模式下只补缺、不覆盖已落盘的正式图。
+LEGACY_SKILLS_JSON = ROOT / "data" / "skills.json"
+LEGACY_BUFFS_JSON = ROOT / "data" / "buffs.json"
+SKILLS_FROM_ABILITY_DB = not LEGACY_SKILLS_JSON.exists()
+BUFFS_FROM_ABILITY_DB = not LEGACY_BUFFS_JSON.exists()
+SKILLS_JSON = ROOT / "ability-db" / "skills.json" if SKILLS_FROM_ABILITY_DB else LEGACY_SKILLS_JSON
+BUFFS_JSON = ROOT / "ability-db" / "buffs.json" if BUFFS_FROM_ABILITY_DB else LEGACY_BUFFS_JSON
 CHAR_DIR = ROOT / "assets" / "characters"
 TILE_DIR = ROOT / "assets" / "tiles"
 ICON_DIR = ROOT / "assets" / "icons"
@@ -277,7 +298,7 @@ def icon_color(category: str, icon_id: str):
     return int(r * 255), int(g * 255), int(b * 255)
 
 
-def _stat_glyph(d: ImageDraw.ImageDraw, stat_id: str):
+def _stat_glyph(d: "ImageDraw.ImageDraw", stat_id: str):
     """属性象形符（深 0.12,0.09,0.04 同文字色），无字体依赖：
     atk 交叉双剑 / def 盾 / technique 四角星 / move 右箭头 / range 同心靶 /
     hp_regen 医疗十字（生命恢复）/ mp_regen 水滴（法力恢复，2026-11-28 补两恢复槽）。"""
@@ -305,13 +326,13 @@ def _stat_glyph(d: ImageDraw.ImageDraw, stat_id: str):
         d.point([(16, 16)], fill=dark)
 
 
-def _skill_glyph(d: ImageDraw.ImageDraw):
+def _skill_glyph(d: "ImageDraw.ImageDraw"):
     """技能象形符：四角星（与技巧同形放大强调"技"）。"""
     dark = (31, 23, 10)
     d.polygon([(16, 3), (20, 12), (29, 16), (20, 20), (16, 29), (12, 20), (3, 16), (12, 12)], fill=dark)
 
 
-def _buff_glyph(d: ImageDraw.ImageDraw, is_debuff: bool):
+def _buff_glyph(d: "ImageDraw.ImageDraw", is_debuff: bool):
     """buff 象形符：增益上箭头 / 减益下箭头。"""
     dark = (31, 23, 10)
     if not is_debuff:
@@ -330,16 +351,38 @@ def _draw_icon(category: str, icon_id: str, glyph, border_rgb, path: Path, is_de
     img.convert("RGB").save(path)
 
 
+def _icon_needs_png(raw: str) -> bool:
+    """配置 icon 值是否需要占位 PNG：空 = 按 id 回退需要；emoji/URL/res:// 由显示端直用，不生成。"""
+    t = str(raw).strip()
+    if t == "":
+        return True
+    if t.startswith("res://") or t.startswith("http://") or t.startswith("https://"):
+        return False
+    return all(ord(c) <= 127 for c in t)
+
+
 def make_icons():
-    """图标占位图：技能（琥珀边）/ buff（绿红边）/ 属性五枚（无边框语义，图形区分）。"""
+    """图标占位图：技能（琥珀边）/ buff（绿红边）/ 属性五枚（无边框语义，图形区分）。
+
+    能力仓库化后数据源在 ability-db/：只给「裸 id / 空 icon」的生成占位图，
+    emoji / res:// 配置由 IconDB.get_configured 直显；回退模式跳过已落盘文件，防覆盖正式图。
+    """
     made = []
     for s in json.loads(SKILLS_JSON.read_text(encoding="utf-8")):
+        if not _icon_needs_png(s.get("icon", "")):
+            continue
         out = ICON_DIR / "skills" / f"{s['id']}.png"
+        if SKILLS_FROM_ABILITY_DB and out.exists():
+            continue
         _draw_icon("skills", s["id"], lambda d: _skill_glyph(d), ICON_BORDER["skills"], out)
         made.append(out)
     for b in json.loads(BUFFS_JSON.read_text(encoding="utf-8")):
+        if not _icon_needs_png(b.get("icon", "")):
+            continue
         is_debuff = bool(b.get("debuff", False))
         out = ICON_DIR / "buffs" / f"{b['id']}.png"
+        if BUFFS_FROM_ABILITY_DB and out.exists():
+            continue
         border = ICON_BORDER["debuff"] if is_debuff else ICON_BORDER["buff"]
         _draw_icon("buffs", b["id"], lambda d, deb: _buff_glyph(d, deb), border, out, is_debuff)
         made.append(out)
@@ -350,7 +393,58 @@ def make_icons():
     return made
 
 
+def make_flat_normals(categories=("characters", "tiles")) -> int:
+    """HD2D M2：给现有占位图按命名契约补平法线图（128,128,255 无起伏）。
+    零 PIL 依赖：PNG/JPG 尺寸用标准库从文件头解析。已存在的法线图不覆盖
+    （正式图生成的 Sobel 法线优先）。返回生成张数。"""
+    def image_size(path: Path):
+        data = path.read_bytes()
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+            return struct.unpack(">II", data[16:24])
+        if data[:2] == b"\xff\xd8":  # JPEG：扫 SOF 段
+            i = 2
+            while i + 9 < len(data):
+                if data[i] != 0xFF:
+                    i += 1
+                    continue
+                marker = data[i + 1]
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3):
+                    h, w = struct.unpack(">HH", data[i + 5:i + 9])
+                    return w, h
+                seg = struct.unpack(">H", data[i + 2:i + 4])[0]
+                i += 2 + seg
+        return None
+
+    made = 0
+    for cat in categories:
+        base = ROOT / "assets" / cat
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*")):
+            if not p.is_file() or p.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+                continue
+            src = "res://" + p.relative_to(ROOT).as_posix()
+            normal_res = normal_path_for(src)
+            if not normal_res:
+                continue
+            dst = res_to_path(normal_res)
+            if dst.exists():  # 正式 Sobel 法线优先，不覆盖
+                continue
+            size = image_size(p)
+            if not size:
+                continue
+            write_flat_normal_png(dst, size[0], size[1])
+            made += 1
+    return made
+
+
 def main():
+    if "--normals" in sys.argv:
+        made = make_flat_normals()
+        print(f"已生成 {made} 张平法线图（128,128,255）→ assets/normals/")
+        return
+    if not _PIL_OK:
+        raise SystemExit("[FAIL] PIL 未安装：占位图绘制模式需要 Pillow（--normals 模式不需要）")
     if "--icons" in sys.argv:
         made = make_icons()
         print(f"已生成 {len(made)} 张图标占位图 → {ICON_DIR}")

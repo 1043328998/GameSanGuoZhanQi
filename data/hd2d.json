@@ -1,0 +1,45 @@
+{
+  "_comment": "HD2D 渲染配置（M1）。单真相源 = 本文件；缺失/坏值由 hd2d_config.gd 回退安全默认，游戏不崩。",
+  "enabled": true,
+  "light": {
+    "direction_degrees": -35.0,
+    "color": [
+      1.0,
+      0.94,
+      0.84
+    ],
+    "energy_pc": 1.4,
+    "energy_web": 1.0
+  },
+  "strength": {
+    "default": 0.5,
+    "maps": 0.5,
+    "tiles": 0.5,
+    "characters": 0.35
+  },
+  "layers": {
+    "maps": true,
+    "tiles": false,
+    "characters": true
+  },
+  "web_fallback": "keep_light_no_shadow",
+  "postprocess": {
+    "_comment": "M4 后处理：PC 开、Web 默认禁（禁后处理是用户裁定）。只作用战场层，HUD/浮层不受影响。关闭时逐像素一致。",
+    "enabled": true,
+    "web_enabled": false,
+    "tint_color": [
+      0.42,
+      0.3,
+      0.16
+    ],
+    "tint_amount": 0.1,
+    "vignette_amount": 0.35,
+    "vignette_radius": 1.0
+  },
+  "density_contract": {
+    "supersample": 2,
+    "logical_cell_px": 64,
+    "source_cell_px": 128,
+    "note": "正式图 2× 超采样：64px 逻辑格 → 128px 出图，导入后 nearest 降采样显示（用户 2026-12-07 拍板）"
+  }
+}

@@ -35,3 +35,9 @@ __pycache__/
 /assets/scenes/_tmp_*.json
 /data/levels/_tmp_*.json
 tools_bin/
+
+# 本地构建产物 / 验证输出 / 智能体工作数据（可重建，且含 >100MB 文件，不能入库）
+/.build/
+/_poc_out/
+/.agents/
+/.workbuddy/

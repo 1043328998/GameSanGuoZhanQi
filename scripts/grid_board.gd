@@ -5,7 +5,8 @@ extends Node2D
 ##   pass 通过 / stay 停留 / cross 翻越 / height 高度级（Ⅰ~Ⅳ，高度 ≤ 体型为内置通过规则）
 ## 表现全部交给关卡美术底图（background 字段）；格子本身只保留：
 ##   交互高亮层（移动蓝/攻击红等，交互反馈非地块表现）+ CellBadge 信息角标层（高度/特殊地块，可开关）。
-## 说明：寻路用 BFS，保证可达格集合与实际路径的单位占位判定一致（astar 已随逻辑化移除）。
+## 说明：寻路用带权 Dijkstra（进入格子收消耗，2026-12-05 森林 +1 移动力规则），
+## 保证可达格集合与实际路径的单位占位判定一致（astar 已随逻辑化移除）。
 
 # 高度级数（Ⅰ~Ⅳ）
 const HEIGHT_COUNT := 4
@@ -115,6 +116,7 @@ var _grid_lines_node: GridLines = null  # 地图格线层（格子边线，_buil
 var _cursor_node: CellCursor = null # 格子光标层（批次①：点击白框 + 选中黄锚标，_build_tileset 挂载）
 var _attack_marks_node: AttackableMarks = null  # 可攻击标记层（2026-11-15：敌方占格锁定角标动画，_build_tileset 挂载）
 var _bg_sprite: Sprite2D = null     # 关卡美术底图（background 字段；等比 contain 居中，铺高亮层之下）
+var hd2d: HD2DService = null        # HD2D 光照装配器（main.gd 注入，M1 只接底图一处）
 var _backdrop_node: MapBackdrop = null  # 地图外空场衬底（2026-11-15：全屏/大视口下地图外不露黑底）
 
 
@@ -253,10 +255,57 @@ func get_flags(cell: Vector2i) -> Dictionary:
 	return f
 
 
-## 查配置表地貌属性（defense_bonus / badge / 自定义键）：
+## 查配置表地貌属性（defense_bonus / badge / move_cost / 自定义键）：
 ## 格 -> 地貌 id -> terrains.json 条目 -> key，缺省返回 default
 func get_terrain_prop(cell: Vector2i, key: String, default: Variant = null) -> Variant:
 	return terrain_entry(get_terrain_at(cell)).get(key, default)
+
+
+## 进入某格的移动力消耗（data/terrains.json "move_cost" 字段，缺省 1）。
+## 标准口径：消耗计在"进入"格子上——落在森林上也收 2 点，连续穿林逐格累加（2026-12-05 森林规则）
+func enter_cost(cell: Vector2i) -> int:
+	return int(get_terrain_prop(cell, "move_cost", 1))
+
+
+# ---- Dijkstra 最小堆（_bfs_passable_visited / find_path / bfs_distance_field 共用）----
+# 元素为 [消耗:int, 格:Vector2i]（Vector2i 自身不可比，同耗按插入序取，不影响正确性）；
+# 惰性删除：更短路径发现后重复入堆，弹出时 d > 当前最优即丢弃。棋盘 ≤40×40，开销可忽略。
+
+static func _heap_push(heap: Array, item: Array) -> void:
+	heap.append(item)
+	var i := heap.size() - 1
+	while i > 0:
+		var p := (i - 1) >> 1   # GDScript 4 的 / 恒返回 float，索引用位运算除 2
+		if int(heap[p][0]) <= int(item[0]):
+			break
+		heap[i] = heap[p]
+		i = p
+	heap[i] = item
+
+
+static func _heap_pop(heap: Array) -> Array:
+	var top: Array = heap[0]
+	var last: Array = heap.pop_back()
+	if not heap.is_empty():
+		var i := 0
+		var n := heap.size()
+		while true:
+			var l := i * 2 + 1
+			var r := l + 1
+			var m := -1
+			# 下滤基准 = last（不是堆[当前]——子格上移后洞位的值已被覆盖）：
+			# 持续把"小于 last 的最小孩子"上移，洞下沉到叶子/双子均 ≥ last 处，last 落洞
+			if l < n and int(heap[l][0]) < int(last[0]):
+				m = l
+			if r < n and int(heap[r][0]) < int(last[0]) \
+					and (m < 0 or int(heap[r][0]) < int(heap[m][0])):
+				m = r
+			if m < 0:
+				break
+			heap[i] = heap[m]
+			i = m
+		heap[i] = last
+	return top
 
 
 ## 单位所在格的地貌防御加成（data/terrains.json defense_bonus 字段，缺省 0）
@@ -315,6 +364,13 @@ func set_support_points(entries: Array) -> void:
 	if _support_node != null:
 		_support_node.set_entries(entries)
 	_sync_point_structures()  # 营帐装饰层随角标并集并联刷新（2026-11-30）
+
+
+## 支援点闪烁注入（2026-12-05 辎重交互优化）：增援/复阵落点选择期间，合法支援点军旗
+## 呼吸闪烁提示；退出选择态（取消/落子/回合切换）传空表停止。纯表现层，不进数据。
+func set_support_point_pulse(cells: Array) -> void:
+	if _support_node != null:
+		_support_node.set_pulse(cells)
 
 
 ## 占领点角标数据注入（2026-11-29 辎重表现批次）：entries = [{"cell": Vector2i,
@@ -387,8 +443,10 @@ func _footprint_stayable(anchor: Vector2i, unit_size: int, blocked: Dictionary, 
 	return true
 
 
-## BFS 行走表统一出口（2026-10-29 与 ai_controller.bfs_distances 合并，两处同一实现）：
-## 返回 可落点锚点 -> 步数（含起点 = 0）。穿越校验/落点语义与 get_reachable 完全一致：
+## 移动消耗行走表统一出口（2026-10-29 与 ai_controller.bfs_distances 合并，两处同一实现；
+## 2026-12-05 起为加权消耗，非步数）：
+## 返回 可落点锚点 -> 消耗（含起点 = 0；穿林路径值更高，口径 = 进入格 move_cost 累加）。
+## 穿越校验/落点语义与 get_reachable 完全一致：
 ## 锚点可进入 ⟺ 整个 footprint 格全部"可通过 ∧ 不在 path_blocked"；
 ## 可落点额外要求整 footprint 可停留且不压 land_blocked 中任何格（友军格可穿越、不可停靠）
 func bfs_landing_map(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
@@ -408,28 +466,37 @@ func bfs_passable_map(from: Vector2i, move_points: int, unit_size: int, path_blo
 	return _bfs_passable_visited(from, move_points, unit_size, path_blocked, unit_can_cross)
 
 
-## BFS 遍历本体（bfs_landing_map / bfs_passable_map 共用同一实现，口径唯一）：
-## 返回全部访问格 -> 步数（含起点 = 0），不施加落点占位约束（落点过滤由调用方按 visited 筛）
+## Dijkstra 遍历本体（bfs_landing_map / bfs_passable_map 共用同一实现，口径唯一）：
+## 返回全部访问格 -> 消耗（含起点 = 0），不施加落点占位约束（落点过滤由调用方按 visited 筛）。
+## 2026-12-05 起加权：进入 nxt 收 enter_cost(nxt)（森林 2，其余 1），"经过/落在森林上"均逐格累加
 func _bfs_passable_visited(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
-	var visited := {from: 0}   # BFS 访问标记（含可穿越的友军格，仅用于扩展前沿）
-	var frontier: Array[Vector2i] = [from]
+	var visited := {from: 0}   # Dijkstra 最优消耗表（含可穿越的友军格，仅用于扩展前沿）
+	var heap: Array = [[0, from]]
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-	while not frontier.is_empty():
-		var cur: Vector2i = frontier.pop_front()
-		var d: int = visited[cur]
+	while not heap.is_empty():
+		var item: Array = _heap_pop(heap)
+		var cur: Vector2i = item[1]
+		var d: int = item[0]
+		if d > int(visited[cur]):
+			continue  # 堆内陈旧条目（此后发现过更短路径），丢弃
 		if d >= move_points:
 			continue
 		for dir: Vector2i in dirs:
 			var nxt: Vector2i = cur + dir
-			if visited.has(nxt) or not _footprint_enterable(nxt, unit_size, path_blocked, unit_can_cross):
+			if not _footprint_enterable(nxt, unit_size, path_blocked, unit_can_cross):
 				continue
-			visited[nxt] = d + 1
-			frontier.append(nxt)  # 友军占位格可穿越，照常扩展前沿
+			var nd: int = d + enter_cost(nxt)
+			if nd > move_points:
+				continue  # 超出预算的格不入集（消耗恒正，此后不可能更优）
+			if visited.has(nxt) and int(visited[nxt]) <= nd:
+				continue
+			visited[nxt] = nd
+			_heap_push(heap, [nd, nxt])  # 友军占位格可穿越，照常扩展前沿
 	return visited
 
 
-## BFS 计算移动范围：返回可落点的锚点集合 Vector2i -> true（不含起点）
-## 口径与 bfs_landing_map 完全一致（本函数即其布尔化包装：值为 true、剔除起点）
+## 计算移动范围：返回可落点的锚点集合 Vector2i -> true（不含起点）
+## 口径与 bfs_landing_map 完全一致（本函数即其布尔化包装：值为 true、剔除起点；加权消耗同口径）
 ## 双占位集语义（main.gd 提供）：path_blocked=敌方占格（穿越禁止）、land_blocked=全部单位占格（仅禁落点）
 ## → 友军可穿越但不可停靠；selected 自己的占格由调用方排除在两个集合之外
 func get_reachable(from: Vector2i, move_points: int, unit_size: int, path_blocked: Dictionary, land_blocked: Dictionary, unit_can_cross := false) -> Dictionary:
@@ -440,38 +507,44 @@ func get_reachable(from: Vector2i, move_points: int, unit_size: int, path_blocke
 	return result
 
 
-## 多源 BFS 步数场（2026-11-01 AI 追击寻路用）：
-## 返回 格 -> 距 sources 任意格的纯地形最短步数（sources 各格 = 0，四邻扩张）。
+## 多源 Dijkstra 消耗场（2026-11-01 AI 追击寻路用；2026-12-05 起加权，替代原 BFS 步数场）：
+## 返回 格 -> 距 sources 任意格的纯地形最短消耗（sources 各格 = 0，四邻扩张；森林等 move_cost≠1 地貌加权）。
 ## 只看地形可通过性（can_pass，单位体型决定高度规则），**无视单位占位**——
 ## 用作"向目标逼近"的引导场：与 bfs_landing_map（本回合可达集，含占位约束）配合，
 ## 在可达集中取场距最小者即为沿真最短路尽量推进，不会被曼哈顿贪心卡死在必经绕路的口袋
 ## （Map1001 验证：敌人在仅容绕行的障碍迷宫里原地不动、永不接敌的问题）。
-## 每回合每敌人一次全图 BFS（≤40×40），成本可忽略。
+## 每回合每敌人一次全图 Dijkstra（≤40×40），成本可忽略。
 func bfs_distance_field(sources: Array, unit_size: int, unit_can_cross := false) -> Dictionary:
 	var dist := {}
-	var frontier: Array[Vector2i] = []
+	var heap: Array = []
 	for s: Variant in sources:
 		var c: Vector2i = s
 		if not dist.has(c):
 			dist[c] = 0
-			frontier.append(c)
+			heap.append([0, c])
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-	while not frontier.is_empty():
-		var cur: Vector2i = frontier.pop_front()
-		var d: int = dist[cur]
+	while not heap.is_empty():
+		var item: Array = _heap_pop(heap)
+		var cur: Vector2i = item[1]
+		var d: int = item[0]
+		if d > int(dist[cur]):
+			continue  # 陈旧条目
 		for dir: Vector2i in dirs:
 			var nxt: Vector2i = cur + dir
-			if dist.has(nxt) or not can_pass(nxt, unit_size, unit_can_cross):
+			if not can_pass(nxt, unit_size, unit_can_cross):
 				continue
-			dist[nxt] = d + 1
-			frontier.append(nxt)
+			var nd: int = d + enter_cost(nxt)  # 与移动 Dijkstra 同权值（AI 引导不低估穿林代价）
+			if dist.has(nxt) and int(dist[nxt]) <= nd:
+				continue
+			dist[nxt] = nd
+			_heap_push(heap, [nd, nxt])
 	return dist
 
 
-## BFS 寻路：返回从 from 到 to 的锚点序列（不含起点，含终点）；不可达返回空数组
+## Dijkstra 寻路：返回从 from 到 to 的锚点序列（不含起点，含终点）；不可达返回空数组
 ## 每步做整 footprint 穿越校验（可通过 ∧ 不在 path_blocked）；path_blocked 语义同 get_reachable
-## 方案取舍：不用 AStarGrid2D（单位从未标记进寻路网格，路径会穿过单位），BFS 与 get_reachable
-## 共用同一套占位/障碍判定，保证"可达格集合"与"实际路径"严格一致。棋盘最大约 40×40 完全够用。
+## 权值与 _bfs_passable_visited 同一 enter_cost 口径，保证"可达格集合"与"实际路径"消耗严格一致
+## 方案取舍：不用 AStarGrid2D（单位从未标记进寻路网格，路径会穿过单位）。棋盘最大约 40×40 完全够用。
 func find_path(from: Vector2i, to: Vector2i, unit_size: int, path_blocked: Dictionary, unit_can_cross := false) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	# 防御：起点/终点越界、终点整 footprint 不可进入（属性/高度不允许或压敌方占格）时返回空路径
@@ -480,20 +553,27 @@ func find_path(from: Vector2i, to: Vector2i, unit_size: int, path_blocked: Dicti
 	if not _footprint_enterable(to, unit_size, path_blocked, unit_can_cross):
 		return result
 	var parent := {from: Vector2i(-1, -1)}  # Vector2i -> 父格，用于回溯路径
-	var frontier: Array[Vector2i] = [from]
+	var cost := {from: 0}                    # Vector2i -> 当前最优消耗（Dijkstra 松弛表）
+	var heap: Array = [[0, from]]
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-	while not frontier.is_empty():
-		var cur: Vector2i = frontier.pop_front()
+	while not heap.is_empty():
+		var item: Array = _heap_pop(heap)
+		var cur: Vector2i = item[1]
+		var d: int = item[0]
 		if cur == to:
 			break
+		if d > int(cost[cur]):
+			continue  # 陈旧条目
 		for dir: Vector2i in dirs:
 			var nxt: Vector2i = cur + dir
-			if parent.has(nxt):
-				continue
 			if not _footprint_enterable(nxt, unit_size, path_blocked, unit_can_cross):
 				continue
+			var nd: int = d + enter_cost(nxt)
+			if cost.has(nxt) and int(cost[nxt]) <= nd:
+				continue
+			cost[nxt] = nd
 			parent[nxt] = cur
-			frontier.append(nxt)
+			_heap_push(heap, [nd, nxt])
 	if not parent.has(to):
 		return result  # 终点不可达
 	# 回溯父节点链并反转，得到从 from 之后到 to 的路径
@@ -733,7 +813,7 @@ func _setup_background(raw: Variant) -> void:
 		path = str(raw)
 	if path.is_empty():
 		return
-	if not FileAccess.file_exists(path) or not ResourceLoader.exists(path):
+	if not AssetProbe.asset_exists(path):
 		push_warning("关卡底图缺失，已忽略: " + path)
 		return
 	var tex: Texture2D = load(path)
@@ -752,6 +832,9 @@ func _setup_background(raw: Variant) -> void:
 	_bg_sprite.scale = Vector2(grid_width * cell_size, grid_height * cell_size) / Vector2(region.size)
 	_bg_sprite.z_index = -1
 	add_child(_bg_sprite)
+	# HD2D 光照（M1）：底图挂法线材质，缺法线图/关光照时装配器静默跳过，画面与今天一致
+	if hd2d != null:
+		hd2d.apply(_bg_sprite, path, "maps")
 
 
 # ---------------- 地图格线内部类 ----------------
@@ -792,7 +875,7 @@ class MapBackdrop:
 	var board: GridBoard = null
 	var texture: Texture2D = null
 
-	const TEXTURE_PATH := "res://assets/maps/ChinaMap.png"  # 中国地图外圈底图
+	const TEXTURE_PATH := "res://assets/maps/ChinaMap.jpg"  # 中国地图外圈底图
 	const EXTEND := 4096.0                     # 地图外延伸（世界 px），覆盖一切合法机位/窗口尺寸
 	const COLOR := Color(0.05, 0.06, 0.05)    # 贴图缺失/边缘兜底暗色（面板底同色系）
 	const DIM := Color(0.0, 0.0, 0.0, 0.68)   # 压暗罩：保留地图轮廓与地貌，降低视觉优先级
@@ -906,6 +989,8 @@ class SupportPointMarks:
 
 	var cell_size := 64
 	var entries: Array = []   # [{"cell": Vector2i, "used": bool}]
+	var _pulse := {}          # cell -> true：进入增援/复阵落点选择时闪烁提示（2026-12-05 交互优化）
+	var _pulse_t := 0.0
 
 	const COLOR_OK := Color(0.30, 0.55, 1.00)    # 可用：移动高亮同色系蓝
 	const COLOR_USED := Color(0.40, 0.40, 0.44)  # 本回合已部署：暗灰
@@ -915,6 +1000,18 @@ class SupportPointMarks:
 		entries = v
 		queue_redraw()
 
+	## 闪烁集合（空 = 停）：落点选择期间合法支援点军旗呼吸发光，进出选择态各调一次
+	func set_pulse(cells: Array) -> void:
+		_pulse = {}
+		for c: Variant in cells:
+			_pulse[c] = true
+		set_process(not _pulse.is_empty())
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		_pulse_t += delta
+		queue_redraw()
+
 	func _draw() -> void:
 		for e: Dictionary in entries:
 			var cell: Vector2i = e.get("cell", Vector2i(-1, -1))
@@ -922,6 +1019,11 @@ class SupportPointMarks:
 				continue
 			var used := bool(e.get("used", false))
 			var col: Color = COLOR_USED if used else COLOR_OK
+			# 闪烁格：明度呼吸（2 秒一个周期，0.55~1.0），只作用于该点军旗，不打断常驻角标
+			if _pulse.has(cell):
+				var breathe := 0.55 + 0.45 * (0.5 + 0.5 * sin(_pulse_t * TAU / 1.0))
+				col = Color(minf(1.0, col.r * (1.0 + breathe)), minf(1.0, col.g * (1.0 + breathe)),
+					minf(1.0, col.b * (1.0 + breathe)))
 			var o := Vector2(cell * cell_size)
 			var s := cell_size * 0.30                 # 角标板边长（左下角，与高度/地貌角标错位）
 			var inset := 3.0

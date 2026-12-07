@@ -1,11 +1,11 @@
 {
   "background": {
-    "path": "res://assets/maps/level01_world.png",
+    "path": "res://assets/maps/level01_world.jpg",
     "region": [
-      728,
-      1133,
-      2212,
-      1843
+      364,
+      566,
+      1106,
+      922
     ]
   },
   "cell_size": 64,

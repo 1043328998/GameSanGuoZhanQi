@@ -28,6 +28,7 @@ var root: Control              # 全视口 ignore 层
 var box: PanelContainer        # 底部居中抽屉体（纯黑底，STOP 不透传）
 var value_label: Label
 var quota_label: Label
+var _funds_label: Label        # 辎重不足红字（2026-12-05 交互优化拍板②：低于最低价时常驻提示）
 var _title_reserve: Label
 var _title_respawn: Label
 var _title_skill: Label
@@ -86,6 +87,12 @@ func build() -> void:
 	quota_label.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DIM)
 	quota_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(quota_label)
+	_funds_label = Label.new()
+	_funds_label.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	_funds_label.add_theme_color_override("font_color", UITheme.COLOR_STAT_DOWN)  # 红字 = 辎重不足
+	_funds_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_funds_label.visible = false  # refresh 按"当前值 < 全场最低可操作价"决定显隐
+	head.add_child(_funds_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -194,6 +201,98 @@ func is_open() -> bool:
 	return box.visible
 
 
+# ---------------- 增援/复阵拖拽（2026-12-05 交互优化拍板③：按下即进入落点选择，
+# 点击与拖拽同一状态机两个出口，镜像 deploy_panel 拖拽管线） ----------------
+
+var _drag_kind := ""           # 拖拽中的辎重动作 kind（reinforce/respawn；空 = 无拖拽）
+var _drag_cid := ""            # 拖拽中的角色 id
+var _drag_ghost: PanelContainer = null
+var _drag_ghost_tex: TextureRect = null
+var _drag_ghost_name: Label = null
+
+
+## 按下卡片：先走 main.start_supply_place 全套门控（回合/忙碌/资金/配额/落点空集），
+## 门控未过直接 return（hint 已飘，不产生拖拽）；通过则抽屉已收起、蓝格已铺、军旗已闪烁，
+## 起幽灵进入拖拽轮询。轻点（未拖出面板）与拖放共用本入口。
+func _drag_begin(kind: String, cid: String) -> void:
+	if main == null:
+		return
+	if not main.start_supply_place(kind, cid):
+		return
+	_drag_kind = kind
+	_drag_cid = cid
+	_show_ghost(cid)
+	set_process(true)
+
+
+## 拖拽逐帧轮询（镜像 deploy_panel._process：release 可能被控件吃掉，轮询最稳）：
+## 幽灵跟随鼠标、悬停格白框、松开时按落点分派
+func _process(_delta: float) -> void:
+	if _drag_kind == "" or _drag_ghost == null:
+		set_process(false)
+		return
+	var pos := _drag_ghost.get_global_mouse_position()
+	_drag_ghost.position = pos - _drag_ghost.size / 2.0
+	var cell := Vector2i(-1, -1)
+	if main != null and main.board != null:
+		cell = main.board.world_to_grid(main.get_canvas_transform().affine_inverse() * pos)
+		if main.board.is_in_bounds(cell):
+			main.board.set_cursor_cell(cell)
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_drag_end(cell, pos)
+
+
+## 松开分派（拍板：①落子成功抽屉保持关闭 ②非法格松开 = 取消并拉回抽屉）。
+## 注意判定顺序：面板区域优先——轻点松开时鼠标在（已收起的）面板上方，背后映射到的
+## 棋盘格可能是合法支援点，先判格子会把"点卡"误当"落子"。
+## 面板区域内松开 = 点选语义（保持落点选择态，继续点棋盘落子，同旧点击流）；
+## 合法支援点 = 落子；其余 = 取消（main 按自动拉回标记决定拉回抽屉）
+func _drag_end(cell: Vector2i, pos: Vector2) -> void:
+	_drag_kind = ""
+	_hide_ghost()
+	set_process(false)
+	if main == null:
+		return
+	if box != null and box.get_global_rect().has_point(pos):
+		pass  # 面板内松开：保持 supply_place 选择态，等同旧"点卡再点格"流程
+	elif main._supply_place_cells.has(cell):
+		main._do_supply_place(cell)
+	else:
+		main._cancel_supply_action()
+
+
+func _show_ghost(cid: String) -> void:
+	if _drag_ghost == null:
+		_drag_ghost = PanelContainer.new()
+		_drag_ghost.visible = false
+		_drag_ghost.modulate.a = 0.85
+		_drag_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 幽灵不挡棋盘/面板点击
+		_drag_ghost.add_theme_stylebox_override("panel",
+			UITheme.chip_style(Color(0.16, 0.17, 0.16), UITheme.COLOR_PRIMARY))
+		var hb := HBoxContainer.new()
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_drag_ghost.add_child(hb)
+		_drag_ghost_tex = TextureRect.new()
+		_drag_ghost_tex.custom_minimum_size = Vector2(UITheme.SPX(40), UITheme.SPX(40))
+		_drag_ghost_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_drag_ghost_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_drag_ghost_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(_drag_ghost_tex)
+		_drag_ghost_name = Label.new()
+		_drag_ghost_name.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+		_drag_ghost_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(_drag_ghost_name)
+		root.add_child(_drag_ghost)
+	_drag_ghost_tex.texture = _portrait_tex(cid)
+	_drag_ghost_name.text = _name_of(cid)
+	_drag_ghost.visible = true
+
+
+func _hide_ghost() -> void:
+	if _drag_ghost != null:
+		_drag_ghost.visible = false
+
+
 ## Esc 关抽屉（main 的 Esc→右键先取消 supply 目标选择；非目标选择态才关抽屉）
 func _input(event: InputEvent) -> void:
 	if not box.visible:
@@ -224,6 +323,19 @@ func refresh() -> void:
 	var rq := "∞" if s.per_turn_reinforce == 0 else str(maxi(0, s.per_turn_reinforce - s.used_reinforce))
 	var sq := "∞" if s.per_turn_skill == 0 else str(maxi(0, s.per_turn_skill - s.used_skill))
 	quota_label.text = _t("ui.supply.panel.quota", {"r": rq, "s": sq})
+	# 辎重不足红字（拍板②）：当前辎重 < 全场最低可操作价（预备池未上阵 + 复阵就绪 + 全局技能）时
+	# 头部常驻红字；置灰卡同时保留可点击，点击走 main 门控飘"辎重不足"，不再点了没反应
+	var min_cost := -1
+	for cid: String in s.reserve_ids:
+		if not s.deployed_ids.has(cid):
+			min_cost = s.cost_of(cid, false) if min_cost < 0 else mini(min_cost, s.cost_of(cid, false))
+	for cid: String in s.respawn_queue:
+		if int(s.respawn_queue[cid]) <= 0 and not s.respawn_blocked.get(cid, false):
+			min_cost = s.cost_of(cid, true) if min_cost < 0 else mini(min_cost, s.cost_of(cid, true))
+	for def: Dictionary in s.skills:
+		min_cost = int(def.get("cost", 0)) if min_cost < 0 else mini(min_cost, int(def.get("cost", 0)))
+	_funds_label.text = _t("ui.supply.err.funds")
+	_funds_label.visible = min_cost >= 0 and s.value < min_cost
 	_rebuild_reserve(s)
 	_rebuild_respawn(s)
 	_rebuild_skills(s)
@@ -334,21 +446,25 @@ func _skill_tip(def: Dictionary, status := "") -> String:
 
 ## 白底/灰底四态按钮（卡片底座）：满足条件 = 白底、不满足 = 灰底（用户口径：
 ## 不满足置灰 + 红字、满足白底 + 绿字，状态一眼可辨）；selected = 目标选择中的待决
-## 卡片：琥珀描边 + 淡琥珀底，给"选中要上阵"的反馈
+## 卡片：淡琥珀底 + 加粗琥珀描边 + 外发光（2026-12-05 选中强化拍板⑥：原 2px 描边在黑底上太弱）。
+## clickable_grey（2026-12-05 拍板②）：置灰卡仍可点击——disabled 仅作视觉表达，点击走 main
+## 门控飘"辎重不足"等提示，解决"灰卡点了没反应"的实报。
 func _transparent_button(disabled: bool, tooltip: String, on_press: Callable,
-		selected := false) -> Button:
+		selected := false, clickable_grey := false) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE  # 防空格/回车误触发卡片
-	b.disabled = disabled
+	b.disabled = disabled and not clickable_grey
 	b.mouse_filter = Control.MOUSE_FILTER_STOP  # 卡片本体吃点击，不透穿
 	if tooltip != "":
 		b.tooltip_text = tooltip
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.62, 0.64, 0.62, 1) if disabled else Color(1, 1, 1, 1)  # 不满足灰底 / 满足白底
 	if selected:
-		st.bg_color = Color(1.0, 0.95, 0.80, 1)  # 淡琥珀底 + 描边，与白底区分
+		st.bg_color = Color(1.0, 0.95, 0.80, 1)  # 淡琥珀底 + 描边 + 外发光，与白底/灰底拉开差距
 		st.border_color = UITheme.COLOR_PRIMARY
-		st.set_border_width_all(2)
+		st.set_border_width_all(3)
+		st.shadow_color = Color(UITheme.COLOR_PRIMARY, 0.55)
+		st.shadow_size = UITheme.SPX(6)
 	st.set_corner_radius_all(UITheme.SPX(5))
 	var hover := StyleBoxFlat.new()
 	hover.bg_color = Color(0.92, 0.92, 0.92, 1)  # 白底上的悬停反馈：浅灰压暗
@@ -358,7 +474,7 @@ func _transparent_button(disabled: bool, tooltip: String, on_press: Callable,
 	b.add_theme_stylebox_override("pressed", st)
 	b.add_theme_stylebox_override("disabled", st)
 	b.add_theme_stylebox_override("focus", st)
-	if not disabled and on_press.is_valid():
+	if on_press.is_valid() and (not disabled or clickable_grey):
 		b.pressed.connect(on_press)
 	return b
 
@@ -402,10 +518,18 @@ func _icon_slot(parent: Control, tex: Texture2D, glyph: String, cat: String, key
 ## badge = 右上角冷却角标文本（复阵剩余回合）；overlay = 中央置灰遮罩文本（已上阵/不可复阵）；
 ## grey = 内容压暗（与 disabled 配合出"置灰"态）；side_name 非空 = 技能卡横排版
 ## （头像在左，技能名 + 消耗在右纵向排列，压低单项高度防超行）。成本/使能一律数据层口径，本函数纯渲染。
+## clickable_grey = 置灰但可点（拍板②：点击走 main 门控飘提示）；drag_kind 非空 = 增援/复阵
+## 拖拽卡（拍板③：button_down 即进入落点选择并起幽灵，松开在合法支援点 = 落子，面板内松开 =
+## 点选语义保持选择态，其他 = 取消拉回抽屉——点击与拖拽同一状态机两个出口）。
 func _card(tex: Texture2D, glyph: String, cat: String, key: String, cost: int,
 		disabled: bool, tooltip: String, on_press: Callable,
-		badge := "", overlay := "", grey := false, side_name := "", selected := false) -> Button:
-	var b := _transparent_button(disabled or overlay != "", tooltip, on_press, selected)
+		badge := "", overlay := "", grey := false, side_name := "", selected := false,
+		clickable_grey := false, drag_kind := "") -> Button:
+	var b := _transparent_button(disabled or overlay != "", tooltip, on_press, selected,
+		clickable_grey)
+	if drag_kind != "":
+		# 拖拽卡改走 button_down（调用方传 Callable() 作 on_press）：按下即进入落点选择
+		b.button_down.connect(func(): _drag_begin(drag_kind, key))
 	var pw := UITheme.SPX(PORTRAIT_DESIGN)
 	var body: Container
 	if side_name == "":
@@ -528,9 +652,9 @@ func _rebuild_reserve(s: SupplySystem) -> void:
 		var tip := _unit_tip(cid) if ok else _unit_tip(cid,
 			_t("ui.supply.err.funds") if s.value < cost else _t("ui.supply.err.quota"))
 		reserve_box.add_child(_card(_portrait_tex(cid), main.icon_db.first_char(name),
-			"portraits", cid, cost, not ok, tip,
-			func(): main.start_supply_place("reinforce", cid),
-			"", "", false, "", _pending_place("reinforce", cid)))
+			"portraits", cid, cost, not ok, tip, Callable(),
+			"", "", false, "", _pending_place("reinforce", cid),
+			true, "reinforce"))  # 置灰可点（拍板②）+ 按下即拖拽（拍板③）
 	# 已上阵段：追加预备名单之外的在场单位（置灰 + 已上阵遮罩，不可点击）
 	for cid: String in s.deployed_ids:
 		if s.reserve_ids.has(cid):
@@ -571,8 +695,9 @@ func _rebuild_respawn(s: SupplySystem) -> void:
 			var tip := _unit_tip(cid) if ok else _unit_tip(cid,
 				_t("ui.supply.err.funds") if s.value < cost else _t("ui.supply.err.quota"))
 			respawn_box.add_child(_card(tex, main.icon_db.first_char(name), "portraits", cid,
-				cost, not ok, tip, func(): main.start_supply_place("respawn", cid),
-				"", "", false, "", _pending_place("respawn", cid)))
+				cost, not ok, tip, Callable(),
+				"", "", false, "", _pending_place("respawn", cid),
+				true, "respawn"))  # 置灰可点（拍板②）+ 按下即拖拽（拍板③）
 
 
 func _rebuild_skills(s: SupplySystem) -> void:
@@ -589,11 +714,12 @@ func _rebuild_skills(s: SupplySystem) -> void:
 		var sid := str(def.get("id", ""))
 		var tex := main.icon_db.get_configured(IconDB.CATEGORY_SKILLS,
 			str(def.get("icon", "")), sid)
-		# 横排技能卡：图标在左、名上耗下（压低单项高度，避免列底撞底栏按钮）
+		# 横排技能卡：图标在左、名上耗下（压低单项高度，避免列底撞底栏按钮）；
+		# 技能保持纯点击（拍板③ 只覆盖增援/复阵），置灰可点走门控飘提示（拍板②）
 		skill_box.add_child(_card(tex, main.icon_db.first_char(name),
 			IconDB.CATEGORY_SKILLS, sid if sid != "" else name, cost,
 			not ok, tip, func(): main.start_supply_skill(i),
-			"", "", false, name, _pending_skill(i)))
+			"", "", false, name, _pending_skill(i), true))
 
 
 func _empty_label(text: String) -> Label:

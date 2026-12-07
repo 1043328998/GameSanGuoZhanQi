@@ -23,15 +23,18 @@ var abilities: AbilityResolver   # 天赋结算器（2026-11-07 单源）：天�
 var ai: AIController
 var saver: SaveSystem
 var catalog: CatalogDB
+var inventory: InventorySystem = null  # 战役级背包与装备（2026-12-07）：只读 spawn_context 供单位生成；装配在主菜单
 var ability_cfg: AbilityConfig   # ability-db 设计层配置（天赋/技能/Buff 通用 params）：本体 system/ability_config.gd
 var supply: SupplySystem = null  # 辎重系统（批次①）：关卡 JSON supply 段存在才实例化；null = 本关无辎重
 var supply_panel: SupplyPanel = null   # 辎重抽屉（批次②）：开局收尾时随系统一并建，按钮在顶栏
 var _deploy_roster: Array = []         # 布阵池快照（辎重预备池派生源，_start_deploy_or_opening 记录）
 var _supply_pending: Dictionary = {}   # 待执行辎重动作 {kind: reinforce/respawn/skill, id/idx}
+var _supply_drawer_auto := false       # 抽屉自动拉回标记：辎重操作开始时抽屉是开着的才置位，取消时据此拉回（2026-12-05 交互优化拍板）
 var _supply_place_cells: Dictionary = {}  # supply_place 合法落点 cell->true（高亮与点击判定同一来源）
 var _supply_occupied_income_last := 0   # 上次回合边界占点产出（2026-11-29 辎重表现批次：顶栏读数拆 回合+占领）
 var icon_db: IconDB      # 图标解析服务（底部抽屉图标接口）：技能/被动/buff/属性统一出口
 var text_db: TextDB      # 系统层文本统一出口（批次⓪）：UI 文案/显示名/胜负条件/tooltip 模板全经此查询
+var hd2d: HD2DService    # HD2D 光照装配器（M1）：只读配置 + 给 Sprite 挂法线材质，不碰规则层
 
 var selected: Unit = null        # 当前选中的己方单位
 var reachable: Dictionary = {}   # 可移动格集合 Vector2i -> true
@@ -135,6 +138,11 @@ static var pending_load_path := ""
 # reload_current_scene 后由新实例在 _ready 里消费并复位（与 pending_load 同套路）
 static var pending_level_path := ""
 
+# 调试功能解锁（发布口径默认锁定，2026-12-04）：Ctrl+P 开关——锁定态 GM 面板（P）、俯瞰模式
+# （M 键 + 滚轮拉远阈值）、选关界面 GM 跳关全部不可用且不留入口（⚙ 菜单项/帮助文本同步隐藏）；
+# static 进程级共享：任一界面解锁后当次运行内全场景生效，重开游戏复位
+static var debug_unlocked := false
+
 # 相机控制状态
 var camera: Camera2D
 var panning := false
@@ -184,7 +192,8 @@ var _bottom_occlusion_px := 0.0
 var hud: HUD
 var _hint_extra := ""      # 顶部提示追加段：已保存时间 / 本关已通关标记 / 读档失败提示
 
-# GM 调试面板（选关重开 + 战场临时加角色）：本体在 ui/gm_panel.gd，P 开关（原 F9 与编辑器快捷键冲突）
+# GM 调试面板（选关重开 + 战场临时加角色）：本体在 ui/gm_panel.gd，P 开关（原 F9 与编辑器快捷键冲突）；
+# 发布口径默认锁定：P 键/⚙ 菜单项均不响应（static debug_unlocked，Ctrl+P 解锁）
 var gm_panel: GMPanel
 
 # 布阵相位（2026-11-15 视角/布阵批次）：非空 = 布阵进行中（busy 冻结 + 棋盘点击路由到面板）
@@ -222,6 +231,7 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	UITheme.install_fonts()  # 全局默认字体=正文像素字体（start_screen 已装则幂等）
 	# HUD/预估/GM 面板实例先行（部件本体在各自文件）
 	hud = HUD.new()
 	hud.main = self
@@ -246,8 +256,13 @@ func _ready() -> void:
 	# 全部经 icon_db 解析（正式图→占位图→程序色块三级回退），hud 不探盘
 	icon_db = IconDB.new()
 	hud.icon_db = icon_db
+	# HD2D 光照服务（M1）：与 text_db/icon_db 同位置实例化，建一盏全场共享方向光；
+	# 只读配置 + 回退链，关光照时行为与今天逐像素一致。board 在 _build_world 注入引用。
+	hd2d = HD2DService.new()
+	add_child(hd2d)
 	# HUD 与预估面板装配（原 _setup_ui 内联）：targeting/resolver 在 _build_world 后注入 forecast
 	hud.build()
+	SkillVfx.warm_cache()  # 特效烘焙预热（2026-12-05）：启动后台把映射特效播一遍填缓存，防战斗中首播爆卡
 	hud.refresh_hint()  # 开局即显示 IDLE 上下文提示（否则首帧提示条为空，点选后才刷新）
 	forecast.build(hud.popup_layer)  # 预估面板进 LAYER_POPUP 浮层（P1：与 HUD 分层，杜绝互压）
 	# 地块信息签（批次①建，11-01 改版）：进 POPUP 浮层，点击触发、右侧停靠常驻，不吞棋盘点击
@@ -261,6 +276,13 @@ func _ready() -> void:
 	class_defs = catalog.load_classes()
 	talent_defs = catalog.load_talents()
 	ai_profiles = catalog.load_ai_profiles()
+	# 战役级背包与装备（2026-12-07）：saver 已就绪，进度真相在 savegame.json；catalog 用于槽位规则的角色职业过滤
+	inventory = InventorySystem.new()
+	inventory.main = self
+	inventory.saver = saver  # 显式注入：战役界面用同一个类、不同 SaveSystem 实例，规则实现只有一份
+	inventory.catalog = catalog  # 敌人 loadout 剔除依据（旧档兼容）
+	add_child(inventory)
+	inventory.load()
 	# 角色档案引用硬校验：class/技能/天赋/成长曲线引用悬空或非 enabled = push_error 逐条列出
 	for e: String in catalog.validate_character_refs(talent_defs, skill_defs):
 		push_error("角色档案引用错误: " + e)
@@ -586,6 +608,9 @@ func _refresh_support_point_marks() -> void:
 	for i: int in supply.deploy_points.size():
 		entries.append({"cell": supply.deploy_points[i], "used": int(supply.point_used[i]) > 0})
 	board.set_support_points(entries)
+	# 落点选择进行中角标重铺（部署成功等）：闪烁集合按仍合法的格子重过滤，已用点即时停闪
+	if targeting_mode == "supply_place" and board != null:
+		board.set_support_point_pulse(_supply_place_cells.keys())
 
 
 ## 事件新增支援点（event supply_point 动作出口，2026-11-29）：运行时向 deploy_points 追加落脚点，
@@ -644,8 +669,14 @@ func start_supply_place(kind: String, character_id: String) -> bool:
 	_reset_interaction()  # 辎重是指挥层动作：放弃当前选中/菜单态
 	targeting_mode = "supply_place"
 	_supply_pending = {"kind": kind, "id": character_id}
+	# 进入落点选择即收起抽屉（2026-12-05 交互优化拍板）：防遮挡落点；操作开始时抽屉是开着的
+	# 才记自动拉回标记，取消时拉回、落子/回合切换不拉（保持关闭）
+	if supply_panel != null and supply_panel.is_open():
+		supply_panel.close()
+		_supply_drawer_auto = true
 	board.clear_highlights()
 	board.highlight_cells(_supply_place_cells.keys(), GridBoard.HL_MOVE)
+	board.set_support_point_pulse(_supply_place_cells.keys())  # 合法支援点军旗闪烁提示（同日拍板④）
 	_set_state(State.TARGETING)
 	hud.compose_hint(text_db.plain("ui.supply.pick.hint"))
 	if supply_panel != null:
@@ -675,6 +706,10 @@ func start_supply_skill(skill_idx: int) -> bool:
 	targeting_mode = "supply_skill"
 	active_skill = def
 	_supply_pending = {"kind": "skill", "idx": skill_idx}
+	# 进入技能目标选择即收起抽屉（2026-12-05 交互优化拍板，同 start_supply_place 口径）
+	if supply_panel != null and supply_panel.is_open():
+		supply_panel.close()
+		_supply_drawer_auto = true
 	board.clear_highlights()
 	if str(def.get("target", "")) == "unit":
 		attackable = {}
@@ -744,7 +779,7 @@ func _do_supply_skill(target: Variant) -> void:
 	var banner_pos: Vector2 = (target as Unit).position if target is Unit else board.grid_to_world(target)
 	vfx.spawn_skill_banner(banner_pos, str(def.get("name", "技能")))
 	hud.compose_hint(text_db.plain("ui.supply.done.skill", {"name": str(def.get("name", ""))}))
-	_cancel_supply_action()
+	_cancel_supply_action(false)  # 拍板：结算成功保持抽屉关闭，不拉回
 
 
 ## 净化：移除目标身上全部减益 buff（极性 = buffs.json category "减益"，无需新增 schema）
@@ -820,11 +855,13 @@ func _do_supply_place(cell: Vector2i) -> void:
 	hud.compose_hint(text_db.plain("ui.supply.done.respawn" if is_respawn else "ui.supply.done.reinforce",
 		{"name": u.unit_name}))
 	_supply_place_cells = {}
-	_cancel_supply_action()
+	_cancel_supply_action(false)  # 拍板：落子成功保持抽屉关闭，不拉回
 
 
-## 辎重动作取消：清高亮与待决状态回 IDLE（抽屉不关，可重选）
-func _cancel_supply_action() -> void:
+## 辎重动作取消：清高亮与待决状态回 IDLE。
+## reopen_drawer（2026-12-05 交互优化拍板）：取消（右键/Esc/拖放到非法格）时若操作开始时抽屉
+## 是开着的（_supply_drawer_auto）则重新拉起，回到选卡前状态；结算成功传 false 保持关闭。
+func _cancel_supply_action(reopen_drawer := true) -> void:
 	_supply_place_cells = {}
 	_supply_pending = {}
 	active_skill = {}
@@ -832,7 +869,13 @@ func _cancel_supply_action() -> void:
 	aoe_landing = {}
 	targeting_mode = "attack"
 	board.clear_highlights()
+	board.set_support_point_pulse([])  # 支援点闪烁随选择态退出停止
 	_reset_interaction()
+	if reopen_drawer and _supply_drawer_auto and supply_panel != null:
+		_supply_drawer_auto = false
+		supply_panel.open()  # 取消 = 拉回抽屉（镜头遮挡带由 open 内部同步恢复）
+	else:
+		_supply_drawer_auto = false
 	if supply_panel != null and supply_panel.is_open():
 		# 刷新选中高亮熄灭 + 部署/施放成功后的池状态同步（置灰/配额/角标即时回流；
 		# 数值变化本身走 supply_changed 信号，这里是状态类字段的兜底出口）
@@ -976,6 +1019,7 @@ func _build_world(data: Dictionary) -> void:
 	_shake_time = 0.0
 	_shake_duration = 0.0
 	board = GridBoard.new()
+	board.hd2d = hd2d   # HD2D：底图装配器注入（setup 内 _setup_background 要用）
 	board.setup(data)
 	add_child(board)
 	# 目标/AOE 判定模块（Step 2.2 从本文件迁出）：只读引用 board/units
@@ -1078,7 +1122,13 @@ func _build_world(data: Dictionary) -> void:
 ## 出生校验/职业公式/读档直建/被动叠加本体在 system/unit_factory.gd（2026-10-29 迁出，行为不变）；
 ## main 只负责挂场景与入列。返回生成的 Unit；出生点非法返回 null（调用方决定跳过或提示）
 func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
-	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, from_save, talent_defs)
+	var equip_context := {}
+	if not from_save and inventory != null:
+		var cid := str(udata.get("character", ""))
+		# 敌人永不装备：显式 team=enemy 直接不取装配上下文（档案默认敌方由 UnitFactory 展开后再兜底）
+		if cid != "" and str(udata.get("team", "")) != TEAM_ENEMY:
+			equip_context = inventory.spawn_context(cid)
+	var u := UnitFactory.spawn(udata, board, units, class_defs, skill_defs, buff_defs, from_save, talent_defs, equip_context)
 	if u == null:
 		return null
 	if not from_save and u.ai_start_turn <= 0:
@@ -1086,6 +1136,7 @@ func _spawn_unit(udata: Dictionary, from_save: bool) -> Unit:
 		# _build_world 期间 game_manager 尚未创建（关卡单位在 add_child(game_manager) 之前出生），该时段恒为第 1 回合
 		u.ai_start_turn = maxi(1, game_manager.turn_no) if game_manager != null else 1
 	u.icon_db = icon_db  # P3：职业图标芯片解析服务（_ready 建视觉时经此取 skills/<class_id> 图标）
+	u.hd2d = hd2d       # HD2D：法线光照装配器（_ready 建视觉时 _apply_hd2d 要用；null 则静默无光照）
 	u.death_saved.connect(_on_unit_death_saved)  # 含不畏死触发：飘字 + 面板刷新
 	u.damaged.connect(_on_unit_damaged)  # 实际掉血：关卡事件 unit_damaged/unit_hp_below 入队（播出走 drain）
 	u.buffs_changed.connect(hud.refresh_panel_if_showing)  # buff 施加/到期/触发消耗 → 抽屉属性着色/buff 栏实时同刷
@@ -1262,13 +1313,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				_undo_mode_step(1)
 			elif event.keycode == KEY_ESCAPE:
 				_on_right_click()
+	elif event is InputEventKey and event.keycode == KEY_P and event.pressed and not event.echo \
+		and event.ctrl_pressed:
+		_toggle_debug_unlocked()  # Ctrl+P：调试功能开关（发布默认锁定，见 static debug_unlocked）
 	elif event is InputEventKey and event.keycode == KEY_P and event.pressed and not event.echo:
-		gm_panel.toggle()
+		if debug_unlocked:
+			gm_panel.toggle()  # 锁定态 P 无响应：GM 面板发布口径不留入口
 	elif event is InputEventKey and event.keycode == KEY_Z and event.pressed and not event.echo \
 		and event.ctrl_pressed:
 		_on_undo_pressed()  # 悔棋快捷键（Ctrl+Z / Ctrl+Shift+Z 同出口）：进入悔棋态
 	elif event is InputEventKey and event.keycode == KEY_M and event.pressed and not event.echo:
-		_toggle_overview()  # 俯瞰模式（战场缩略图）：与滚轮阈值共用 _set_overview 渲染切换
+		if debug_unlocked:
+			_toggle_overview()  # 俯瞰模式（战场缩略图）：锁定态 M 无响应（含滚轮阈值门控）
 	elif event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo:
 		# 地块信息角标开关：关闭后画面 = 纯净美术地图 + 交互高亮（截图/展示用）
 		if board != null:
@@ -1332,6 +1388,8 @@ func _zoom(factor: float) -> void:
 
 ## 俯瞰阈值判定（迟滞）：zoom 跌破下沿进入、涨破上沿退出，中间缓冲带保持现状防抖动
 func _update_overview_by_zoom(z: float) -> void:
+	if not debug_unlocked:
+		return  # 调试锁定：滚轮拉远不进俯瞰（发布口径），M 键门控见 _unhandled_input
 	if not _overview and z < OVERVIEW_ENTER_ZOOM:
 		_set_overview(true)
 	elif _overview and z > OVERVIEW_EXIT_ZOOM:
@@ -1363,6 +1421,23 @@ func _set_overview(on: bool) -> void:
 		hud.compose_hint(text_db.plain("ui.main.hint.overview_on"))
 	else:
 		hud.refresh_hint()  # 提示条回当前状态上下文（compose 的一次性提示随刷新清除）
+
+
+## Ctrl+P 调试开关：开启 → 顶栏补回 GM 菜单项与帮助调试段，提示 P/M 可用；
+## 关闭 → 收起 GM 面板（toggle 内部一并取消放置/击杀模式）、退出俯瞰（若正开启）并提示。
+## 状态在 static Main.debug_unlocked：跨场景共享，选关界面 GM 跳关同一口径
+func _toggle_debug_unlocked() -> void:
+	debug_unlocked = not debug_unlocked
+	if debug_unlocked:
+		hud.compose_hint(text_db.plain("ui.debug.hint.on"))
+	else:
+		if gm_panel != null and gm_panel.panel != null and gm_panel.panel.visible:
+			gm_panel.toggle()  # 收起已开的 GM 面板
+		if _overview:
+			_exit_overview()  # 退出俯瞰渲染并拉回常规机位
+		hud.compose_hint(text_db.plain("ui.debug.hint.off"))
+	if hud != null and hud.top_bar != null:
+		hud.top_bar.set_debug_unlocked(debug_unlocked)
 
 
 ## M 键俯瞰切换：进入 = 切渲染 + 补间到全图缩略机位（镜头归中到地图中心）；
@@ -1836,7 +1911,6 @@ var _shake_duration := 0.0      # 本段震屏总时长（衰减比 = 剩余/总
 ## 护卫演出改向与测试机械亦走本函数。击杀聚焦走 kill cam 相位机 _update_kill_cam（真实时间，
 ## 不经本 tween；推镜进行中击杀由 _kill_focus 并基线接管）。倍率与上限记入
 ## _push_zoom_mul/_push_zoom_cap 供改向复用（release 只还原基线机位，与倍率/上限无关）
-## _push_zoom_mul/_push_zoom_cap 供改向复用（release 只还原基线机位，与倍率/上限无关）
 func _camera_push_toward(world: Vector2, zoom_mul := 1.18, zoom_cap := ZOOM_MAX, dur := 0.22) -> void:
 	if camera == null:
 		return
@@ -2169,6 +2243,11 @@ func _undo_capture(label := "") -> Variant:
 func _undo_capture_merged(label: String, seg_moved_cells: int) -> void:
 	if battle_undo != null:
 		battle_undo.capture_merged(label, seg_moved_cells)
+
+
+# ---------------- 背包与装备（2026-12-07，方案见 docs/背包与装备系统方案.md） ----------------
+## 战斗场景只做「读」：inventory 提供 spawn_context() 给单位生成时一次性应用装备。
+## 装配/卸下统一在启动主菜单（StartScreen）完成，关卡内不提供背包面板——用户裁定 2026-12-07。
 
 
 ## 悔棋统一入口（顶栏「悔棋」钮 / Ctrl+Z / Ctrl+Shift+Z，同一逻辑同一控件）：进入**悔棋态**——
@@ -2655,6 +2734,11 @@ func _handle_left_click(at_pos: Vector2) -> void:
 
 
 func _select_unit(u: Unit) -> void:
+	# 操作单位时收起辎重抽屉（2026-12-05 交互优化拍板①）：抽屉不挡底缘单位与移动区；
+	# 这里清自动拉回标记——选单位不是辎重操作流，后续辎重取消不应替玩家把抽屉拉起来
+	if supply_panel != null and supply_panel.is_open():
+		supply_panel.close()
+	_supply_drawer_auto = false
 	_deselect()
 	selected = u
 	u.set_selected(true)
@@ -3048,6 +3132,8 @@ func _aoe_preview_clear() -> void:
 
 ## 抽屉技能图标点击 -> 直接进该技能目标选择（2026-12-02 交互重构，替代"技能→列表→选"二级菜单）
 ## 选中态（站桩施法）与落位后的普攻目标态均可发起；技能目标选择中点其他技能 = 换技能重进；
+## 攻击锁定（伤害预告挂出）/技能锁定中点技能 = 改变策略，中断当前锁定换用目标技能
+##（旧锁清理在 _start_skill_targeting 进场口，本函数不再单独处理）；
 ## 冷却/MP 不足只给提示不切状态（两段式口径：进 TARGETING 先看范围，点错给反馈）
 func _on_drawer_skill_clicked(def: Dictionary) -> void:
 	if busy or _undo_mode or _overview or selected == null or not is_instance_valid(selected):
@@ -3179,6 +3265,12 @@ func _refresh_action_slot() -> void:
 func _start_skill_targeting(def: Dictionary) -> void:
 	if selected == null or not is_instance_valid(selected):
 		return
+	# 2026-12-04 实报修复：攻击锁定（伤害预告挂出）/旧技能锁定中点技能 = 改变策略——进场前先撤旧锁
+	#（预告收起 + 锁定清空 + 重定位去重复位）。本函数是"进入技能瞄准"的唯一业务入口，清理放这里
+	# 普攻→技能、技能 A→技能 B 两条路径一次覆盖；_set_state 的 TARGETING 清理分支对"原地变更
+	# targeting_mode"不生效，旧锁若不清会污染两段式判定（点同一目标 = 跳过预告直接结算）。
+	# 无锁时 _unlock_target 为空操作；单位落位/移动草稿不动——换策略 ≠ 取消行动
+	_unlock_target()
 	active_skill = def
 	targeting_mode = "attack"
 	_self_dir_options = []
@@ -3362,7 +3454,10 @@ func _cast_skill(caster: Unit, def: Dictionary, target: Variant) -> void:
 		caster.face_toward(board.world_to_grid((target as Unit).position))
 		if caster.team == TEAM_ENEMY:
 			await focus_camera_on_pair(caster, target)  # 单体技出手聚焦（AoE 分支上方已聚焦范围中心）
-	caster.play_action("cast")  # 批次③：技能宣告（吟唱）动作（无动画层零副作用）
+	# 批次③：技能宣告（吟唱）动作（无动画层零副作用）；打击型技能（伤害类 fx，见 SkillExecutor
+	# .fx_deals_damage）施法方叠加 cast_strike 挤压-释放形变（2026-12-05：预蓄压缩→释放帧拉伸→
+	# 归位，锚定 cast 命中帧 = 伤害结算帧）——治疗/buff/位移技传空串，维持 cast 无形变原状
+	caster.play_action("cast", Vector2.ZERO, "cast_strike" if SkillExecutor.fx_deals_damage(def) else "")
 	vfx.spawn_skill_banner(caster.position, str(def.get("name", "技能")))  # 技能名宣告横幅
 	# 效果结算：effects 列表顺序即时点（首条 = 释放前，末条 = 释放后）；致死清理与面板刷新走 executor 信号
 	await executor.execute(caster, def, target)
@@ -4028,9 +4123,11 @@ func _do_end_turn() -> void:
 		await event_runner.drain()
 		if game_manager.game_over:
 			return
-	# 收起辎重抽屉（用户口径：回合结束自动收起；直接结束与确认弹窗两条路径同出口）
+	# 收起辎重抽屉（用户口径：回合结束自动收起；直接结束与确认弹窗两条路径同出口）；
+	# 同时清自动拉回标记：回合切换不属辎重取消流，下个回合不该替玩家拉起抽屉
 	if supply_panel != null and supply_panel.is_open():
 		supply_panel.close()
+	_supply_drawer_auto = false
 	# 关闭可能存在的选中/目标状态再进入敌人回合
 	_reset_interaction()
 	_run_enemy_turn()

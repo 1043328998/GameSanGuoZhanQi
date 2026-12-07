@@ -1,0 +1,20 @@
+{
+  "meta": {
+    "version": 1,
+    "note": "装备槽规则扩展点：本期 slots 全空 = 三槽全开放；后续加限制只改本表与 EquipRules.check()，不动 UI/存档结构。数值与开关外置，代码不硬编码。"
+  },
+  "version": 1,
+  "enable_grants": false,
+  "auto_unequip_other": true,
+  "global": {
+    "unique_id": false,
+    "max_per_category": {},
+    "bag_capacity": 18,
+    "slot_count": 3
+  },
+  "slots": [
+    {"index": 0, "allowed_categories": [], "unlock": null},
+    {"index": 1, "allowed_categories": [], "unlock": null},
+    {"index": 2, "allowed_categories": [], "unlock": null}
+  ]
+}

@@ -5,6 +5,10 @@ extends Control
 ##（idle 序列帧/贴图 + 血条 + 职业芯片，spawn_deploy_preview 通路，确认后原槽位换真单位）。
 ## 拖动场上单位 = 换位/交换；拖角色到已占槽 = 替换/交换（被替换者回池，人数不变）；
 ## 拖回角色池/棋盘外 = 取消上阵；轻点场上单位 = 看详情。
+## 双击（2026-12-05）：单击松手武装 300ms 窗口，窗口内再按同角色 = 双击动作——
+## 未上阵角色双击 = 快速落第一个空槽（达上限拒绝并提示，不自动替换）；
+## 已上阵角色/场上单位双击 = 下阵。单击看详情语义不变，双击优先于详情。
+## 已上阵表现（2026-12-05）：头像压暗 + 头像底部「已上阵」深色角标（替代旧绿底 + ✓ 前缀）。
 ## 无编队系统：上阵状态唯一真相 = 场上摆放表 _assign（槽位下标 -> 角色 id），"带了谁"= 场上摆了谁。
 ## 可上阵格 = 蓝色铺地（HL_MOVE）+ 锁定角标呼吸/脉冲环闪烁（复用 board.set_attackable_marks，蓝色语义）。
 ## 快速布阵 = 记忆还原 + 按职业多样性自动选将并直接落位；布阵记忆格式不变（squad = 已摆角色，兼容旧档）。
@@ -38,6 +42,11 @@ var _view_unit: Unit = null   # 单位视图对象（点敌人/强制上阵单�
 var _drag_rid := ""           # 拖拽中的角色 id（空 = 无拖拽）
 var _drag_slot := -1          # 拖拽来源槽位（-1 = 来自角色池；≥0 = 场上单位换位/取消）
 var _drag_ever_on_board := false  # 本次拖拽是否悬停过棋盘（区分"轻点看详情"与"拖出去取消"）
+
+# ---- 双击窗口（单击松手武装，窗口内同角色再按 = 双击动作；双击优先于看详情）----
+const DBL_CLICK_MS := 300
+var _click_armed_rid := ""        # 单击已松手、待双击确认的角色 id（空 = 窗口未开）
+var _click_armed_until := 0       # 双击窗口截止（Time.get_ticks_msec 毫秒）
 
 # UI 引用（_build 内创建）
 var _layer: CanvasLayer
@@ -109,9 +118,11 @@ func drag_end(cell: Vector2i) -> void:
 	set_process(false)
 	_drag_rid = ""
 	_drag_slot = -1
+	_click_armed_rid = ""  # 落点产生变更即作废上次单击的双击窗口；看详情分支会重新武装
 	var k := _slot_index_at(cell)
 	if from >= 0 and k == from:
 		_selected = rid  # 原地轻点 = 看详情，摆放不变
+		_arm_click(rid)
 		_flash(_t("hint.drag"))
 	elif k >= 0 and not _assign.has(k):
 		if from < 0 and _assign.size() >= _cap:
@@ -138,6 +149,7 @@ func drag_end(cell: Vector2i) -> void:
 			_flash(_t("hint.cancelled", {"name": _char_name(rid)}))
 		elif not _drag_ever_on_board:
 			_selected = rid  # 角色池轻点 = 看详情
+			_arm_click(rid)
 	if _selected != "":
 		_view_unit = null  # 角色详情与单位视图互斥：选中角色即让位（2026-11-28）
 	_refresh_all()
@@ -151,7 +163,10 @@ func on_canvas_press(screen_pos: Vector2) -> bool:
 	var cell := main.board.world_to_grid(main.get_canvas_transform().affine_inverse() * screen_pos)
 	var k := _slot_index_at(cell)
 	if k >= 0 and _assign.has(k):
-		return drag_begin(str(_assign[k]))
+		var rid := str(_assign[k])
+		if _consume_double_click(rid):  # 窗口内再按场上单位 = 双击下阵
+			return true
+		return drag_begin(rid)
 	return false
 
 
@@ -189,6 +204,58 @@ func _process(_delta: float) -> void:
 		main.board.set_cursor_cell(cell)
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		drag_end(cell)
+
+
+# ---------------- 双击（2026-12-05：单击看详情，窗口内再按 = 双击动作） ----------------
+
+## 武装双击窗口：单击松手（原地轻点看详情）时调用；窗口内同角色再次按下由
+## _consume_double_click 消费为双击动作。drag_end 落点有变更时窗口作废重开。
+func _arm_click(rid: String) -> void:
+	_click_armed_rid = rid
+	_click_armed_until = Time.get_ticks_msec() + DBL_CLICK_MS
+
+
+## 消费双击：窗口内且同角色 → 执行动作（已上阵 = 下阵；未上阵 = 快速落第一个空槽），
+## 返回 true = 本次按下已被双击接管（调用方不再开拖）。窗口过期/角色不符 → false 走原路径。
+func _consume_double_click(rid: String) -> bool:
+	if _click_armed_rid != rid or Time.get_ticks_msec() > _click_armed_until:
+		return false
+	_click_armed_rid = ""
+	if _assign.values().has(rid):
+		_undeploy_rid(rid)
+	else:
+		_deploy_rid_first_empty(rid)
+	return true
+
+
+## 双击上阵：未摆位角色落到第一个空槽（等同拖上阵，预览单位照常生成）；
+## 达上限拒绝并提示（不自动替换，替换必须显式拖到已占槽），无空槽同理提示
+func _deploy_rid_first_empty(rid: String) -> void:
+	if _assign.values().has(rid):
+		return
+	if _assign.size() >= _cap:
+		_flash(_t("hint.cap", {"cap": _cap}))
+		return
+	var k := _first_empty_slot()
+	if k < 0:
+		_flash(_t("hint.cap", {"cap": _cap}))
+		return
+	_assign[k] = rid
+	_selected = rid  # 双击上阵后顺带展示详情
+	_view_unit = null
+	_refresh_all()
+
+
+## 双击下阵：已摆位角色撤出战场（等同拖回棋盘外，预览回收）
+func _undeploy_rid(rid: String) -> void:
+	var k := _slot_index_of_rid(rid)
+	if k < 0:
+		return
+	_assign.erase(k)
+	_selected = ""
+	_view_unit = null
+	_flash(_t("hint.cancelled", {"name": _char_name(rid)}))
+	_refresh_all()
 
 
 # ---------------- 快捷操作 ----------------
@@ -434,7 +501,7 @@ func _refresh_all() -> void:
 	_sync_previews()
 
 
-## 角色池网格：全量重建（规模 34，重建成本可忽略）；已上阵 = 绿底 + ✓ 前缀
+## 角色池网格：全量重建（规模 34，重建成本可忽略）；已上阵 = 头像压暗 + 「已上阵」角标
 func _refresh_pool() -> void:
 	if _pool_grid == null:
 		return
@@ -447,32 +514,62 @@ func _refresh_pool() -> void:
 		_pool_grid.add_child(_make_chip(rid))
 
 
-## 角色池头像芯片：左键按下 = 开始拖拽（drag_begin 内部区分上阵/换位/上限拒绝）
+## 角色池头像芯片：左键按下 = 开始拖拽（drag_begin 内部区分上阵/换位/上限拒绝）；
+## 已摆位 = 头像压暗 + 底部「已上阵」深色角标（2026-12-05 改版，替代旧绿底 + ✓ 前缀）；
+## 双击（单击松手后的 300ms 窗口内再按本芯片）= 快速上阵/下阵，优先于拖拽
 func _make_chip(rid: String) -> Control:
 	var placed := _assign.values().has(rid)
 	var chip := PanelContainer.new()
 	chip.custom_minimum_size = Vector2(UITheme.SPX(_CHIP + 12), UITheme.SPX(_CHIP + 26))
-	var bg := Color(0.13, 0.22, 0.13) if placed else Color(0.16, 0.17, 0.16)
-	chip.add_theme_stylebox_override("panel", UITheme.chip_style(bg, Color(0.30, 0.32, 0.30)))
+	chip.add_theme_stylebox_override("panel", UITheme.chip_style(Color(0.16, 0.17, 0.16),
+		Color(0.30, 0.32, 0.30)))
 	var vb := VBoxContainer.new()
 	chip.add_child(vb)
+	# 头像 + 角标共用一个固定尺寸容器：角标锚定在头像底部横带（不遮脸主体）
+	# 芯片内全部子控件必须 MOUSE_FILTER_IGNORE——默认 STOP 会吃掉点击，
+	# chip.gui_input（拖拽/双击唯一入口）收不到落在头像/角标/名字上的左键（2026-12-05 实证修复）
+	var tex_wrap := Control.new()
+	tex_wrap.custom_minimum_size = Vector2(UITheme.SPX(_CHIP - 6), UITheme.SPX(_CHIP - 6))
+	tex_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(tex_wrap)
 	var tex := TextureRect.new()
-	tex.custom_minimum_size = Vector2(UITheme.SPX(_CHIP - 6), UITheme.SPX(_CHIP - 6))
+	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if main != null and main.icon_db != null:
 		var prof: Dictionary = _chars.get(rid, {})
 		tex.texture = main.icon_db.get_portrait(str(prof.get("portrait", ""))) \
 			if str(prof.get("portrait", "")) != "" else main.icon_db.get_portrait(rid)
-	vb.add_child(tex)
+	tex_wrap.add_child(tex)
 	var nm := Label.new()
-	nm.text = ("✓ " if placed else "") + _char_name(rid)
+	nm.text = _char_name(rid)
 	nm.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
 	nm.clip_text = true
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(nm)
+	if placed:
+		tex.modulate = Color(1, 1, 1, 0.35)  # 头像压暗 = 已上阵的主信号
+		nm.add_theme_color_override("font_color", UITheme.COLOR_TEXT_DIM)
+		var banner := PanelContainer.new()
+		banner.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		banner.offset_top = -UITheme.SPX(20)
+		banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bbg := StyleBoxFlat.new()
+		bbg.bg_color = Color(0, 0, 0, 0.55)
+		banner.add_theme_stylebox_override("panel", bbg)
+		var bl := Label.new()
+		bl.text = _t("pool.placed")
+		bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bl.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		banner.add_child(bl)
+		tex_wrap.add_child(banner)
 	chip.tooltip_text = _t("hint.occupied.tip") if placed else _char_name(rid)
 	chip.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			if _consume_double_click(rid):  # 双击窗口内再按 = 快速上阵/下阵
+				return
 			drag_begin(rid))
 	return chip
 

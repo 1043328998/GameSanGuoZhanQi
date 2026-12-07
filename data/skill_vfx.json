@@ -1,0 +1,171 @@
+{
+  "attack_basic": {
+    "effect": "melee/sword-slash",
+    "scale": 0.8,
+    "lead": 0.06,
+    "offset": [-26, 27],
+    "z_index": 2,
+    "exclude_classes": ["tactician"],
+    "_comment": "普攻剑光：出手时调度，lead=特效时间轴上触敌帧(0.06s)；命中帧-0.06s 启动，与 strike 结算同拍"
+  },
+  "attack_tactician": {
+    "effect": "projectiles/magic-missile",
+    "scale": 0.55,
+    "lead": 1.05,
+    "offset": [-97, 13],
+    "z_index": 2,
+    "attach": "target",
+    "flip": "toward",
+    "sync": true,
+    "speed_range": [1.0, 2.2],
+    "_comment": "策士普攻法弹（2026-12-05）：挂在目标上，特效原点(发射侧)经 offset 拉向攻击者方向；lead≈1.05s 为爆点时刻，sync 动态加速把飞行压进命中帧窗口"
+  },
+  "fire_plan": {
+    "effect": "fire/meteor",
+    "scale": 0.6,
+    "lead": 1.3,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "target",
+    "flip": "toward",
+    "anchor": "feet",
+    "sync": true,
+    "speed_range": [1.0, 2.2],
+    "_comment": "火计：流星触地 ≈1.3s（帧带目检），sync 把坠石压进吟唱窗口；命中点即特效原点，anchor=feet 落在目标脚点"
+  },
+  "huge_wave": {
+    "effect": "water/wave-crash",
+    "scale": 1.0,
+    "lead": 0.9,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "caster",
+    "flip": "facing",
+    "anchor": "feet",
+    "sync": true,
+    "speed_range": [1.0, 2.2],
+    "_comment": "巨浪：浪头拍击 ≈0.9s；施法者为原点向面向推进，面向朝左时 flip；anchor=feet 从脚点起浪"
+  },
+  "pierce": {
+    "effect": "melee/thrust",
+    "scale": 1.0,
+    "lead": 0.07,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "caster",
+    "flip": "facing",
+    "_comment": "对穿：演出时序 hits[0].t=0.07（PixelFxAct2D.timing 实测）；突刺光带沿面向覆盖路径"
+  },
+  "horse_cleave": {
+    "effect": "melee/spin-slash",
+    "scale": 1.0,
+    "lead": 0.17,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "caster",
+    "_comment": "斩马：旋斩一周，hits[0].t=0.17；全方位对称不 flip"
+  },
+  "xian_deng": {
+    "effect": "melee/heavy-cleave",
+    "scale": 0.9,
+    "lead": 0.335,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "target",
+    "flip": "toward",
+    "anchor": "feet",
+    "_comment": "先登：重劈落地 hits[0].t=0.335；挂目标，攻击者在左时原向、在右时 flip；anchor=feet 劈落点在目标脚下"
+  },
+  "supply_pack": {
+    "effect": "holy/heal",
+    "scale": 0.9,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "target",
+    "anchor": "feet",
+    "instant": true,
+    "hide_actor": true,
+    "_comment": "补给：对目标播放（attach=target，目标无效时回退施法者）；heal 即时结算起手即播；anchor=feet 光环落在目标脚下"
+  },
+  "emergency_supply": {
+    "effect": "holy/heal",
+    "scale": 0.9,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "target",
+    "anchor": "feet",
+    "instant": true,
+    "hide_actor": true,
+    "_comment": "紧急补给：同补给（attach=target 对目标播放，anchor=feet 落在目标脚下）"
+  },
+  "arrow_rain": {
+    "effect": "impacts/ground-slam",
+    "scale": 0.8,
+    "lead": 0.05,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "aoe_center",
+    "_comment": "箭雨：砸击触地 ≈0.05s（帧带首帧即砸点金光）；挂范围中心格"
+  },
+  "charged_shot": {
+    "effect": "impacts/parry",
+    "scale": 0.9,
+    "lead": 0.03,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "target",
+    "_comment": "蓄力一击：金铁交击首帧即触敌（≈0.03s）；挂目标"
+  },
+  "breakthrough_dash": {
+    "effect": "impacts/ricochet",
+    "scale": 1.0,
+    "lead": 0.05,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "caster",
+    "flip": "facing",
+    "_comment": "突破：沿面向的贴地弹跳光带，触敌 ≈0.05s；挂施法者随突刺方向"
+  },
+  "displacement": {
+    "effect": "holy/feather-burst",
+    "scale": 0.9,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "both",
+    "instant": true,
+    "_comment": "移形换位：swap 即时结算，特效在换位双方站位同时绽放（羽爆 ≈0 起）"
+  },
+  "sinister_scheme": {
+    "effect": "shadow/curse",
+    "scale": 1.0,
+    "lead": 0.55,
+    "offset": [0, 0],
+    "z_index": 2,
+    "attach": "target",
+    "anchor": "feet",
+    "hide_actor": true,
+    "_comment": "恶计：诅咒落下 hits[0].t=0.55；挂目标，隐藏站位小人只留骷髅法阵；anchor=feet 法阵落在目标脚下"
+  },
+  "kill": {
+    "effect": "impacts/crit-hit",
+    "scale": 0.9,
+    "offset": [0, 0],
+    "z_index": 2,
+    "_comment": "击杀：strike() is_kill 同帧即点即播（首帧即爆裂金光），与白闪定格/顿帧同拍"
+  },
+  "hit": {
+    "effect": "impacts/hit-spark",
+    "scale": 0.8,
+    "offset": [0, -6],
+    "z_index": 2,
+    "flip": "attacker_side",
+    "_comment": "受击：每次命中即点即播（0.5s）；火花尾迹甩向攻击者一侧"
+  },
+  "damage_number": {
+    "custom": "pixel_number",
+    "scale": 1.0,
+    "offset": [0, -10],
+    "z_index": 10,
+    "_comment": "伤害数字（替换 Label 飘字）：自绘 PixelDamageNumber（脱离插件，数字串无限无需烘焙）；text=实际伤害，像素字体含 0-9 与 -+"
+  }
+}

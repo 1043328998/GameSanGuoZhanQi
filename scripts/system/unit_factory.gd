@@ -17,11 +17,15 @@ static func _class_id_by_name(class_defs: Dictionary, cls_name: String) -> Strin
 	return ""
 
 
-static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, buff_defs: Dictionary, from_save: bool, talent_defs: Dictionary = {}) -> Unit:
+static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class_defs: Dictionary, skill_defs: Dictionary, buff_defs: Dictionary, from_save: bool, talent_defs: Dictionary = {}, equip_context: Dictionary = {}) -> Unit:
 	# 角色档案展开（character 引用）：档案字段为默认值，关卡同名字段覆盖（team/x/y/level 等），
 	# 档案未知的 id 按关卡内联配置生成并告警——与"未知职业退回显式数值"同策略，不阻断开局
 	if udata.has("character"):
 		udata = expand_character(udata)
+	# 敌人默认不装备：关卡若只写 character 引用（team 由档案 team_default=enemy 映射），
+	# 展开后再把装配上下文清空，避免旧档里残留的敌方 loadout 给敌人上属性
+	if str(udata.get("team", "")) == "enemy":
+		equip_context = {}
 	var cell := Vector2i(int(udata.get("x", -1)), int(udata.get("y", -1)))
 	# 出生校验（Stage 2.6）：整 footprint 必须界内 + 全格可通过 + 不与已建单位重叠，违例跳过
 	var usz := clampi(int(udata.get("size", 1)), 1, 3)
@@ -122,6 +126,13 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 		else:
 			for pid: Variant in pdata:
 				u.passives[str(pid)] = 1
+		# 装备 v8：读档/悔棋只还原引用与基础值快照，绝不重算加成（最终值已在存档里）
+		u.equipped = []
+		for uid: Variant in udata.get("equipped", []):
+			# 空槽以 null 占位（get_loadout 恒长 3），null 不能过 int() 构造器
+			u.equipped.append(null if uid == null else int(uid))
+		var saved_base: Variant = udata.get("equip_base", {})
+		u.equip_base = saved_base.duplicate(true) if typeof(saved_base) == TYPE_DICTIONARY else {}
 		for sid: Variant in udata.get("cooldowns", {}):
 			u.cooldowns[str(sid)] = int(udata["cooldowns"][sid])
 		# buff 还原（阶段 B）：按存档 id 经 buff_defs 重建实例，remaining 取存档值；
@@ -210,6 +221,30 @@ static func spawn(udata: Dictionary, board: GridBoard, units: Array[Unit], class
 	else:
 		u.setup(eff, board.cell_size)
 		u._apply_passives(skill_defs)
+	# 装备应用唯一入口（新单位分支）：职业公式 + 被动叠加完成后应用一次；读档分支已在上面 return 式还原
+	if not from_save and not equip_context.is_empty():
+		var uids: Array = equip_context.get("loadout_uids", [])
+		var has_equip := false
+		for uid: Variant in uids:
+			if uid != null:
+				has_equip = true
+				break
+		if has_equip:
+			u.equipped = []
+			for uid: Variant in uids:
+				u.equipped.append(null if uid == null else int(uid))
+			var uid_defs: Dictionary = equip_context.get("uid_defs", {})
+			if u.equip_base.is_empty():
+				u.equip_base = Equipment.capture_base(u)
+			Equipment.apply(u, Equipment.normalize_mods(u.equipped, uid_defs))
+			# grants 接口预留：本期 enable_grants=false 恒空，M4 开开关后在此并入即可（不新增结算路径）
+			var grants: Dictionary = Equipment.collect_grants(
+				u.equipped, uid_defs, bool(equip_context.get("enable_grants", false)))
+			for sid: Variant in grants.get("skills", []):
+				if not u.skills.has(str(sid)):
+					u.skills.append(str(sid))
+			for pid: Variant in (grants.get("passives", {}) as Dictionary):
+				u.passives[str(pid)] = maxi(int(u.passives.get(str(pid), 0)), int((grants["passives"] as Dictionary)[pid]))
 	u.position = board.grid_to_world(cell)
 	# 单角色 AI 配置透传（2026-11-26 AI 类型批次）：关卡/存档 "ai" 段统一解析，缺省 = default 零变化；
 	# ai_start_turn 存的是绝对全局回合（读档原样还原，过期判定不随存档漂移），

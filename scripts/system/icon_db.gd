@@ -3,7 +3,7 @@ extends RefCounted
 ## 图标解析服务（底部抽屉图标接口，2026-10-31）：
 ## 全项目唯一"图标去哪拿"出口——技能/被动/buff/属性四类图标统一经本类解析，显示端禁止自拼路径。
 ## 三级回退链：assets/icons/<类别>/<id>.png → 生成占位图（make_placeholder_art.py --icons）→ 程序色块兜底（调用方绘制）。
-## 存在性判定 = FileAccess.file_exists + ResourceLoader.exists 双探（台账 #14：内存缓存骗存在性）；
+## 存在性判定 = AssetProbe.asset_exists（编辑器双探防内存缓存骗存在性；导出版探 .import 重映射）；
 ## 缓存键 path → Texture2D（null = 已探明缺失，走兜底），懒加载，首次请求才探文件。
 ##
 ## 类别目录：talents（天赋，按 talents.json id；_pool/ 为未启用备用池）/ skills（技能/被动共用，按技能 id）
@@ -63,7 +63,7 @@ func resolve(path: String) -> Texture2D:
 	if _cache.has(path):
 		return _cache[path]
 	var tex: Texture2D = null
-	if FileAccess.file_exists(path) and ResourceLoader.exists(path):
+	if AssetProbe.asset_exists(path):
 		tex = ResourceLoader.load(path) as Texture2D
 	_cache[path] = tex  # 缓存结论（含 null），同会话内不重复探盘
 	return tex
@@ -145,7 +145,7 @@ func get_portrait(id: String) -> Texture2D:
 ## 从角色 down 帧派生 96×96 空白头像；源缺失或加载失败返回 null
 func _derive_portrait(id: String) -> Texture2D:
 	var src := "%s/%s_down.png" % [CHARACTERS_ROOT, id]
-	if not FileAccess.file_exists(src) or not ResourceLoader.exists(src):
+	if not AssetProbe.asset_exists(src):
 		return null
 	var base := load(src) as Texture2D
 	if base == null:

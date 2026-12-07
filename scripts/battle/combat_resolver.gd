@@ -32,8 +32,9 @@ const HIT_BASE := 100
 func calc_damage(attacker: Unit, target: Unit) -> int:
 	var terrain_def := board.terrain_defense(target) if target.size == 1 else 0
 	var bonus := abilities.attack_bonus(attacker, target) if abilities != null else 0
-	# 无视防御（策士/谋臣天赋）：目标防御按 0 计，地貌防御照算（设计.xlsx 默认规则页）
-	var target_def := 0 if (abilities != null and abilities.ignores_def(attacker)) else target.eff_def()
+	# 无视防御（策士/谋臣天赋）：目标防御按 0 计，地貌防御照算（设计.xlsx 默认规则页）；
+	# 只无视正防御——目标防御为负（碎甲破甲，设计裁定 Def 允许为负、受伤增加）时负值照算增伤
+	var target_def := mini(0, target.eff_def()) if (abilities != null and abilities.ignores_def(attacker)) else target.eff_def()
 	if abilities != null:
 		target_def += abilities.ally_def_bonus(target)  # 协防（张奇）：周围每个友方防御加成，无视防御天赋不吃
 	var dmg := maxi(0, attacker.eff_atk() + bonus - target_def - terrain_def)
@@ -43,7 +44,8 @@ func calc_damage(attacker: Unit, target: Unit) -> int:
 
 
 ## 技能伤害公式：max(0, round(攻击 × atk_scale) + power − 目标def − 地貌防御加成)；
-## 伤害类型 damage_type："magical"（法术）无视目标防御与地貌防御加成，"physical"（物理，缺省）正常结算防御
+## 伤害类型 damage_type："magical"（法术）无视目标防御（正防御）与地貌防御加成，"physical"（物理，缺省）正常结算防御；
+## 无视防御（天赋/法术）统一"只无视正防御"口径——目标防御为负（碎甲破甲，Def 允许为负）时负值照算增伤
 ## 量化三选一（缺省 atk_scale=1、power=0，旧技能 atk+power 语义不变）：
 ##   atk_scale        攻击系数（【攻击50%】=0.5 / 【攻击200%】=2）
 ##   power            固定加减值（【攻击+2】/【攻击-3】）
@@ -55,8 +57,9 @@ func calc_skill_damage(caster: Unit, target: Unit, def: Dictionary) -> int:
 	# 法术伤害无视防御属性与地貌防御加成；物理伤害（缺省）正常结算
 	var is_magical := str(def.get("damage_type", "physical")) == "magical"
 	var terrain_def := 0 if is_magical else (board.terrain_defense(target) if target.size == 1 else 0)
-	# 法术无视防御与地貌；无视防御天赋（策士/谋臣）仅无视目标防御，地貌照算
-	var target_def := 0 if (is_magical or (abilities != null and abilities.ignores_def(caster))) else target.eff_def()
+	# 法术无视防御与地貌；无视防御天赋（策士/谋臣）仅无视目标防御，地貌照算；
+	# 两者统一"只无视正防御"口径：目标防御为负（碎甲破甲）时负值照算增伤（Def 允许为负，受伤增加）
+	var target_def := mini(0, target.eff_def()) if (is_magical or (abilities != null and abilities.ignores_def(caster))) else target.eff_def()
 	if not is_magical and abilities != null:
 		target_def += abilities.ally_def_bonus(target)  # 协防（张奇）：法术伤害不吃防御加成口径
 	# flat_from_caster（以施法者属性值为伤害，如席卷【防御】）不含攻击基数：atk_scale 缺省 0；否则缺省 1（旧 atk+power 语义）
@@ -99,8 +102,8 @@ func calc_counter(defender: Unit, striker: Unit) -> int:
 	if not can_reach:
 		return -1
 	var terrain_def := board.terrain_defense(striker) if striker.size == 1 else 0
-	# 无视防御天赋对反击同样生效（反击也是攻击）
-	var striker_def := 0 if (abilities != null and abilities.ignores_def(defender)) else striker.eff_def()
+	# 无视防御天赋对反击同样生效（反击也是攻击）；负防御（碎甲破甲）照常增伤，只无视正防御
+	var striker_def := mini(0, striker.eff_def()) if (abilities != null and abilities.ignores_def(defender)) else striker.eff_def()
 	if abilities != null:
 		striker_def += abilities.ally_def_bonus(striker)  # 协防（张奇）：被反击时同样吃防御加成
 	var dmg := maxi(0, defender.eff_atk() - striker_def - terrain_def)
@@ -144,13 +147,17 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 	target.take_damage(dmg)  # 护盾先行吸收（unit.take_damage 内）
 	var is_kill := target.hp <= 0  # 击杀判定：顿帧/震屏/白闪定格三档强化的分档依据（打击感 2026-12-03）
 	target.play_action("hit", attacker.position - target.position)  # 批次③：受击演出（程序化模式按远离攻击者方向倾倒）
+	SkillVfx.play_hit_fx(vfx, attacker, target)  # 受击火花（2026-12-05）：每次命中即点即播，尾迹甩向攻击者一侧
 	if guarded:
+		# 护卫代伤飘字保留 Label 版：像素字体无中文，且蓝白"护卫 -X"是代伤辨识度（伤害数字特效仅替换普通红字）
 		vfx.spawn_guard_damage_text(target.position, dmg)
 		vfx.flash_guard_block(target)
 	else:
-		vfx.spawn_damage_text(target.position, dmg, is_counter, is_counter)
+		# 伤害数字特效（2026-12-05）：ui/damage-number 替换 Label 飘字，options.text=实际伤害（LIVE 模式）
+		SkillVfx.spawn_damage_number(vfx, target.position, "-%d" % dmg, is_counter)
 		if is_kill:
 			vfx.flash_hit_kill(target)  # 击杀：峰值更亮、回落拉长——白亮定格后再倒下
+			SkillVfx.play_kill_fx(vfx, target)  # 击杀爆裂（2026-12-05）：与白闪定格/顿帧同拍
 		else:
 			vfx.flash_hit(target)
 	impact_landed.emit(target, is_kill)  # 顿帧+震屏统一上抛 main（普攻/反击/技能全走本函数，自动全覆盖）
@@ -167,6 +174,8 @@ func strike(attacker: Unit, target: Unit, base_dmg: int, is_counter := false, gu
 ## 统一出口（普攻正手走 do_attack 编排，含护卫分支）。等待期单位失效（读档等极端时序）返回 false
 func strike_at_impact(striker: Unit, target: Unit, base_dmg: int, is_counter := false, guarded := false) -> bool:
 	striker.play_action("attack")
+	# 剑光特效（2026-12-05）：反击也是普攻（本函数全部调用点 is_counter=true），同一调度口径
+	SkillVfx.schedule_attack_fx(striker, target, striker.action_impact_time("attack"))
 	await get_tree().create_timer(striker.action_impact_time("attack")).timeout
 	if not is_instance_valid(striker) or not is_instance_valid(target):
 		return false
@@ -205,6 +214,8 @@ func do_attack(attacker: Unit, target: Unit) -> void:
 		guard_home = await _guard_announce_and_dash(attacker, target, victim)
 	else:
 		attacker.play_action("attack")  # 批次③：普攻动作（无动画层零副作用）
+		# 剑光特效（2026-12-05）：出手同刻调度，触敌帧对齐下方 strike() 结算；策士由映射表排除
+		SkillVfx.schedule_attack_fx(attacker, victim, attacker.action_impact_time("attack"))
 		await get_tree().create_timer(attacker.action_impact_time("attack")).timeout
 	if not is_instance_valid(attacker) or not is_instance_valid(victim):
 		dead_cleanup.emit([target, victim, attacker])  # 等待期单位失效（读档等极端时序）→ 不做击打直接收尾
@@ -266,6 +277,8 @@ func _guard_announce_and_dash(attacker: Unit, target: Unit, guard: Unit) -> Arra
 	guard.face_toward(board.world_to_grid(attacker.position))  # 先转向再冲刺（face_toward 读当前站位）
 	guard.play_action("move")
 	attacker.play_action("attack")
+	# 剑光特效（2026-12-05）：突进同帧出手同刻调度，突进到位（=砍中承伤护卫）与触敌帧同拍
+	SkillVfx.schedule_attack_fx(attacker, guard, impact_t)
 	vfx.guard_afterimage(guard, home_pos, intercept)  # 冲刺残影（fire-and-forget，与补间同生同灭）
 	vfx.guard_dash(guard, intercept, impact_t)
 	await get_tree().create_timer(impact_t).timeout

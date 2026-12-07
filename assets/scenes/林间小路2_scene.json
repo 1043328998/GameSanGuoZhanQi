@@ -1,16 +1,16 @@
 {
   "background": {
-    "path": "res://assets/maps/level01_world.png",
+    "path": "res://assets/maps/level01_world.jpg",
     "region": [
-      728,
-      1133,
-      2212,
-      1843
+      256,
+      414,
+      768,
+      640
     ]
   },
-  "cell_size": 64,
-  "grid_height": 10,
-  "grid_width": 12,
+  "cell_size": 64.0,
+  "grid_height": 10.0,
+  "grid_width": 12.0,
   "name": "林间小路2",
   "terrains": {
     "0,1": "obstacle",
@@ -42,6 +42,7 @@
     "3,2": "obstacle",
     "3,3": "obstacle",
     "3,6": "obstacle",
+    "3,7": "obstacle",
     "3,8": "obstacle",
     "3,9": "obstacle",
     "4,2": "forest",
@@ -52,11 +53,13 @@
     "4,8": "obstacle",
     "4,9": "obstacle",
     "5,2": "forest",
+    "5,6": "obstacle",
     "5,7": "obstacle",
     "5,8": "obstacle",
     "5,9": "forest",
     "6,5": "forest",
     "6,6": "forest",
+    "6,7": "obstacle",
     "6,9": "forest",
     "7,0": "obstacle",
     "7,1": "obstacle",

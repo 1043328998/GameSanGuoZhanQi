@@ -1,16 +1,16 @@
 {
   "background": {
-    "path": "res://assets/maps/City0001.png",
+    "path": "res://assets/maps/City0001.jpg",
     "region": [
-      2617,
-      259,
-      2731,
-      2560
+      934,
+      89,
+      926,
+      900
     ]
   },
   "cell_size": 64.0,
-  "grid_height": 18,
-  "grid_width": 16,
+  "grid_height": 18.0,
+  "grid_width": 16.0,
   "name": "残破城池",
   "terrains": {
     "0,2": "obstacle",

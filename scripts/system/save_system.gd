@@ -19,7 +19,7 @@ const SLOTS_DIR := "user://save_slots/"
 const MAX_SLOTS := 8
 const GM_SETTINGS_PATH := "user://gm_debug.json"  # GM 调试设置（默认启动关卡等）：独立于存档，不触碰存档版本
 const UI_SETTINGS_PATH := "user://ui_settings.json"  # 界面设置（信息抽屉尺度等）：独立于存档与 GM 设置
-const SAVE_VERSION := 7  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
+const SAVE_VERSION := 8  # 存档结构版本号：读档时经迁移钩子逐版本升级，不匹配且不可迁移则拒绝读取
 # 版本史：v1 = 初版快照（早期档可能缺 size/sprite_id 等单位字段）；
 #         v2 = 战役化（battle.level_path 语义不变，单位字段缺省补全收进迁移钩子）；
 #         v3 = 属性重命名：单位 "skill"（技）→ "technique"（技巧），逐单位改键（2026-10-29）；
@@ -27,7 +27,9 @@ const SAVE_VERSION := 7  # 存档结构版本号：读档时经迁移钩子逐�
 #         v5 = buff 系统（阶段 B）：单位新增 "buffs" 数组 [{buff, remaining, source}]，旧档置空；
 #         v6 = objectives v2（2026-11-21）：单位新增 "ref" 关卡锚点（kill_units 胜利条件定位键，旧档置空）；
 #         v7 = 辎重运行态（2026-11-29 批次⑨）：battle 段新增 "supply" 段（辎重值/复阵队列/部署登记/
-#              占点持有/支援点转化，序列化口径同悔棋快照，三同原则），旧档无该键 = 回 setup 默认
+#              占点持有/支援点转化，序列化口径同悔棋快照，三同原则），旧档无该键 = 回 setup 默认；
+#         v8 = 装备系统（2026-12-07）：单位新增 "equipped" 引用数组 + "equip_base" 基础值快照，
+#              与存档/悔棋共用 serialize_battle_state；旧档补空引用、base 取当前最终值（旧档无装备）
 
 var main: Main
 
@@ -95,6 +97,8 @@ static func serialize_battle_state(main: Main) -> Dictionary:
 			"skills": u.skills.duplicate(),
 			"talents": u.talents.duplicate(),
 			"passives": u.passives.duplicate(),  # 被动技能（2026-11-21 天赋/被动分归属；旧档无此键读回空字典）
+			"equipped": u.equipped.duplicate(),  # 装备实例 uid 引用（v8；悔棋/读档同口径，不重算加成）
+			"equip_base": u.equip_base.duplicate(true),  # 应用装备前的基础值（v8；战中换装从此处重算）
 			"cooldowns": u.cooldowns.duplicate(),
 			"moved": u.moved,
 			"mp_regen_bonus": u.mp_regen_bonus,
@@ -269,26 +273,34 @@ func load_battle_from_save(path := SAVE_PATH) -> Dictionary:
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
 			_migrate_v6_to_v7(data)
+			_migrate_v7_to_v8(data)
 		2:
 			_migrate_v2_to_v3(data)
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
 			_migrate_v6_to_v7(data)
+			_migrate_v7_to_v8(data)
 		3:
 			_migrate_v3_to_v4(data)
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
 			_migrate_v6_to_v7(data)
+			_migrate_v7_to_v8(data)
 		4:
 			_migrate_v4_to_v5(data)
 			_migrate_v5_to_v6(data)
 			_migrate_v6_to_v7(data)
+			_migrate_v7_to_v8(data)
 		5:
 			_migrate_v5_to_v6(data)
 			_migrate_v6_to_v7(data)
+			_migrate_v7_to_v8(data)
 		6:
 			_migrate_v6_to_v7(data)
+			_migrate_v7_to_v8(data)
+		7:
+			_migrate_v7_to_v8(data)
 		SAVE_VERSION:
 			pass
 		_:
@@ -397,6 +409,24 @@ func _migrate_v6_to_v7(save: Dictionary) -> void:
 	save["version"] = 7
 
 
+## v7 → v8 迁移（2026-12-07 装备系统）：单位新增 equipped/equip_base。
+## 旧档无装备概念：引用置空；base 取当前最终值（等价于「未装备时的值」，旧档无装备加成）。
+func _migrate_v7_to_v8(save: Dictionary) -> void:
+	var battle: Dictionary = save.get("battle", {})
+	for u: Variant in battle.get("units", []):
+		if typeof(u) != TYPE_DICTIONARY:
+			continue
+		var ud: Dictionary = u
+		ud["equipped"] = []
+		var base := {}
+		for key: String in ["atk", "def", "move", "range", "max_hp", "max_mp", "hp_regen", "mp_regen"]:
+			base[key] = int(ud.get(key, 0))
+		base["skills_base"] = (ud.get("skills", []) as Array).duplicate()
+		base["passives_base"] = (ud.get("passives", {}) as Dictionary).duplicate()
+		ud["equip_base"] = base
+	save["version"] = 8
+
+
 ## 单位 buff 序列化：id/remaining/source + power（DoT 快照值，读档后不重算——施加者攻击已不可考）
 static func _serialize_buffs(u: Unit) -> Array:
 	var out: Array = []
@@ -420,6 +450,44 @@ func read_progress() -> Dictionary:
 		if not out.has(path):
 			out.append(path)  # 去重，防止重复通关写进重复项
 	return {"cleared_levels": out}
+
+
+## 读取完整 progress 段（保留所有键）：装备规则解锁旗标/背包持久数据用；无档/脏档返回 {}
+func read_progress_full() -> Dictionary:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if data == null or typeof(data) != TYPE_DICTIONARY:
+		return {}
+	var prog: Variant = (data as Dictionary).get("progress", {})
+	return prog if typeof(prog) == TYPE_DICTIONARY else {}
+
+
+## 读取战役级背包（progress.inventory）；无档/无键返回 {}（由 InventorySystem 用 starter 初始化）
+func read_inventory() -> Dictionary:
+	var inv: Variant = read_progress_full().get("inventory", {})
+	return inv if typeof(inv) == TYPE_DICTIONARY else {}
+
+
+## 写入战役级背包（只替换 progress.inventory，保留其余 progress 键；与 record_progress 同纪律）
+func write_inventory(inventory: Dictionary) -> void:
+	var save: Dictionary = {}
+	if FileAccess.file_exists(SAVE_PATH):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+		if data != null and typeof(data) == TYPE_DICTIONARY:
+			save = data
+	save["version"] = SAVE_VERSION
+	var prog: Dictionary = save.get("progress", {})
+	if typeof(prog) != TYPE_DICTIONARY:
+		prog = {}
+	prog["inventory"] = inventory
+	save["progress"] = prog
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("背包写入失败: " + SAVE_PATH)
+		return
+	f.store_string(JSON.stringify(save, "  "))
+	f.close()
 
 
 # ---------------- 星级挑战（2026-11-27 星级系统批次） ----------------

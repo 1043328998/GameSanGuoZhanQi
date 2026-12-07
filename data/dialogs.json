@@ -1,19 +1,37 @@
 {
   "dlg_0001": {
+    "left": {
+      "portrait": "Character_01"
+    },
     "lines": [
       {
         "portrait": "大将军·张奇",
         "side": "right",
         "speaker": "大将军",
-        "text": "哼，朝廷的鹰犬！"
+        "text": "正面可能是敌方的主攻方向，左将军你应率主力正面迎敌。"
+      },
+      {
+        "portrait": "左将军·胡敌",
+        "side": "left",
+        "speaker": "左将军",
+        "text": "可我见左侧有一小道，若敌沿小道北上，左营恐不保..."
       },
       {
         "portrait": "大将军·张奇",
         "side": "right",
         "speaker": "大将军",
-        "text": "左将军，为我掩护左翼。"
+        "text": "......你先率部众归营，若稍后【前哨】遇敌，你定要遣人支援"
+      },
+      {
+        "portrait": "左将军·胡敌",
+        "side": "left",
+        "speaker": "左将军",
+        "text": "...遵命。"
       }
-    ]
+    ],
+    "right": {
+      "portrait": "Character_01"
+    }
   },
   "dlg_0002": {
     "lines": [
@@ -21,13 +39,17 @@
         "portrait": "左将军·胡敌",
         "side": "left",
         "speaker": "左将军",
-        "text": "在下领命！"
+        "text": "随我进驻营地！"
       },
       {
-        "portrait": "左将军·胡敌",
         "side": "left",
-        "speaker": "胡敌",
-        "text": "随我进驻营地！"
+        "speaker": "",
+        "text": "若前哨敌方任意单位阵亡，左将军将不得不分兵支援"
+      },
+      {
+        "side": "left",
+        "speaker": "",
+        "text": "反之若我方从左侧进攻敌营，左将军将坚守大营不出"
       }
     ]
   },
@@ -37,10 +59,15 @@
         "portrait": "大将军·张奇",
         "side": "right",
         "speaker": "大将军",
-        "text": "预备队准备！"
+        "text": "起了风沙，援军还要一会吗..."
       },
       {
-        "show_portrait": false,
+        "portrait": "大将军·张奇",
+        "side": "right",
+        "speaker": "大将军",
+        "text": "（若是后方的营地被占，旗号一失，援军怕不是要迷失在风沙之中，不可不查...）"
+      },
+      {
         "side": "left",
         "speaker": "",
         "text": "第8回合时敌人援军抵达。占领左上角的辎重点，阻止敌人援军到达"
@@ -53,41 +80,40 @@
         "portrait": "大将军·张奇",
         "side": "right",
         "speaker": "大将军",
-        "text": "正面接敌，左将军，派遣支援前往。"
+        "text": "果不其然，左将军，命你即刻支援前线。"
       },
       {
         "portrait": "左将军·胡敌",
         "side": "left",
         "speaker": "左将军",
-        "text": "末将认为..."
+        "text": "末将认为这可能是敌军的诱敌之策..."
       },
       {
         "portrait": "大将军·张奇",
         "side": "right",
         "speaker": "大将军",
-        "text": "莫要踌躇，敌人应是正面突破斩首，速速支援！"
+        "text": "此时不是前瞻后顾之时，遣人支援前线！"
       },
       {
         "portrait": "左将军·胡敌",
         "side": "left",
         "speaker": "左将军",
-        "text": "...遵命！"
+        "text": "...末将独自镇守左营，其余人等支援前哨"
+      },
+      {
+        "side": "left",
+        "speaker": "",
+        "text": "敌方左营大部队开始遣往右翼"
       }
     ]
   },
   "dlg_0005": {
     "lines": [
       {
-        "portrait": "大将军·张奇",
-        "side": "right",
-        "speaker": "大将军",
-        "text": "敌人尝试从左翼偷袭，稳住左翼，坚守住营地。"
-      },
-      {
         "portrait": "左将军·胡敌",
         "side": "left",
         "speaker": "左将军",
-        "text": "遵命！"
+        "text": "敌果然从小道偷袭！全局迎敌！"
       }
     ]
   },

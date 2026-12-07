@@ -52,6 +52,7 @@ func _build_ui() -> void:
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 与 _panel 一致：点击穿透，统一走 _unhandled_input
 	_panel.add_child(row)
 
 	_left = _mk_portrait()
@@ -60,11 +61,13 @@ func _build_ui() -> void:
 	var mid := VBoxContainer.new()
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid.add_theme_constant_override("separation", 8)
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(mid)
 
 	_name_label = Label.new()
 	_name_label.add_theme_font_size_override("font_size", 22)
 	_name_label.add_theme_color_override("font_color", Color(0.95, 0.82, 0.5))
+	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid.add_child(_name_label)
 
 	_text = RichTextLabel.new()
@@ -73,6 +76,7 @@ func _build_ui() -> void:
 	_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_text.add_theme_font_size_override("normal_font_size", 22)
 	_text.add_theme_color_override("default_color", Color(0.93, 0.93, 0.95))
+	_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid.add_child(_text)
 
 	_right = _mk_portrait()
@@ -84,6 +88,7 @@ func _mk_portrait() -> TextureRect:
 	t.custom_minimum_size = Vector2(120, 120)
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	t.visible = false
 	return t
 
@@ -91,7 +96,8 @@ func _mk_portrait() -> TextureRect:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 		_skip_typewriter()
 		advanced.emit()
 	elif event is InputEventKey and (event as InputEventKey).pressed \

@@ -25,6 +25,22 @@ const FONT_BODY := 23
 const FONT_EMPH := 30
 const FONT_TITLE := 40
 
+# ---- 字体角色（2026-12-07 实装三款像素字体，配置在 data/fonts.json）----
+## 正文=正格点黑 16 / 标题=秋叶圆体 16 / 数字=缝合像素 12，缺字回退 Noto。
+## 字体是全局主题默认，Label/Button 不写 font override 即得正文角色；
+## 需要换角色的控件用 UITheme.apply_role_font(node, "title"/"numeric") 一处挂接。
+static func role_font(role: String) -> Font:
+	return FontRegistry.font_for(role)
+
+
+static func apply_role_font(control: Control, role: String) -> void:
+	FontRegistry.apply(control, role)
+
+
+## 启动期挂默认主题字体（正文角色）。由 main / start_screen 的 _ready 调用一次。
+static func install_fonts() -> void:
+	FontRegistry.install_default()
+
 # ---- 语义色（与棋盘高亮/血条同族，不新增色相）----
 const COLOR_PANEL_BG := Color(0.05, 0.06, 0.05, 0.93)    # 浮层面板底（方案：rgba(13,16,13,.93)）
 const COLOR_MENU_BG := Color(0.08, 0.10, 0.08, 0.92)     # 指令菜单底（较面板略亮区分层级）
@@ -68,10 +84,14 @@ static func chrome_texture(name: String) -> Texture2D:
 	var tex: Texture2D = null
 	for root in [CHROME_ROOT, BUTTONS_ROOT]:
 		var path := "%s/%s.png" % [root, name]
-		if FileAccess.file_exists(path) and ResourceLoader.exists(path):
+		if AssetProbe.asset_exists(path) and ResourceLoader.exists(path):
 			var full := ResourceLoader.load(path) as Texture2D
 			var img := full.get_image() if full != null else null
 			if img != null:
+				if img.is_compressed():
+					# 压缩格式（如 VRAM 导入）的 Image 不能 resize，先解码再转 RGBA8
+					img = img.decompress() if img.has_method("decompress") else img
+					img.convert(Image.FORMAT_RGBA8)
 				img.resize(maxi(1, int(img.get_width() * CHROME_TEX_SCALE)),
 					maxi(1, int(img.get_height() * CHROME_TEX_SCALE)), Image.INTERPOLATE_LANCZOS)
 				tex = ImageTexture.create_from_image(img)
@@ -234,7 +254,7 @@ static func secondary_button_styles() -> Dictionary:
 
 
 ## 贴图按钮文字统一亮色（用户口径 A3）：常态亮白 / 悬停更亮 / 按下微暗 / 禁用灰。
-## 美术字的后续方案落地后在此处换实现，调用点零改动。
+## 字体走全局主题默认（正文角色），调用点零改动。
 static func light_button_font(b: Button) -> void:
 	b.add_theme_color_override("font_color", Color(0.95, 0.93, 0.88))
 	b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 0.96))

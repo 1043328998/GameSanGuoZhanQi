@@ -14,6 +14,7 @@
 		"stay": true,
 		"cross": true,
 		"defense_bonus": 1,
+		"move_cost": 2,
 		"badge": "forest"
 	},
 	"cliff": {

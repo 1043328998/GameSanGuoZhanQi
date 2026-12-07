@@ -1,11 +1,11 @@
 {
   "background": {
-    "path": "res://assets/maps/City0001.png",
+    "path": "res://assets/maps/City0001.jpg",
     "region": [
-      0.0,
-      0.0,
-      5460.0,
-      3072.0
+      0,
+      0,
+      2730,
+      1536
     ]
   },
   "cell_size": 64.0,

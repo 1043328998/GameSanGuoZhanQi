@@ -64,6 +64,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	_check(m.camera != null and m.board != null, "前置：相机与棋盘就绪")
+	Main.debug_unlocked = true  # 本套件验证俯瞰渲染/下限全链路：先解锁调试（发布锁定不影响直接调用的内部口）
 	var floor_battle: float = _floor(false)
 	var floor_ov: float = _floor(true)
 	print("  INFO  地图=%s 视口=%s | 动态下限: 常规=%.3f 俯瞰=%.3f" \

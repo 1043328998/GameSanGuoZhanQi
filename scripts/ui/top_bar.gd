@@ -3,7 +3,8 @@ extends Node
 ## 顶栏组件（P1：从 hud.gd 拆出）：上下文提示 + 结束回合主按钮 + ⚙ 系统菜单 + 「?」帮助。
 ## （回合指示 2026-11-08 起整合进 ObjectiveHud 左上角目标卡，不再属于本组件。）
 ## 全部锚定布局（anchor + offset，不用 position——P1 §4.1 锚点错位修复），窗口任意分辨率/拉伸下不重排错位。
-## 上下文提示文案按 main.state 切换；完整操作帮助收进「?」弹层；GM 提示只在帮助弹层内（不对玩家常显）。
+## 上下文提示文案按 main.state 切换；完整操作帮助收进「?」弹层；GM/俯瞰提示属调试段，
+## 仅 Ctrl+P 解锁后出现在菜单与帮助内（发布锁定态完全不显示，见 main.debug_unlocked）。
 ## 文案口径（批次⓪）：本文件全部玩家文本经 main.text_db 查询（key 见 data/texts.json ui.top_bar.*）。
 
 # 行动槽正方形大钮边长（1080p px；用户口径：240 方形大钮、无底图纯文字，层级压过抽屉——hud.LAYER_ACTION）
@@ -28,8 +29,9 @@ var help_button: Button        # 「?」完整操作帮助弹层入口
 var threat_button: Button      # 危险区开关（toggle：全体敌人移动∪攻击威胁并集，仅手动开关控制）
 var undo_button: Button        # 悔棋（2026-11-26：单击打开回溯面板——退一步/任选历史步同控件，Ctrl+Z 同出口；使能由 main._refresh_undo_button）
 var supply_button: Button      # 辎重（2026-11-26 批次②）：读数「辎重 v（+i）」+ 抽屉开关合一，仅辎重关可见
-var system_menu: PopupMenu     # 保存 / 读取 / 重新挑战 / 返回选关 / GM 面板
+var system_menu: PopupMenu     # 保存 / 读取 / 重新挑战 / 返回选关（GM 面板项仅调试解锁时追加）
 var help_popup: PopupPanel
+var help_label: Label          # 帮助正文：基础段 + 调试段（ui.top_bar.help_text_debug，解锁才附加）
 var _hint_extra := ""          # 追加段：已保存时间 / 通关标记 / 读档失败提示（compose_hint 存入）
 
 
@@ -82,10 +84,10 @@ func build(ui_layer: CanvasLayer, action_layer: CanvasLayer) -> void:
 	action_button.add_theme_constant_override("outline_size", UITheme.SPX(6))
 	action_button.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.95))
 	action_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	action_button.offset_left = -(27 + ACTION_SIZE)
-	action_button.offset_top = -(27 + ACTION_SIZE)
-	action_button.offset_right = -27
-	action_button.offset_bottom = -27
+	action_button.offset_left = -(167 + ACTION_SIZE)
+	action_button.offset_top = -(47 + ACTION_SIZE)
+	action_button.offset_right = -47
+	action_button.offset_bottom = -47
 	action_button.visible = false   # refresh_action_slot（main 每帧去重驱动）决定四态
 	action_button.pressed.connect(func() -> void:
 		if main != null:
@@ -173,29 +175,63 @@ func build(ui_layer: CanvasLayer, action_layer: CanvasLayer) -> void:
 	ui_layer.add_child(menu_button)
 
 	system_menu = PopupMenu.new()
-	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.save"), 0)
-	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.load"), 1)
-	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.retry"), 4)
-	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.back_select"), 3)
-	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.gm"), 2)
 	system_menu.id_pressed.connect(_on_system_menu_id_pressed)
 	ui_layer.add_child(system_menu)
+	_rebuild_system_menu()  # 初始按 main.debug_unlocked 装配（发布锁定态不含 GM 项）
 
 	# 「?」完整操作帮助弹层（静态长帮助从常驻提示条收编到这里）
 	help_popup = PopupPanel.new()
-	help_popup.add_theme_stylebox_override("panel", UITheme.panel_style())
-	var help_label := Label.new()
-	help_label.text = tr.plain(HELP_KEY)
+	# 用户口径（2026-12-04）：「?」帮助弹层底图 = 通用黑色底图（弃用木框 equipment_panel）
+	var help_bg := UITheme.black_panel_style()
+	help_bg.content_margin_left = 20   # 文字密集浮层保留 panel_style 的内容边距口径
+	help_bg.content_margin_right = 20
+	help_bg.content_margin_top = 13
+	help_bg.content_margin_bottom = 13
+	help_popup.add_theme_stylebox_override("panel", help_bg)
+	help_label = Label.new()
 	help_label.add_theme_font_size_override("font_size", UITheme.FONT_BODY)
 	help_label.add_theme_color_override("font_color", UITheme.COLOR_TEXT)
 	help_popup.add_child(help_label)
 	ui_layer.add_child(help_popup)
+	_refresh_help_text()
 
 
 ## ⚙ 按钮：在按钮下方弹出系统菜单
 func _on_menu_button_pressed() -> void:
 	var gp := menu_button.get_global_rect()
 	system_menu.popup(Rect2i(int(gp.position.x), int(gp.position.y + gp.size.y + 7), 0, 0))
+
+
+## 系统菜单装配：「GM 面板」项仅调试解锁时追加（发布口径：菜单内不留调试入口）；
+## 菜单 tooltip 随态拼接。id 分派不变（save=0/load=1/gm=2/back_select=3/retry=4）；
+## 背包不在战斗菜单里——装配统一在启动主菜单完成（2026-12-07 用户裁定）
+func _rebuild_system_menu() -> void:
+	var tr := main.text_db
+	system_menu.clear()
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.save"), 0)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.load"), 1)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.retry"), 4)
+	system_menu.add_item(tr.plain("ui.top_bar.sysmenu.back_select"), 3)
+	if main.debug_unlocked:
+		system_menu.add_item(tr.plain("ui.top_bar.sysmenu.gm"), 2)
+	menu_button.tooltip_text = tr.plain("ui.top_bar.menu.tooltip") \
+		+ (" / " + tr.plain("ui.top_bar.sysmenu.gm") if main.debug_unlocked else "")
+
+
+## 帮助文本装配：基础操作段 + 调试段（M 俯瞰 / P GM 面板，仅解锁时附加）
+func _refresh_help_text() -> void:
+	if help_label == null:
+		return
+	var text := main.text_db.plain(HELP_KEY)
+	if main.debug_unlocked:
+		text += "\n" + main.text_db.plain("ui.top_bar.help_text_debug")
+	help_label.text = text
+
+
+## 调试开关联动（main._toggle_debug_unlocked / Ctrl+P 驱动）：重建菜单与帮助
+func set_debug_unlocked(_on: bool) -> void:
+	_rebuild_system_menu()
+	_refresh_help_text()
 
 
 ## 系统菜单分派：保存 / 读取 / 重新挑战 / 返回选关 / GM 面板（保存与读取打开存档槽面板的对应模式）

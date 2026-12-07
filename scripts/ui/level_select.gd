@@ -15,14 +15,21 @@ extends Control
 ## GM 跳关（2026-11-28 临时调试工具）：P 键开关（与战斗内 GM 面板同键位），
 ## 右上角浮动面板——下拉全部战役关卡 + 「直接进入」无视解锁状态跳关（测试锁定关）；
 ## 走 Main.pending_level_path 与弹窗「进入关卡」同入口，不进存档不改解锁。
+## 发布口径（2026-12-04）：调试功能默认锁定（static Main.debug_unlocked）——锁定态不建面板、
+## P 键不响应；Ctrl+P 解锁（补建面板的惰性出口）时给文字提示，与战斗内同一开关状态。
 ##
 ## 进入战斗：弹窗「进入关卡」→ Main.pending_level_path = 路径 → 换场景进 main.tscn
 ##（main._ready 消费该标志，与 GM 面板选关同入口）；调试覆盖仅 LEVEL_PATH 代码常量——
 ## 非空时跳过本界面直接开战（开发/截图链路不折）。GM 默认启动关绕路已退役：
 ## 启动恒进选关（gm_debug.json 残留设置只对"编辑器直跑 main.tscn"的兜底选关生效）。
+##
+## 背包装配入口（2026-12-08）：战役级玩法放在本界面（左下角，与「主菜单」并排）——
+## 选目标角色 + 三槽装配，写 progress.inventory；进关后单位生成时一次性应用。
+## 启动菜单只负责会话入口，战斗场景装备槽只读展示，均不提供装配入口。
 
 const MAIN_SCENE := "res://scenes/main.tscn"
-const MAP_PATH := "res://assets/maps/ChinaMap.png"
+const START_SCENE := "res://scenes/start_screen.tscn"  # 返回主菜单（启动界面，2026-12-04）
+const MAP_PATH := "res://assets/maps/ChinaMap.jpg"
 const CHAR_DIR := "res://assets/characters/"
 
 var _tr: TextDB
@@ -45,10 +52,20 @@ var _p_challenges: VBoxContainer
 var _p_status: Label
 var _p_enter: Button
 
-# GM 跳关面板（P 开关；_build_gm_panel 装配）
+# 背包装配（战役级持久数据）：与战斗共用 InventorySystem 实现，各自注入 saver；面板只读状态、派发输入
+var _inventory: InventorySystem
+var _backpack: BackpackPanel
+var _ui_layer: CanvasLayer
+var _bag_hint: Label
+var _bag_target := ""
+var _bag_slot := -1
+var _bag_char_ids: Array[String] = []
+
+# GM 跳关面板（P 开关；_build_gm_panel 装配；发布锁定态不建——Ctrl+P 解锁时惰性补建）
 var _gm_panel: PanelContainer
 var _gm_option: OptionButton
 var _gm_paths: Array[String] = []
+var _toast_label: Label = null  # 调试开关文字提示（底部居中浮现 2s 淡出）
 
 
 func _ready() -> void:
@@ -72,11 +89,51 @@ func _launch(path: String) -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
 
 
-## P 键开关 GM 跳关面板（与战斗内 GM 面板同键位；LEVEL_PATH 覆盖时面板未建，忽略）
+## 键盘：Ctrl+P = 调试功能开关（与战斗内同一 static 状态，给文字提示）；
+## P = GM 跳关面板开关（仅调试解锁后响应；LEVEL_PATH 覆盖/锁定态面板未建，忽略）
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
+		if _backpack != null and _backpack.panel != null and _backpack.panel.visible:
+			_backpack.close_panel()
+			_hide_bag_hint()
+		return
 	if event is InputEventKey and event.keycode == KEY_P and event.pressed and not event.echo:
-		if _gm_panel != null:
+		if event.ctrl_pressed:
+			_toggle_debug_unlocked()
+		elif Main.debug_unlocked and _gm_panel != null:
 			_gm_panel.visible = not _gm_panel.visible
+
+
+## Ctrl+P 调试开关：解锁 = 面板未建时惰性补建（锁定态启动不建）+ 文字提示；
+## 锁定 = 收起面板。状态写 static Main.debug_unlocked，进战斗后与 GM 面板/俯瞰同一口径
+func _toggle_debug_unlocked() -> void:
+	Main.debug_unlocked = not Main.debug_unlocked
+	if Main.debug_unlocked:
+		if _gm_panel == null:
+			_build_gm_panel()  # 保持隐藏，P 键再开关
+		_toast(_tr.plain("ui.debug.hint.on"))
+	else:
+		if _gm_panel != null:
+			_gm_panel.visible = false
+		_toast(_tr.plain("ui.debug.hint.off"))
+
+
+## 调试开关文字提示：底部居中浮现，停留 2s 后 0.5s 淡出
+func _toast(text: String) -> void:
+	if _toast_label == null:
+		_toast_label = _make_label("", UITheme.FONT_BODY, UITheme.COLOR_TEXT)
+		_toast_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_toast_label.offset_top = -UITheme.SPX(96)
+		_toast_label.offset_bottom = -UITheme.SPX(56)
+		_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_toast_label)
+	_toast_label.text = text
+	_toast_label.visible = true
+	_toast_label.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(2.0)
+	tw.tween_property(_toast_label, "modulate:a", 0.0, 0.5)
 
 
 # ---------------- 界面构建 ----------------
@@ -130,7 +187,10 @@ func _build() -> void:
 			var p := CatalogDB.node_map_pos(node, i, nodes.size())
 			overlay.add_child(_make_entrance(node, p, cleared, stars_all))
 	_build_popup()
-	_build_gm_panel()
+	if Main.debug_unlocked:
+		_build_gm_panel()  # 调试锁定态不建面板（发布口径），Ctrl+P 解锁时惰性补建
+	_build_back_button()
+	_build_backpack()
 
 
 func _chapter_label(name_key: String) -> void:
@@ -307,7 +367,7 @@ func _unit_texture(char_id: String) -> Texture2D:
 			base = cls
 		if base != "":
 			var p := CHAR_DIR + base + "_down.png"
-			if FileAccess.file_exists(p) and ResourceLoader.exists(p):
+			if AssetProbe.asset_exists(p) and ResourceLoader.exists(p):
 				tex = load(p) as Texture2D
 			else:
 				tex = _icon_db.get_portrait(base)
@@ -482,3 +542,155 @@ func _on_gm_jump() -> void:
 	# 延迟一帧再换场景：按钮 pressed 事件仍在分派中，立即换场景会在事件尾段
 	# 报 "!is_inside_tree()"（与读档两处同因）
 	get_tree().change_scene_to_file.call_deferred(MAIN_SCENE)
+
+
+# ---------------- 返回主菜单（2026-12-04 启动界面批次） ----------------
+
+## 左下角小按钮回启动主菜单（与战斗内「返回选关」同因延迟一帧换场景）；
+## 位置避位：顶部中央是标题、右上 GM 面板、左上章节名，左下角是唯一空角
+func _build_back_button() -> void:
+	# 左下角唯一空角：「主菜单 / 背包」并排（背包装配 = 战役级整备，与据点选择同层）
+	var row := HBoxContainer.new()
+	row.name = "BottomLeftButtons"
+	row.add_theme_constant_override("separation", UITheme.SPX(8))
+	row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	row.offset_left = UITheme.SPX(14)
+	row.offset_top = -UITheme.SPX(60)
+	row.offset_bottom = -UITheme.SPX(14)
+	add_child(row)
+	var styles := UITheme.secondary_button_styles()
+	var b := _bottom_button("BackToMenuButton", _tr.plain("ui.level_select.back_menu"), styles)
+	b.pressed.connect(func() -> void:
+		get_tree().change_scene_to_file.call_deferred(START_SCENE))
+	row.add_child(b)
+	var bag_b := _bottom_button("BagButton", _tr.plain("ui.level_select.bag"), styles)
+	bag_b.pressed.connect(_on_bag_pressed)
+	row.add_child(bag_b)
+
+
+func _bottom_button(button_name: String, text: String, styles: Dictionary) -> Button:
+	var b := Button.new()
+	b.name = button_name
+	b.text = text
+	b.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+	for k: String in styles:
+		b.add_theme_stylebox_override(k, styles[k])
+	UITheme.light_button_font(b)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	return b
+
+
+# ---------------- 背包装配（战役层唯一入口） ----------------
+
+## 规则实现仍只有一份：本界面与战斗各自注入 SaveSystem，不复制 InventorySystem 逻辑
+func _build_backpack() -> void:
+	_inventory = InventorySystem.new()
+	_inventory.saver = _saver
+	_inventory.catalog = _catalog
+	add_child(_inventory)
+	_inventory.load()
+	_ui_layer = CanvasLayer.new()
+	add_child(_ui_layer)
+	_backpack = BackpackPanel.new()
+	_backpack.tr = _tr
+	_backpack.icon_db = _icon_db
+	add_child(_backpack)
+	_backpack.build(_ui_layer)
+	_bag_hint = _make_label("", UITheme.FONT_NOTE, UITheme.COLOR_TEXT_DIM)
+	_bag_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_bag_hint.offset_left = -UITheme.SPX(360)
+	_bag_hint.offset_right = UITheme.SPX(360)
+	_bag_hint.offset_top = -UITheme.SPX(126)
+	_bag_hint.offset_bottom = -UITheme.SPX(88)
+	_bag_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bag_hint.visible = false
+	_ui_layer.add_child(_bag_hint)
+
+
+func _on_bag_pressed() -> void:
+	if _bag_target == "":
+		_bag_target = _player_char_ids()[0] if not _player_char_ids().is_empty() else ""
+	_bag_slot = -1
+	_open_bag()
+
+
+func _player_char_ids() -> Array[String]:
+	var out: Array[String] = []
+	for cid: Variant in _chars:
+		var id := str(cid)
+		var def: Dictionary = _chars[cid]
+		if id.begins_with("chr_") and str(def.get("team_default", "enemy")) != "enemy":
+			out.append(id)
+	return out
+
+
+func _open_bag() -> void:
+	if _backpack == null or _inventory == null:
+		return
+	var chars: Array = []
+	_bag_char_ids = _player_char_ids()
+	for id: String in _bag_char_ids:
+		chars.append({"id": id, "name": str(_chars.get(id, {}).get("name", id))})
+	if _bag_target == "":
+		_bag_target = _bag_char_ids[0] if not _bag_char_ids.is_empty() else ""
+	var names: Array = []
+	for uid: Variant in _inventory.get_loadout(_bag_target):
+		names.append(str(_inventory.resolve(uid).get("name", "")))
+	var data := _inventory.build_panel_data("all", _bag_target, _bag_slot)
+	data["character_name"] = str(_chars.get(_bag_target, {}).get("name", _bag_target))
+	data["characters"] = chars
+	data["slot_names"] = names
+	data["on_pick"] = Callable(self, "_on_bag_pick")
+	data["on_target"] = Callable(self, "_on_bag_target")
+	data["on_slot"] = Callable(self, "_on_bag_slot")
+	_backpack.open(data)
+	_show_bag_hint("ui.inventory.level.hint")
+
+
+func _on_bag_target(cid: String) -> void:
+	_bag_target = cid
+	_bag_slot = -1
+	_open_bag.call_deferred()  # item_selected 信号里重建控件不安全，延迟一帧
+
+
+func _on_bag_slot(slot: int) -> void:
+	_bag_slot = slot
+	_open_bag.call_deferred()
+
+
+## 点物品：写入 progress.inventory；下一场战斗生成单位时一次性应用，关卡内不再重算
+func _on_bag_pick(item: Dictionary) -> void:
+	if _bag_target == "" or _inventory == null:
+		_show_bag_hint("ui.inventory.err.no_target")
+		return
+	var uid := int(item.get("uid", -1))
+	var slot := _bag_slot
+	if slot < 0:
+		var slots := _inventory.get_loadout(_bag_target)
+		for i in range(slots.size()):
+			if slots[i] == null:
+				slot = i
+				break
+		if slot < 0:
+			slot = 0
+	var check := _inventory.can_equip(_bag_target, slot, uid)
+	if not bool(check["ok"]):
+		_show_bag_hint("ui.inventory.err.equipped", {"reason": _tr.plain(str(check["reason"]))})
+		return
+	if not _inventory.equip(_bag_target, slot, uid):
+		return
+	_bag_slot = slot
+	_open_bag()
+	_show_bag_hint("ui.inventory.hint.equipped", {"name": str(item.get("name", ""))})
+
+
+func _show_bag_hint(key: String, params := {}) -> void:
+	if _bag_hint == null:
+		return
+	_bag_hint.text = _tr.plain(key, params)
+	_bag_hint.visible = true
+
+
+func _hide_bag_hint() -> void:
+	if _bag_hint != null:
+		_bag_hint.visible = false

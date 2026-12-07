@@ -9,6 +9,9 @@ extends SceneTree
 ##    原地轻点看详情、拖回棋盘外取消上阵
 ## ④b 详情卡补全（2026-11-28）：点敌人 = 详情卡切单位视图（松键路由 on_canvas_click，再点收起）、
 ##    角色/单位视图的技能天赋描述【/攻击N%/】实化（预览单位/职业预览属性两口径）
+## ④c 已上阵表现（2026-12-05）：头像压暗 + 「已上阵」角标（未上阵无角标）
+## ④d 双击（2026-12-05）：单击松手武装 300ms 窗口——双击未上阵角色 = 快速上阵（达上限拒绝并提示）、
+##    双击已上阵角色/场上单位 = 下阵；双击动作消费后窗口关闭
 ## ⑤ 快速布阵（无记忆 → 职业多样性自动选将 + 按槽位序落位）
 ## ⑥ 确认：单位生成（朝向 = 槽位 dir）、相位收起、busy 恢复；布阵记忆已写入 savegame
 ## ⑦ 记忆还原：新面板按记忆 start → 场上摆放与确认前一致
@@ -213,6 +216,62 @@ func _run() -> void:
 	dp.drag_begin(r2)
 	dp.drag_end(Vector2i(4, 6))
 	_check(dp._assign == {0: r2, 2: r1}, "取消后重新拖上阵")
+	# ④c 已上阵表现（2026-12-05）：头像压暗 + 「已上阵」角标，未上阵无角标
+	var chip_r2 := _chip_for(dp, r2)
+	_check(_find_label(chip_r2, dp._t("pool.placed")) != null, "已上阵芯片带「已上阵」角标")
+	_check(_chip_tex(chip_r2).modulate.a < 0.9, "已上阵芯片头像压暗")
+	_check(_find_label(_chip_for(dp, r0), dp._t("pool.placed")) == null, "未上阵芯片无角标")
+	# 点击透传：芯片本体 STOP（吃事件触发 gui_input），全部子控件 IGNORE——
+	# 否则落在头像/角标/名字上的左键被子控件吃掉，拖拽/双击像没反应（2026-12-05 实证）
+	_check(_chip_clickable(chip_r2) and _chip_clickable(_chip_for(dp, r0)),
+		"芯片整片可点（本体 STOP + 子控件全 IGNORE，含已上阵角标条）")
+	# ④d 双击（2026-12-05）：单击松手武装 300ms 窗口，窗口内再按同角色 = 双击动作
+	# 注意：每次拖拽结束 _refresh_all 都会重建角色池芯片——发射 gui_input 前必须重新取芯片
+	# 前置：撤下 r1 腾出空槽（场上剩 r2，cap 2），双击才有落点
+	dp.drag_begin(r1)
+	dp.drag_end(Vector2i(-1, -1))
+	_check(dp._assign == {0: r2}, "前置：撤下 r1 腾出空槽")
+	dp.drag_begin(r0)
+	dp.drag_end(Vector2i(-1, -1))  # 角色池原地松手 = 看详情 + 武装双击窗口
+	_check(dp._selected == r0 and dp._click_armed_rid == r0,
+		"角色池单击 = 看详情并武装双击窗口")
+	var dbl_press := InputEventMouseButton.new()
+	dbl_press.button_index = MOUSE_BUTTON_LEFT
+	dbl_press.pressed = true
+	_chip_for(dp, r0).gui_input.emit(dbl_press)
+	_check(dp._slot_index_of_rid(r0) == 1 and dp._previews.has(r0),
+		"双击未上阵角色 = 快速上阵到第一个空槽（预览生成）")
+	_check(dp._click_armed_rid == "", "双击动作消费后窗口关闭")
+	# 池内双击下阵（已上阵）
+	var r0_k := dp._slot_index_of_rid(r0)
+	dp.drag_begin(r0)
+	dp.drag_end(Vector2i(int(dp._slots[r0_k]["x"]), int(dp._slots[r0_k]["y"])))  # 原地松手 = 看详情 + 武装
+	_chip_for(dp, r0).gui_input.emit(dbl_press)
+	_check(dp._assign == {0: r2} and not dp._previews.has(r0), "双击已上阵角色 = 下阵（预览回收）")
+	# 达上限双击拒绝（拖回 r1 满编 cap 2），不自动替换
+	dp.drag_begin(r1)
+	dp.drag_end(Vector2i(6, 6))
+	_check(dp._assign == {0: r2, 2: r1}, "前置：拖回 r1 满编")
+	dp.drag_begin(r0)
+	dp.drag_end(Vector2i(-1, -1))
+	_chip_for(dp, r0).gui_input.emit(dbl_press)
+	_check(not dp._assign.values().has(r0), "达上限双击未上阵角色 = 拒绝不上阵")
+	_check(dp._hint.text.contains("上限"), "达上限双击 = 提示已达上限")
+	# 场上单位双击下阵（经 main 真实按键路由进面板）
+	var scr_r2: Vector2 = m.get_canvas_transform() * m.board.grid_to_world(Vector2i(4, 6))
+	var press2 := InputEventMouseButton.new()
+	press2.button_index = MOUSE_BUTTON_LEFT
+	press2.pressed = true
+	press2.position = scr_r2
+	m._unhandled_input(press2)  # 按下已占槽 = 面板接管开拖
+	_check(dp._drag_rid == r2, "场上单位按下 = 开拖（接管）")
+	dp.drag_end(Vector2i(4, 6))  # 原地松手 = 看详情 + 武装
+	press2 = InputEventMouseButton.new()
+	press2.button_index = MOUSE_BUTTON_LEFT
+	press2.pressed = true
+	press2.position = scr_r2
+	m._unhandled_input(press2)  # 窗口期内再按 = 双击下阵
+	_check(not dp._assign.values().has(r2) and not dp._previews.has(r2), "双击场上单位 = 下阵")
 	# ⑤ 快速布阵（无记忆 → 自动选将 + 落位）
 	dp.quick_deploy()
 	_check(dp._assign.size() == 2, "快速布阵：自动选将 2 名并按槽位序落位")
@@ -270,6 +329,50 @@ func _find_unit(rid: String) -> Unit:
 		if u.character_id == rid:
 			return u
 	return null
+
+
+## 角色池芯片查找：芯片按 _roster 顺序（跳过强制）重建，按下标对应
+func _chip_for(dp: DeployPanel, rid: String) -> Control:
+	var idx := 0
+	for r: Variant in dp._roster:
+		if dp._bound.has(str(r)):
+			continue
+		if str(r) == rid:
+			return dp._pool_grid.get_child(idx)
+		idx += 1
+	return null
+
+
+## 深度查找首个文本匹配的 Label（「已上阵」角标断言用）
+func _find_label(node: Node, text: String) -> Label:
+	if node is Label and (node as Label).text == text:
+		return node as Label
+	for c: Node in node.get_children():
+		var found := _find_label(c, text)
+		if found != null:
+			return found
+	return null
+
+
+## 芯片头像 TextureRect：PanelContainer → VBox → tex_wrap → tex
+func _chip_tex(chip: Control) -> TextureRect:
+	return (chip.get_child(0) as VBoxContainer).get_child(0).get_child(0) as TextureRect
+
+
+## 芯片整片可点断言：本体 STOP（吃事件触发 gui_input）+ 所有子孙 IGNORE（不偷点击）
+func _chip_clickable(chip: Control) -> bool:
+	if chip == null or chip.mouse_filter != Control.MOUSE_FILTER_STOP:
+		return false
+	return _all_descendants_ignore(chip)
+
+
+func _all_descendants_ignore(node: Node) -> bool:
+	for c: Node in node.get_children():
+		if c is Control and (c as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
+			return false  # STOP 子控件会吃掉点击：父级 chip.gui_input 收不到
+		if not _all_descendants_ignore(c):
+			return false
+	return true
 
 
 func _cleanup() -> void:

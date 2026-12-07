@@ -289,12 +289,17 @@ func _update_card(card: Dictionary, u: Unit, value: int, mode: String) -> void:
 		card["portrait"].visible = false
 		card["portrait_fb"].visible = true
 	# rich：保留 _stat_num_bb 的着色标签；eff_* 为 buff 修正后值（与结算同口径），偏离基础值变色（提升绿/削弱红）
-	# 防御数值附地形加成绿字 +N（单位所在格 defense_bonus；口径同 combat_resolver：仅 1×1 体型生效）
+	# 防御数值附加成绿字 +N：地形（单位所在格 defense_bonus；口径同 combat_resolver：仅 1×1 体型生效）
+	# + 久经沙场光环（ally_def_bonus，与结算同口径动态叠加；状态面板 2026-11-29 同修的孪生点，此前此处漏拼）
 	var def_txt := _stat_num_bb(u.eff_def(), u.def)
 	if u.size == 1 and main.board != null:
 		var terrain_def := main.board.terrain_defense(u)
 		if terrain_def > 0:
 			def_txt += " [color=#%s]+%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), terrain_def]
+	if main.abilities != null:
+		var aura_def := main.abilities.ally_def_bonus(u)
+		if aura_def > 0:
+			def_txt += " [color=#%s]+%d[/color]" % [UITheme.COLOR_STAT_UP.to_html(false), aura_def]
 	card["stats"].text = main.text_db.rich("forecast.stats.line",
 		{"atk": _stat_num_bb(u.eff_atk(), u.atk), "def": def_txt})
 	# HP 文字：击杀时红色大字

@@ -121,7 +121,7 @@ func _test_scene_resolution() -> void:
 	var sf := FileAccess.open(TMP_SCENE, FileAccess.WRITE)
 	sf.store_string(JSON.stringify({
 		"name": "tmp_scene", "grid_width": 8, "grid_height": 6, "cell_size": 64,
-		"background": "res://assets/maps/level01_world.png",
+		"background": "res://assets/maps/level01_world.jpg",
 		"terrains": {"1,1": "forest#2"},
 	}))
 	sf.close()
@@ -143,7 +143,7 @@ func _test_scene_resolution() -> void:
 	var d: Dictionary = res.get("data", {})
 	_check(int(d.get("grid_width", 0)) == 8 and int(d.get("grid_height", 0)) == 6
 		and int(d.get("cell_size", 0)) == 64, "几何字段合并自场景")
-	_check(str(d.get("background", "")) == "res://assets/maps/level01_world.png", "底图合并自场景")
+	_check(str(d.get("background", "")) == "res://assets/maps/level01_world.jpg", "底图合并自场景")
 	_check(str((d.get("terrains", {}) as Dictionary).get("1,1", "")) == "forest#2", "地貌合并自场景")
 	_check((d.get("units", []) as Array).size() == 1
 		and str(d["units"][0].get("team", "")) == "player", "units 只保留首场（scene 缺省 0），scene 1 被过滤")
@@ -244,12 +244,12 @@ func _test_split_level_model() -> void:
 	# convert_to_split：旧内联关卡的场景键抽出、level doc 不再内联
 	var legacy: RefCounted = LevelData.create("内联关", 8, 6)
 	legacy.set_terrain(3, 3, "forest", 2)
-	legacy.set_background("res://assets/maps/level01_world.png")
+	legacy.set_background("res://assets/maps/level01_world.jpg")
 	legacy.convert_to_split()
 	_check(legacy.is_split() and not legacy.doc.has("terrains") and not legacy.doc.has("background")
 		and not legacy.doc.has("grid_width"), "convert_to_split：场景键从 level doc 摘除")
 	_check(legacy.get_grid_width() == 8 and str(legacy.get_terrain(3, 3)["type"]) == "forest"
-		and legacy.get_background() == "res://assets/maps/level01_world.png",
+		and legacy.get_background() == "res://assets/maps/level01_world.jpg",
 		"convert_to_split：场景数据经绑定场景仍可读写")
 	# save_scene_to：落盘 + 空 scenes 列表自动登记引用
 	_check(legacy.save_scene_to(SCENE_B), "save_scene_to 落盘成功")
@@ -272,24 +272,24 @@ func _test_split_level_model() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p2))
 
 
-## 背景底图（美术资源）：Battle0001 挂字典格式底图（Map0003.png + 取景 region）；字典/字符串两格式读写、set/clear roundtrip
+## 背景底图（美术资源）：Battle0001 挂字典格式底图（Map0003.jpg + 取景 region）；字典/字符串两格式读写、set/clear roundtrip
 func _test_background() -> void:
 	var d: RefCounted = LevelData.load_from_file("res://data/levels/Battle0001.json")
-	_check(d != null and d.get_background() == "res://assets/maps/Map0003.png",
+	_check(d != null and d.get_background() == "res://assets/maps/Map0003.jpg",
 		"Battle0001 底图字段读出")
-	_check(d != null and d.get_background_region() == Rect2i(0, 0, 5504, 3072),
-		"Battle0001 字典格式底图 = Map0003.png 取景 [0,0,5504,3072]")
+	_check(d != null and d.get_background_region() == Rect2i(0, 0, 2752, 1536),
+		"Battle0001 字典格式底图 = Map0003.jpg 取景 [0,0,2752,1536]")
 	var s: RefCounted = LevelData.create("无底图", 4, 4)
 	_check(s.get_background() == "" and not s.doc.has("background"), "无底图 = 无键")
 	_check(s.get_background_region() == Rect2i(), "无底图 = 取景框为空 Rect2i")
-	s.set_background("res://assets/maps/level01_world.png")
-	_check(s.doc.get("background") == "res://assets/maps/level01_world.png", "整图模式写字符串（旧格式兼容）")
+	s.set_background("res://assets/maps/level01_world.jpg")
+	_check(s.doc.get("background") == "res://assets/maps/level01_world.jpg", "整图模式写字符串（旧格式兼容）")
 	s.save_to_file(TMP)
 	var r: RefCounted = LevelData.load_from_file(TMP)
-	_check(r != null and r.get_background() == "res://assets/maps/level01_world.png"
+	_check(r != null and r.get_background() == "res://assets/maps/level01_world.jpg"
 		and r.get_background_region() == Rect2i(), "整图 roundtrip，取景框按整图处理")
 	# 取景框模式：写字典 {path, region}，roundtrip 保真
-	s.set_background("res://assets/maps/level01_world.png", Rect2i(100, 50, 800, 600))
+	s.set_background("res://assets/maps/level01_world.jpg", Rect2i(100, 50, 800, 600))
 	_check(s.get_background_region() == Rect2i(100, 50, 800, 600), "取景框写入/读出")
 	s.save_to_file(TMP)
 	r = LevelData.load_from_file(TMP)
@@ -297,10 +297,10 @@ func _test_background() -> void:
 	_check(r != null and typeof(r.doc["background"]) == TYPE_DICTIONARY, "取景模式存字典格式")
 	# 旧字符串 JSON 直读兼容（历史关卡）：无 region 键，取景框返回空（= 整图）
 	var f := FileAccess.open(TMP, FileAccess.WRITE)
-	f.store_string('{"name": "旧档", "background": "res://assets/maps/level01_world.png"}')
+	f.store_string('{"name": "旧档", "background": "res://assets/maps/level01_world.jpg"}')
 	f.close()
 	r = LevelData.load_from_file(TMP)
-	_check(r != null and r.get_background() == "res://assets/maps/level01_world.png"
+	_check(r != null and r.get_background() == "res://assets/maps/level01_world.jpg"
 		and r.get_background_region() == Rect2i(), "旧字符串格式直读 = 整图")
 	r.set_background("")
 	_check(not r.doc.has("background"), "清除 = 键移除")
@@ -831,8 +831,8 @@ func _test_board_background() -> void:
 	board.setup(d)
 	_check(board._bg_sprite != null, "运行时棋盘：底图节点挂载（texture 可加载）")
 	_check(board._bg_sprite.region_enabled
-		and Rect2i(board._bg_sprite.region_rect) == Rect2i(0, 0, 5504, 3072),
-		"运行时棋盘：字典底图 region = 取景框 [0,0,5504,3072]（Map0003 整图）")
+		and Rect2i(board._bg_sprite.region_rect) == Rect2i(0, 0, 2752, 1536),
+		"运行时棋盘：字典底图 region = 取景框 [0,0,2752,1536]（Map0003 整图）")
 	_check(board.get_flags(Vector2i(13, 5))["pass"] == true
 		and board.can_stay(Vector2i(13, 5), 1), "运行时棋盘：平地格 flags.pass=true 可停留")
 	var obstacle_cell := Vector2i(3, 0)
@@ -1003,7 +1003,7 @@ func _test_canvas_input_path() -> void:
 	# bg 模式：滚轮缩放取景框、拖动平移取景框（画布完整 UI 路径 → 信号 → 数据）
 	p.editor_mode = "bg"
 	p.canvas.editor_mode = "bg"
-	p.data.set_background("res://assets/maps/level01_world.png", Rect2i(100, 100, 1000, 800))
+	p.data.set_background("res://assets/maps/level01_world.jpg", Rect2i(100, 100, 1000, 800))
 	var region0: Rect2i = p.data.get_background_region()
 	var evw := InputEventMouseButton.new()
 	evw.button_index = MOUSE_BUTTON_WHEEL_UP

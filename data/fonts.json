@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "fallback": "res://assets/fonts/subset/NotoSansSC-Regular.ttf",
+  "roles": {
+    "body": {
+      "file": "res://assets/fonts/subset/ZhengGeDianHei-16.ttf",
+      "label": "正格点黑 16",
+      "native_px": 16,
+      "antialiasing": "none",
+      "subpixel_positioning": "disabled"
+    },
+    "title": {
+      "file": "res://assets/fonts/subset/QiuYeYuanTi-16.ttf",
+      "label": "秋叶圆体 16",
+      "native_px": 16,
+      "antialiasing": "none",
+      "subpixel_positioning": "disabled"
+    },
+    "numeric": {
+      "file": "res://assets/fonts/subset/FusionPixel-12.ttf",
+      "label": "缝合像素字体 12",
+      "native_px": 12,
+      "antialiasing": "none",
+      "subpixel_positioning": "disabled"
+    }
+  },
+  "install": {
+    "default_role": "body",
+    "fallback_roles": ["title", "numeric"]
+  }
+}

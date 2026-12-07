@@ -1,7 +1,7 @@
 class_name InfoDrawer
 extends Node
 ## 角色信息抽屉·左区（2026-11-03 改版）：身份区——头像大方框（框内左下角兵种/等级角签）
-## + 名称/血条/MP条 3 横短槽（血条上方另挂护盾短条+数值小字，无独立槽位）+ 装备×3 预留方槽（装备系统未实装，占位空槽）。
+## + 名称/血条/MP条 3 横短槽（血条上方另挂护盾短条+数值小字，无独立槽位）+ 装备×3 可交互槽（图标/占位色块+物品名）。
 ## 底板归抽屉窗口根统一整合图，本区透明。槽位一律按整合图实测锚定（相对左区容器比例，
 ## 容器 = 窗口宽 0.0000~0.3291、整高）。血/MP 为简易填充条（无贴图外框，UITheme.make_bar）。
 ## 窗口开关/单位绑定/白框归属在 CharacterInfoWindow；本类只管左区内容填充（update_info_panel）。
@@ -38,6 +38,11 @@ var _mp_text: Label
 var _shield_row: Control              # 护盾条（短灰白条+上方数值，挂血条上方；shield>0 才显示）
 var _shield_fill: ColorRect           # 护盾条填充（比例分母取 max_hp）
 var _shield_text: Label               # 护盾数值（血/蓝条同款"当前/最大"格式，居中压条上方）
+var _equip_slots: Array[Control] = []  # 装备×3 可交互槽（点击打开背包锁定该角色该槽）
+var _equip_icons: Array[TextureRect] = []
+var _equip_placeholders: Array[ColorRect] = []  # 图标未落盘时的稳定占位色块（同背包面板口径）
+var _equip_names: Array[Label] = []             # 槽位内物品名（图标缺失时仍可辨认，非空白）
+var _equip_unit: Unit = null
 
 
 func build(section_parent: Control) -> void:
@@ -179,13 +184,53 @@ func build(section_parent: Control) -> void:
 	sp_bottom.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	plate_v.add_child(sp_bottom)
 
-	# 装备×3：预留空槽（装备系统实装后在此挂图标；当前图内槽框即占位）
-	for rect in ANCHOR_EQUIP:
-		var slot := TextureRect.new()
-		_apply_anchor(slot, rect)
-		slot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		slot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		info_panel.add_child(slot)
+	# 装备×3：图内槽框即底图，这里叠可交互控件（图标绑定 + 悬停 tooltip + 点击换装）
+	# 图标未落盘时走稳定占位色块 + 物品名（同 BackpackPanel._make_slot 口径），空槽只留底图框饰
+	_equip_slots.clear()
+	_equip_icons.clear()
+	_equip_placeholders.clear()
+	_equip_names.clear()
+	for i in range(ANCHOR_EQUIP.size()):
+		var wrap := Control.new()
+		_apply_anchor(wrap, ANCHOR_EQUIP[i])
+		wrap.mouse_filter = Control.MOUSE_FILTER_STOP
+		var ph := ColorRect.new()
+		ph.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ph.offset_left = UITheme.SPX(16)
+		ph.offset_right = -UITheme.SPX(16)
+		ph.offset_top = UITheme.SPX(20)
+		ph.offset_bottom = -UITheme.SPX(30)
+		ph.modulate.a = 0.55
+		ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ph.visible = false
+		wrap.add_child(ph)
+		var icon := TextureRect.new()
+		icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+		icon.offset_left = UITheme.SPX(8)
+		icon.offset_right = -UITheme.SPX(8)
+		icon.offset_top = UITheme.SPX(8)
+		icon.offset_bottom = -UITheme.SPX(8)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.add_child(icon)
+		var name_label := Label.new()
+		name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		name_label.offset_top = -UITheme.SPX(30)
+		name_label.offset_bottom = -UITheme.SPX(4)
+		name_label.add_theme_font_size_override("font_size", UITheme.FONT_NOTE)
+		name_label.add_theme_color_override("font_color", Color(0.93, 0.90, 0.78))
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_label.clip_text = true
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name_label.visible = false
+		wrap.add_child(name_label)
+		# 关卡内装备槽只读：tooltip 展示当前物品；装配入口只在启动主菜单（用户裁定 2026-12-07）
+		info_panel.add_child(wrap)
+		_equip_slots.append(wrap)
+		_equip_icons.append(icon)
+		_equip_placeholders.append(ph)
+		_equip_names.append(name_label)
 
 
 ## 左区内容填充：头像 + 名称/兵种/等级 + 血/MP（抽屉可见性由 CharacterInfoWindow 统一管理）
@@ -240,6 +285,37 @@ func update_info_panel(u: Unit) -> void:
 		var ai_label := _ai_label(u, tr)
 		info_status.visible = ai_label != ""
 		info_status.text = ai_label
+	_refresh_equip_slots(u, tr)
+
+
+## 装备槽填充：uid → 背包实例 → IconDB 统一图标出口；空槽保留图内框饰不画额外装饰
+func _refresh_equip_slots(u: Unit, tr: TextDB) -> void:
+	_equip_unit = u
+	for i in range(_equip_slots.size()):
+		var icon := _equip_icons[i]
+		var wrap := _equip_slots[i]
+		var ph := _equip_placeholders[i]
+		var name_label := _equip_names[i]
+		var uid: Variant = u.equipped[i] if i < u.equipped.size() and u.equipped[i] != null else null
+		var item := main.inventory.resolve(uid) if main.inventory != null and uid != null else {}
+		if item.is_empty():
+			icon.texture = null
+			ph.visible = false
+			name_label.visible = false
+			wrap.tooltip_text = tr.plain("ui.equip.slot.empty")
+			continue
+		var tex: Texture2D = null
+		if icon_db != null:
+			tex = icon_db.get_configured("items", str(item.get("icon_id", "")), str(item.get("id", "")))
+		icon.texture = tex
+		ph.visible = tex == null and icon_db != null
+		if ph.visible:
+			ph.color = icon_db.placeholder_color("items", str(item.get("id", "")))
+		name_label.text = str(item.get("name", ""))
+		name_label.visible = true
+		wrap.tooltip_text = tr.plain("ui.equip.slot.tip", {
+			"name": str(item.get("name", "")), "desc": str(item.get("desc", ""))
+		})
 
 
 # ---------------- 内部构建 ----------------

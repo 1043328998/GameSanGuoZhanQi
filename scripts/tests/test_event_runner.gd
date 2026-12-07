@@ -595,6 +595,8 @@ func _test_summon_replace_reach() -> void:
 # ============================================================================
 # 场景⑤ 镜头动作 camera（2026-11-28 对话演出：cell 居中 + zoom + restore 回位）
 # 基线口径 = 每事件首次镜头动作前采集（_execute 开头清空），restore 只还原本事件内的镜头移动
+# 轮4/5（2026-12-06）：远机位自动拉近——zoom 省略且当前缩放 < home×0.8 时目标缩放提到 home
+#          （俯瞰/深缩下零位移失效的兜底），restore 还原远机位基线；显式 zoom 恒优先不被改写
 # ============================================================================
 
 func _test_camera_action() -> void:
@@ -675,6 +677,49 @@ func _test_camera_action() -> void:
 	_check(m.camera.position.distance_to(pos1) > 1.0, "⑤ restore 回位点 ≠ 更早事件的机位")
 	_check(is_equal_approx(m.camera.zoom.x, 2.2), "⑤ restore 不动缩放（基线 zoom 沿用轮1 后值）")
 	_check(not m.busy, "⑤ 镜头链 drain 后 busy 还原 false")
+	# 轮4：远机位自动拉近（2026-12-06 实报修复：俯瞰/深缩下 zoom 省略的 camera 动作——目标格本就大致
+	# 在画面中央，居中补间退化为零位移、聚焦演出不可感知；当前缩放 < home × CAMERA_AUTO_ZOOM_TOLERANCE
+	# 时目标缩放自动提到 home，与平移同补间）。1.5 远低于阈值（home=2.5 → 阈值 2.0）；
+	# _process 每帧兜底可先抬到动态下限 ≈1.87，断言统一走阈值/公式口径（落点公式与执行器同一套）
+	var home_z: float = maxf(m._battle_home_zoom.x, m._zoom_floor(false))
+	var zf := Vector2(clampf(home_z, Main.ZOOM_MIN, Main.ZOOM_MAX),
+		clampf(home_z, Main.ZOOM_MIN, Main.ZOOM_MAX))
+	m.camera.zoom = Vector2(1.5, 1.5)
+	m.event_runner.setup_events([
+		{"id": "evt_cam4", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "cell": [c1.x, c1.y], "duration": 0.02}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_level_start()
+	await m.event_runner.drain()
+	_check(is_equal_approx(m.camera.zoom.x, zf.x), "⑤ 远机位 zoom 省略自动拉近到 home")
+	var expf: Vector2 = m.board.grid_to_world(c1) - vp / 2.0 / zf
+	var hardf: Array = m._camera_edge_limits(
+		Vector2(Main.CAMERA_EDGE_HARD_PX, Main.CAMERA_EDGE_HARD_PX) / zf, zf)
+	expf = expf.clamp(hardf[0], hardf[1])
+	_check(m.camera.position.distance_to(expf) < 1.0, "⑤ 远机位拉近落点 = 居中+钳制口径")
+	# 轮4b：同事件内 restore——自动拉近播完回位到远机位基线，不污染玩家机位
+	m.camera.zoom = Vector2(1.5, 1.5)
+	m.event_runner.setup_events([
+		{"id": "evt_cam4b", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "cell": [c2.x, c2.y], "duration": 0.02},
+						{"type": "camera", "restore": true, "duration": 0.02}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_level_start()
+	await m.event_runner.drain()
+	_check(m.camera.zoom.x < home_z * EventRunner.CAMERA_AUTO_ZOOM_TOLERANCE,
+		"⑤ restore 还原远机位基线（不污染玩家机位）")
+	# 轮5：显式 zoom 恒优先——远机位下显式写 1.9（高于动态下限 1.87、低于阈值 2.0）不被兜底改写
+	m.event_runner.setup_events([
+		{"id": "evt_cam5", "trigger": {"type": "level_start"},
+			"actions": [{"type": "camera", "cell": [c2.x, c2.y], "zoom": 1.9, "duration": 0.02}]},
+	])
+	m.event_runner.restore_fired([])
+	m.event_runner.notify_level_start()
+	await m.event_runner.drain()
+	_check(is_equal_approx(m.camera.zoom.x, 1.9), "⑤ 显式 zoom 优先（远机位下不被自动拉近改写）")
+	_check(not m.busy, "⑤ 远机位镜头链 drain 后 busy 还原 false")
 
 
 # ============================================================================

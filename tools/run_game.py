@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GODOT_CANDIDATES = [
     ROOT / "tools_bin" / "Godot_v4.7.2-stable_win64.exe",
     Path(r"D:/Godot_v4.7.2-stable_win64_console.exe"),
+    Path(r"D:/Godot_v4.7.2-stable_win64.exe"),
 ]
 
 errors: list[str] = []
@@ -207,6 +208,171 @@ def cmd_check() -> int:
                     err(f"{rel}:{ln} 贴图路径裸用 FileAccess.file_exists"
                         f"（{var} 在前一行拼贴图路径，须经 AssetProbe.asset_exists）")
                     break
+
+    # 11. 文本 key 引用完整性（硬约定 3/8/9 衍生，2026-12-05 deploy.pool.placed 实案）：
+    # TextDB 对缺失 key 的回退是"返回 key 本体 + 告警一次"——不报错不崩，
+    # 编辑器/导出版界面直接显示原始 key，运行期测试还会两边都拿到 key 造成假阴性。
+    # 静态兜底：扫描 scripts/*.gd 中 text_db.plain/raw/rich(、_flat_t( 的字面量 key
+    # （含同行/跨行三元分支），以及定义了 func _t( 的文件内 _t( 字面量（按该文件
+    # _t 实现里 "前缀" + key 的拼法补前缀），逐一核对 texts.json 拍平表。
+    # 局限：拼接/模板动态 key（"banner." + kind、%s.tooltip 等）无法静态判定，不在覆盖范围。
+    texts_obj = parsed.get(data_dir / "texts.json")
+    text_keys: set[str] = set()
+    if isinstance(texts_obj, dict):
+        for scope, body in texts_obj.items():
+            if scope == "meta" or not isinstance(body, dict):
+                continue
+            text_keys.update(f"{scope}.{k}" for k in body)
+
+    _key_pat = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
+
+    def _call_region_keys(code: str, open_pos: int) -> list[str]:
+        """从开括号扫描到配对右括号（字符串内括号不计），收点分 key 字面量。"""
+        keys: list[str] = []
+        depth, i, n = 0, open_pos, len(code)
+        in_str, buf = False, ""
+        while i < n:
+            c = code[i]
+            if in_str:
+                if c == "\\":
+                    i += 2
+                    continue
+                if c == '"':
+                    in_str = False
+                    if _key_pat.fullmatch(buf):
+                        keys.append(buf)
+                else:
+                    buf += c
+            else:
+                if c == '"':
+                    in_str, buf = True, ""
+                elif c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+            i += 1
+        return keys
+
+    # 全 key 直查调用（text_db.* 与 _flat_t，参数区含三元分支全覆盖）
+    anchor_full = re.compile(r"(?:text_db\.(?:plain|raw|rich)|_flat_t)\(")
+    # _t( 只扫定义了 func _t( 的文件（其余文件的 _t 调用是跨对象引用，前缀不可知）
+    anchor_t = re.compile(r"\b_t\(")
+    prefix_pat = re.compile(r'plain\(\s*"([a-z0-9_.]+)"\s*\+\s*key')
+    n_text_ref = 0
+    for gd in sorted((ROOT / "scripts").rglob("*.gd")):
+        rel = gd.relative_to(ROOT)
+        # 行尾注释剥离（本工程字符串内无 # 号，同检查 10 口径）
+        code = "\n".join(l.split("#", 1)[0] for l in gd.read_text(encoding="utf-8").splitlines())
+        t_prefix = ""
+        has_own_t = "func _t(" in code
+        if has_own_t and (pm := prefix_pat.search(code)):
+            t_prefix = pm.group(1)
+        for m in list(anchor_full.finditer(code)) + list(anchor_t.finditer(code)):
+            is_t = m.re is anchor_t
+            if is_t and not has_own_t:
+                continue  # 未定义 _t 的文件：_t( 是别的对象的方法，前缀不可知
+            for k in _call_region_keys(code, m.end() - 1):
+                n_text_ref += 1
+                full = (t_prefix if is_t else "") + k
+                if full not in text_keys:
+                    ln = code.count("\n", 0, m.start()) + 1
+                    err(f"{rel}:{ln} 文本 key '{full}' 不在 data/texts.json"
+                        f"（TextDB 缺失回退会原样显示 key 本体）")
+
+    # 12. 背包与装备数据红线（2026-12-07）：id 唯一 / effects 白名单 / 规则表结构 /
+    # starter 槽位不变量（长度恒 3、uid 可达、uid 不跨角色重复）。同 id 多件允许，不查 id 唯一装备。
+    items_obj = parsed.get(data_dir / "items.json")
+    rules_obj = parsed.get(data_dir / "equip_rules.json")
+    effect_keys = {"atk", "def", "move", "range", "max_hp", "max_mp",
+                   "hp_regen", "mp_regen", "atk_pct", "def_pct"}
+    item_ids: set[str] = set()
+    categories: set[str] = set()
+    if isinstance(items_obj, dict):
+        item_list = items_obj.get("items", [])
+        check_ids("items", item_list)
+        for it in item_list if isinstance(item_list, list) else []:
+            if not isinstance(it, dict):
+                continue
+            iid = str(it.get("id", "?"))
+            item_ids.add(iid)
+            categories.add(str(it.get("category", "")))
+            for k in (it.get("effects") or {}):
+                if k not in effect_keys:
+                    err(f"物品 {iid}: effects 键 '{k}' 不在白名单（写了不会生效）")
+            grants = it.get("grants") or {}
+            for sid in (grants.get("skills") or []):
+                if sid not in skill_ids:
+                    err(f"物品 {iid}: grants.skills '{sid}' 不在 skills.json")
+            for tid in (grants.get("passives") or {}):
+                if tid not in talent_ids:
+                    err(f"物品 {iid}: grants.passives '{tid}' 不在 talents.json")
+        starter = items_obj.get("starter") or {}
+        bag = starter.get("bag") or []
+        bag_uids = {int(b.get("uid")) for b in bag if isinstance(b, dict) and b.get("uid") is not None}
+        for b in bag:
+            if isinstance(b, dict) and str(b.get("id", "")) not in item_ids:
+                err(f"items.json starter: 背包引用未知物品 '{b.get('id')}'")
+        seen_uid: dict[int, str] = {}
+        player_ids = {str(c.get("id", "")) for c in characters
+                      if isinstance(c, dict) and str(c.get("team_default", "player")) != "enemy"}
+        for cid, slots in (starter.get("loadouts") or {}).items():
+            if cid not in player_ids:
+                err(f"items.json starter: 角色 {cid} 非玩家角色（敌人不得默认装备）")
+            if not isinstance(slots, list) or len(slots) != 3:
+                err(f"items.json starter: 角色 {cid} 装备槽长度 {len(slots) if isinstance(slots, list) else '?'} ≠ 3")
+                continue
+            for uid in slots:
+                if uid is None:
+                    continue
+                uid = int(uid)
+                if uid not in bag_uids:
+                    err(f"items.json starter: 角色 {cid} 引用背包不存在的 uid {uid}")
+                if uid in seen_uid:
+                    err(f"items.json starter: uid {uid} 同时被 {seen_uid[uid]} 与 {cid} 装备")
+                seen_uid[uid] = cid
+    else:
+        err("data/items.json 缺失或格式错误（背包无法初始化）")
+
+    if isinstance(rules_obj, dict):
+        slots = rules_obj.get("slots") or []
+        if len(slots) != 3:
+            err(f"equip_rules.json: slots 长度 {len(slots)} ≠ 3（三槽约束）")
+        for i, s in enumerate(slots):
+            if not isinstance(s, dict) or int(s.get("index", -1)) != i:
+                err(f"equip_rules.json: slots[{i}] index 缺失或错位")
+            for cat in (s.get("allowed_categories") or []):
+                if cat not in categories:
+                    err(f"equip_rules.json: slots[{i}] 引用未知类别 '{cat}'")
+        for key in ("enable_grants", "auto_unequip_other"):
+            if not isinstance(rules_obj.get(key), bool):
+                err(f"equip_rules.json: {key} 必须是 bool")
+        g = rules_obj.get("global") or {}
+        if not isinstance(g.get("unique_id"), bool):
+            err("equip_rules.json: global.unique_id 必须是 bool")
+        for cat in (g.get("max_per_category") or {}):
+            if cat not in categories:
+                err(f"equip_rules.json: global.max_per_category 引用未知类别 '{cat}'")
+    else:
+        err("data/equip_rules.json 缺失或格式错误（槽位规则无法加载）")
+
+    # 13. 字体红线（2026-12-07）：三款像素字体子集须入库，回退字体须存在。
+    # 字体文件缺失时 FontRegistry 会静默回退 Noto 不崩，但这里要显式报警——
+    # 否则"字体没实装"会被静默兜底掩盖，正是本次要修的问题。
+    fonts_obj = parsed.get(data_dir / "fonts.json")
+    if not isinstance(fonts_obj, dict):
+        err("data/fonts.json 缺失或格式错误（字体角色无法加载）")
+    else:
+        roles = fonts_obj.get("roles") or {}
+        for role, entry in roles.items():
+            path = (entry or {}).get("file", "") if isinstance(entry, dict) else ""
+            rel = str(path).removeprefix("res://")
+            if not rel or not (ROOT / rel).is_file():
+                err(f"字体角色 {role}: 文件不存在 {path}")
+        fallback = str(fonts_obj.get("fallback", "")).removeprefix("res://")
+        if fallback and not (ROOT / fallback).is_file():
+            err(f"字体回退文件不存在 {fonts_obj.get('fallback')}")
 
     print(f"\n[CHECK] 失败 {len(errors)} 条，警告 {len(warns)} 条")
     return 1 if errors else 0

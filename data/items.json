@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "version": 1,
+    "note": "背包与装备内容层单源：名称/描述留本表（不经 TextDB）；effects 键白名单 atk/def/move/range/max_hp/max_mp/hp_regen/mp_regen/(预留 pct)；grants/restrictions 为接口预留，本期由 equip_rules.json 开关控制。"
+  },
+  "items": [
+    {
+      "id": "item_iron_sword",
+      "name": "铁剑",
+      "desc": "锋刃朴素，胜在趁手。攻击 +2。",
+      "category": "weapon",
+      "icon": "iron_sword",
+      "stack_limit": 1,
+      "effects": {"atk": 2},
+      "grants": {"passives": {}, "skills": []},
+      "restrictions": {"characters": [], "classes": []}
+    },
+    {
+      "id": "item_leather_armor",
+      "name": "皮甲",
+      "desc": "轻甲护身。防御 +1，生命上限 +5。",
+      "category": "armor",
+      "icon": "leather_armor",
+      "stack_limit": 1,
+      "effects": {"def": 1, "max_hp": 5},
+      "grants": {"passives": {}, "skills": []},
+      "restrictions": {"characters": [], "classes": []}
+    },
+    {
+      "id": "item_short_bow",
+      "name": "短弓",
+      "desc": "射程 +1，攻击 +1。",
+      "category": "weapon",
+      "icon": "short_bow",
+      "stack_limit": 1,
+      "effects": {"range": 1, "atk": 1},
+      "grants": {"passives": {}, "skills": []},
+      "restrictions": {"characters": [], "classes": []}
+    },
+    {
+      "id": "item_war_charm",
+      "name": "行军符",
+      "desc": "移动力 +1。",
+      "category": "trinket",
+      "icon": "war_charm",
+      "stack_limit": 1,
+      "effects": {"move": 1},
+      "grants": {"passives": {}, "skills": []},
+      "restrictions": {"characters": [], "classes": []}
+    },
+    {
+      "id": "item_medallion",
+      "name": "养气佩",
+      "desc": "生命恢复 +1，法力恢复 +1。",
+      "category": "trinket",
+      "icon": "medallion",
+      "stack_limit": 1,
+      "effects": {"hp_regen": 1, "mp_regen": 1},
+      "grants": {"passives": {}, "skills": []},
+      "restrictions": {"characters": [], "classes": []}
+    }
+  ],
+  "starter": {
+    "note": "无存档时的初始背包与装配；uid 是实例 id，槽位长度恒为 3。loadouts 的 key 只能是玩家角色 id，敌方角色永不默认装备。",
+    "bag": [
+      {"uid": 1, "id": "item_iron_sword", "count": 1},
+      {"uid": 2, "id": "item_leather_armor", "count": 1},
+      {"uid": 3, "id": "item_short_bow", "count": 1},
+      {"uid": 4, "id": "item_war_charm", "count": 1},
+      {"uid": 5, "id": "item_medallion", "count": 1}
+    ],
+    "loadouts": {
+      "chr_imperial_guard": [1, null, 2],
+      "chr_white_strategist": [3, null, null]
+    }
+  }
+}

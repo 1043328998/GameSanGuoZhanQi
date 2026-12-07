@@ -25,11 +25,18 @@ JSON 是唯一真相源；编辑器目录区由本脚本维护，手工改动会
   （ui./drawer./command./forecast./terrain./objective.）开头，必须在 data/texts.json 有定义——防 key 打错
 - 场景引用红线（分层 2026-11-15）：分离格式关卡的 scenes[] 每个路径必须存在（assets/scenes/）；
   units[].scene 下标不得越界（缺省 0 = 首场；旧内联格式无 scenes 段不查）
+- 法线图配对红线（HD2D M2 2026-12-07）：hd2d.json.enabled=true 且 layers.<cat>=true 时，
+  assets/<cat>/ 每张源图必须按 NormalMap 契约有配对法线图；缺图报错并提示跑 gen_normals_batch.py。
+  契约口径由 hd2d_contract 共享模块经 Godot --emit-contract 自检，漂移即报错。
 """
 import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from hd2d_contract import (normal_path_for, verify_contract, load_hd2d_config,
+                           res_to_path, find_godot)
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_JSON = ROOT / "ability-db" / "skills.json"       # 2026-11 单源改造后技能真源（params+gameplay 分层）
@@ -97,6 +104,39 @@ def check_scene_refs() -> list:
             if not isinstance(idx, int) or isinstance(idx, bool) or not (0 <= idx < n):
                 reports.append("%s 单位 %s scene=%r 越界（合法 0~%d）" % (
                     lv.name, u.get("character", u.get("name", "?")), idx, n - 1))
+    return reports
+
+
+def check_normal_map_pairing() -> list:
+    """HD2D M2 红线：启用的类别里，每张源图必须有配对法线图。
+    只在 hd2d.json.enabled=true 且 layers.<cat>=true 的类别上检查（与运行时一致）。
+    计数只算启用类别，避免关光照时误报。返回报告列表（空=通过）。"""
+    cfg = load_hd2d_config()
+    if not cfg["enabled"]:
+        return []
+    enabled_cats = [c for c in ("maps", "tiles", "characters")
+                    if cfg["layers"].get(c) is True]
+    if not enabled_cats:
+        return []
+    # 契约口径自检：漂移即报（唯一真相源 = GDScript NormalMap.path_for）
+    ok, msg = verify_contract()
+    if not ok:
+        return ["命名契约口径自检失败：" + msg]
+    reports = []
+    total = 0
+    for cat in enabled_cats:
+        base = ROOT / "assets" / cat
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*")):
+            if not p.is_file() or p.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+                continue
+            src = "res://" + p.relative_to(ROOT).as_posix()
+            normal = normal_path_for(src)
+            total += 1
+            if not normal or not res_to_path(normal).is_file():
+                reports.append("%s 缺法线图 → %s（跑 python tools/gen_normals_batch.py）" % (src, normal))
+    print("sync_catalogs: 法线配对检查 %d 张（启用类别 %s）" % (total, ",".join(enabled_cats)))
     return reports
 
 
@@ -182,6 +222,9 @@ def main() -> int:
     bad_scenes = check_scene_refs()
     for r in bad_scenes:
         print("sync_catalogs: 场景引用 —— " + r)
+    bad_normals = check_normal_map_pairing()
+    for r in bad_normals:
+        print("sync_catalogs: 法线图配对 —— " + r)
 
     if n1 + n2 == 0:
         print("sync_catalogs: 目录已是最新（skills=%d, classes=%d）" % (len(skills), len(classes)))
@@ -193,8 +236,9 @@ def main() -> int:
         EDITOR.write_text(html, encoding="utf-8")
         print("sync_catalogs: 已重写 %s（skills=%d, classes=%d）" % (EDITOR.name, len(skills), len(classes)))
 
-    if bad_refs or bad_scenes:
-        print("sync_catalogs: 红线校验失败 %d 处" % (len(bad_refs) + len(bad_scenes)))
+    if bad_refs or bad_scenes or bad_normals:
+        print("sync_catalogs: 红线校验失败 %d 处" % (
+            len(bad_refs) + len(bad_scenes) + len(bad_normals)))
         return 1
     return 0
 

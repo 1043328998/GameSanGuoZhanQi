@@ -92,6 +92,9 @@ var talents := {}           # 固有天赋 id -> rank（ability-db/talents.json 
 							# 同天赋跨档取最高 rank = 升级语义；运行时只增不减，后续功能不可替换/移除）
 var passives := {}          # 被动技能 id -> rank（ability-db/talents.json kind="passive"；后天获得、可增删，
 							# 定义与天赋同库同 schema；结算与天赋在 ability_resolver 合并视图同口径生效）
+# ---- 装备系统（2026-12-07）：背包只存 uid 引用，单位持引用 + 应用前基础值快照 ----
+var equipped: Array = []       # 物品实例 uid 数组，长度 0~3；空槽以 null 占位或尾部缺省
+var equip_base: Dictionary = {}  # 应用装备前的基础属性（战中换装从此处重算；读档原样还原不重算）
 var moved_cells := 0        # 本行动段已移动格数（奔袭/不动增幅/冲锋击退用；回合开始复位，再行动授予时清零——分段判定，不继承上一段）
 var re_action_used := false # 武术家再行动已用过（每回合1次；回合开始复位）
 var re_action_pending := false # 再行动已授予、下一次攻击/技能伤害降低（出手后清除）
@@ -164,8 +167,15 @@ var _proc_rot := 0.0                # 当前帧旋转（弧度）
 var _proc_scale := 1.0              # 当前帧缩放倍率
 var _proc_tint := Color.WHITE       # 当前帧明暗/淡出系数（乘在整组压暗之上）
 var _base_scale := Vector2.ONE      # 贴图基准缩放（_update_sprite 设定，动作缩放乘其上）
+var _anim_base_scale := Vector2.ONE  # 帧动画基准缩放（_apply_anim_scale 设定，动作/形变缩放乘其上）
+var _deform_action := ""             # 形变演出中动作（"" = 无；"挤压-释放-归位"通道，帧/程序化双渲染路径通用）
+var _deform_t := 0.0                 # 形变已播时长（秒）
+var _deform_sq := 1.0                # 当前沿轴挤压倍率（<1 压缩 / >1 拉伸；垂直轴取倒数保体积）
+var _deform_dir := Vector2.DOWN      # 形变轴向（attack=面向，hit=受力方向；锁主轴，横/纵自动映射 scale.x/y）
+var _deform_segs: Array = []         # 解析后的形变时间段（attack 时长锚定 action_impact_time）
 var _buff_marks: HBoxContainer  # 常驻 buff 指示行（单位头顶上方；红框减益/绿框增益 + 剩余回合角标）
 var icon_db: IconDB         # P3 职业图标解析（main._spawn_unit 注入；测试裸建 Unit 时为 null，走首字兜底）
+var hd2d: HD2DService       # HD2D 光照装配器（main._spawn_unit 注入；测试裸建为 null → 静默无光照回退）
 var _class_chip: PanelContainer  # P3 敌我识别第一层：血条左侧职业图标芯片（边框 = 队伍色；图标缺省职业首字兜底）
 var _hp_bar_bg: ColorRect    # HP 条底框/条底（悬浮条组内；常规单位 = 暗化队伍色，大型单位为 2px 金框）
 var _hp_bar_fill: ColorRect  # HP 条填充段（P3 分阵营：绿=己方 / 红=敌方）
@@ -228,6 +238,13 @@ func setup(data: Dictionary, p_cell_size: int) -> void:
 ## 锚点格（position 语义 = 锚点格中心；占用矩形从锚点向右下延伸 size 格）
 func anchor_cell() -> Vector2i:
 	return Vector2i((position / float(cell_size)).floor())
+
+
+## 脚点（footprint 下缘中心）：地面锚定特效（火计/巨浪/补给类，origin 在帧底部的特效）的落点。
+## = position + 视觉中心偏移 + footprint 半高；随体型自适应（1×1 与 2×2 均落在脚下地面）
+func ground_point() -> Vector2:
+	var half := float(size) * cell_size / 2.0
+	return position + _visual_offset() + Vector2(0, half)
 
 
 ## 占用格集合（轴对齐 size×size 矩形，**不支持旋转**）：
@@ -503,6 +520,7 @@ func _build_visuals() -> void:
 	add_child(_cast_badge)
 
 	refresh_tint()
+	_apply_hd2d()  # HD2D：建完视觉骨架后补挂（覆盖工厂期 restore_facing 抢建的 sprite/anim）
 
 
 ## 恢复指定朝向（护卫演出归位用）：facing 是公开变量，外部直接赋值不会刷新贴图，
@@ -585,14 +603,37 @@ func _facing_texture() -> Array:
 
 
 ## 加载 assets/characters/<sprite_id><suffix>.png；不存在返回 null。
-## 存在性判定：FileAccess 查真实文件 + ResourceLoader 查可加载性（含 .import 重映射）。
-## 注意 ResourceLoader.exists 对已加载过的路径走缓存会"删了文件仍返回真"，
-## 所以必须先用 FileAccess 探真实文件，缺失回退才可靠
+## 存在性判定经 AssetProbe（编辑器双探防缓存骗存在性；导出版单探重映射，FileAccess 对导入资源恒 false）
 func _load_dir_tex(suffix: String) -> Texture2D:
 	var path := CHAR_DIR + sprite_id + suffix + ".png"
-	if not FileAccess.file_exists(path) or not ResourceLoader.exists(path):
+	if not AssetProbe.asset_exists(path):
 		return null
 	return load(path) as Texture2D
+
+
+## HD2D 单位法线装配出口（M3）：只给当前可见渲染层挂材质，静态/动画两条路径统一。
+## 源图路径从贴图 resource_path 反推（AtlasTexture 取其 atlas），零重复回退链；
+## hd2d=null / 关配置 / 缺法线图 → apply 内部静默跳过，永不破图。
+func _apply_hd2d() -> void:
+	if hd2d == null:
+		return
+	if _anim != null and _anim.visible and _anim.sprite_frames != null:
+		# 动画层：当前帧条带 = AtlasTexture.atlas（切动作时由 _refresh_anim_direction 重调本函数）
+		var ft: Texture2D = _anim.sprite_frames.get_frame_texture(_anim.animation, _anim.frame)
+		if ft == null:
+			return
+		var src := ft.resource_path
+		if ft is AtlasTexture:
+			var at := ft as AtlasTexture
+			if at.atlas != null:
+				src = at.atlas.resource_path
+		if not src.is_empty():
+			hd2d.apply(_anim, src, "characters")
+		return
+	if _sprite != null and _sprite.visible and _sprite.texture != null:
+		var src2 := _sprite.texture.resource_path
+		if not src2.is_empty():
+			hd2d.apply(_sprite, src2, "characters")
 
 
 ## 按回退链解析结果同步 Sprite2D 与色块显隐：有贴图显 Sprite2D 隐 _body，全链缺失回退色块
@@ -649,6 +690,7 @@ func _update_sprite() -> void:
 	if _body != null:
 		_body.visible = false
 	_refresh_overview_marker()  # 朝向变化同步俯瞰标记（无标记则零操作）
+	_apply_hd2d()  # HD2D：静态贴图换向/换源后重挂法线（幂等；缺图静默）
 
 
 ## 俯瞰标记圆点生成（正 n 边形近似圆；懒构建，只建一次）
@@ -814,16 +856,23 @@ func _cast_badge_active() -> bool:
 	return _cast_badge != null and _cast_badge.visible
 
 
-## _process 五职责：① 选中呼吸脉动（选中框透明度 0.72~1.0 正弦，约 1.8s 周期）；
+## _process 六职责：① 选中呼吸脉动（选中框透明度 0.72~1.0 正弦，约 1.8s 周期）；
 ## ② 激活态呼吸晃动（贴图/序列帧层正弦微晃）；③ 程序化动作求值（关键帧曲线推进）；
-## ④ 伤害预览段闪烁（半透明红/绿段 alpha 脉动）；⑤ 瞄准态图标浮动（±2px，约 2.1s 周期）——五者独立门控
+## ④ 伤害预览段闪烁（半透明红/绿段 alpha 脉动）；⑤ 瞄准态图标浮动（±2px，约 2.1s 周期）；
+## ⑥ 挤压-释放形变推进（攻击预蓄/命中拉伸、受击凹势，帧/程序化双渲染路径通用）——六者独立门控
 func _process(delta: float) -> void:
 	if _sway_active:
 		_sway_t += delta
+	var layer_applied := false
 	if _proc_action != "":
 		_proc_t += delta
 		_proc_evaluate()  # 内部统一走 _apply_visual_layer（含呼吸晃动叠加）
-	elif _sway_active:
+		layer_applied = true
+	if _deform_action != "":
+		_deform_t += delta
+		# proc 分支本帧已走合成出口时只推进数值（其合成含 _deform_sq，一次出口口径一致，不重复应用）
+		_deform_tick(not layer_applied)
+	elif not layer_applied and _sway_active:
 		_apply_visual_layer()  # 纯呼吸晃动：正弦相位推进后重算合成偏移
 	# 伤害预览段闪烁：失血/恢复段以约 1.1s 周期在 0.15~0.85 间脉动（静态缺口感 + 克制噪音的平衡点）
 	if _hp_preview_remain >= 0 and _hp_preview_seg != null and _hp_preview_seg.visible:
@@ -859,7 +908,7 @@ func _update_sway() -> void:
 
 ## _process 开表统一口径：选中 or 晃动 or 程序化动作 or 伤害预览闪烁 or 瞄准态图标浮动
 func _process_gate() -> void:
-	set_process(_sway_active or _selected or _proc_action != "" or _hp_preview_remain >= 0 or _casting)
+	set_process(_sway_active or _selected or _proc_action != "" or _deform_action != "" or _hp_preview_remain >= 0 or _casting)
 
 
 ## 信息查看白框开关：与行动选中黄框互斥展示（优先级见 _refresh_info_border）
@@ -1378,6 +1427,35 @@ const PROC_PROFILES := {
 }
 
 
+# 挤压-释放形变档（打击感 2026-12-05：挤压-释放-归位）——与 PROC_PROFILES 正交的第二通道，
+# 帧动画单位与程序化/色块单位同样生效（scale 合成在 _apply_visual_layer 统一出口，见 _deform_vector）。
+# sq = 沿轴缩放：<1 沿攻击/受力轴压缩、垂直轴鼓出（预蓄/受击凹势）；>1 沿轴拉伸（命中拉伸）；
+# 垂直轴取倒数（sq × 1/sq ≈ 1 保体积——读作"形变"而非"变大变小"）；轴向 = _deform_dir 主轴，
+# attack 取面向、hit 取受力方向，四向格线自动横/纵映射 scale.x/y，竖向攻击不需要单独调参。
+# attack 段可用 "frac"：时长 = frac × action_impact_time("attack")——预蓄+拉伸占满出手全程，
+# 拉伸峰值精确落在命中帧（= strike/顿帧定格帧，Engine.time_scale 压缩期间形变时钟同步冻结、
+# 定格在最大拉伸）；帧长逐单位不同也能自动对齐。hit 于 strike 同刻起播，绝对秒直读即可。
+# cast_strike = 打击型技能的施法方形变档（伤害类 fx 才由 play_action 第三参切入，见 main._cast_skill；
+# 锚定 cast 命中帧——与 skill_executor._await_release_timing 释放时点同刻），治疗/buff/位移技不进此档。
+const DEFORM_PROFILES := {
+	"attack": [
+		{"frac": 0.80, "ease": "out_quad", "sq": 0.86},   # 预蓄：弹簧压紧（横向攻击=左右内挤、上下外鼓）
+		{"frac": 0.20, "ease": "in_quad", "sq": 1.18},    # 拉伸：峰值=命中帧，反转预蓄轴向
+		{"dur": 0.20, "ease": "out_back", "sq": 1.0},     # 归位：out_back 带过冲回弹
+	],
+	"cast_strike": [
+		{"frac": 0.80, "ease": "out_quad", "sq": 0.88},   # 吟唱预蓄：施法方压紧（幅度略小于近战 attack）
+		{"frac": 0.20, "ease": "in_quad", "sq": 1.15},    # 释放拉伸：峰值=cast 命中帧（与伤害结算同刻）
+		{"dur": 0.20, "ease": "out_back", "sq": 1.0},     # 归位
+	],
+	"hit": [
+		{"dur": 0.07, "ease": "out_quad", "sq": 0.80},    # 命中瞬间沿受力轴压扁（垂直鼓出）
+		{"dur": 0.13, "ease": "linear", "sq": 0.80},      # 凹势保持（顿帧期内定格）
+		{"dur": 0.20, "ease": "out_back", "sq": 1.0},     # 弹性回弹归位
+	],
+}
+
+
 # 动作"命中帧"系数（打击感 2026-12-03）：攻击播到命中帧才结算伤害/顿帧——先出手后结算，
 # 顿帧冻住的是命中后的世界（收招/受击/飘字全部定格）。attack 轮廓 = 预蓄 0.09 + 发力 0.12 +
 # 卡帧 0.12 + 回弹 0.18，发力段末（前冲最远 + 提亮峰值）= 命中点 ≈ 总时长 ×0.42
@@ -1397,14 +1475,18 @@ func action_impact_time(action: String) -> float:
 
 ## 播放动作（公开口，main/AI/结算链调用）：帧目录存在走序列帧（非循环播完自动回 idle，
 ## death 停末帧且拒绝再切换）；否则走程序化关键帧曲线（单图 2D 驱动，色块单位同样生效）。
-## from_dir 可选：受击演出用（攻击者→受击者的世界方向），缺省取自身面向——所有调用点无需判空
-func play_action(action: String, from_dir: Vector2 = Vector2.ZERO) -> void:
+## from_dir 可选：受击演出用（攻击者→受击者的世界方向），缺省取自身面向——所有调用点无需判空；
+## deform 可选：独立形变档案键（如 cast 挂 "cast_strike"），空串 = 按动作名取档（attack/hit）
+func play_action(action: String, from_dir: Vector2 = Vector2.ZERO, deform := "") -> void:
 	if _anim == null or _anim_dead:
 		return
 	if action == "death":
 		_anim_dead = true
 		_update_sway()  # 阵亡即冻结呼吸晃动（_anim_dead 使 active=false 并回正偏移）
 		_refresh_overview_marker()  # 俯瞰标记随阵亡隐藏
+	# 挤压-释放形变统一在动作分支前起播（帧/程序化双渲染路径同样生效）；deform 传独立档案键时
+	# 按该键取档（如 cast → cast_strike），时间锚仍取动作自身命中帧（cast_strike 锚 cast 命中帧）
+	_deform_play(deform if deform != "" else action, from_dir, action)
 	if _ensure_anim_frames() != null:
 		if not ANIM_ACTIONS.has(action):
 			action = "idle"
@@ -1551,6 +1633,79 @@ func _proc_ease(kind: String, k: float) -> float:
 			return 1.0 - (1.0 - k) * (1.0 - k)  # out_quad 默认
 
 
+## 起播挤压-释放形变（play_action 统一入口调用；DEFORM_PROFILES 无此档零副作用，death/idle/move 不进入）：
+## profile = 形变档案键（可与动作名不同，如动作 cast 挂档 cast_strike）；anchor_action = 时间锚动作——
+## frac 段时长按 anchor_action 的命中帧解析（cast_strike 锚 cast → 拉伸峰值与 _await_release_timing
+## 释放同刻）。轴向取 from_dir（缺省=自身面向）并锁主轴（与 _proc_play 同口径）
+func _deform_play(profile: String, from_dir: Vector2, anchor_action: String) -> void:
+	if not DEFORM_PROFILES.has(profile):
+		return
+	var dir := from_dir
+	if dir == Vector2.ZERO:
+		dir = _facing_vec()
+	if absf(dir.x) >= absf(dir.y):
+		_deform_dir = Vector2(signf(dir.x), 0.0)
+	else:
+		_deform_dir = Vector2(0.0, signf(dir.y))
+	var anchor := action_impact_time(anchor_action)
+	_deform_segs = []
+	for seg: Dictionary in DEFORM_PROFILES[profile]:
+		var d := float(seg.get("dur", 0.0))
+		if seg.has("frac"):
+			d = anchor * float(seg["frac"])
+		_deform_segs.append({"dur": maxf(0.01, d), "ease": str(seg.get("ease", "out_quad")), "sq": float(seg.get("sq", 1.0))})
+	_deform_action = profile
+	_deform_t = 0.0
+	_process_gate()
+	_deform_tick(true)  # 首帧立即落位，不等下一拍 _process
+
+
+## 形变求值：与 _proc_evaluate 同关键帧口径（段内缓动插值、过段目标值变下段起点）；播完归位归零。
+## do_apply = 本帧是否走 _apply_visual_layer 合成出口（proc 动作同帧活跃时由其统一出口，这里只推进数值）
+func _deform_tick(do_apply: bool) -> void:
+	var total := 0.0
+	for seg: Dictionary in _deform_segs:
+		total += float(seg["dur"])
+	if _deform_t >= total:
+		_deform_stop()
+		return
+	var sq := 1.0
+	var acc := 0.0
+	for seg: Dictionary in _deform_segs:
+		var d: float = seg["dur"]
+		if _deform_t > acc + d:
+			sq = float(seg["sq"])
+			acc += d
+			continue
+		var k := clampf((_deform_t - acc) / d, 0.0, 1.0)
+		sq = lerpf(sq, float(seg["sq"]), _proc_ease(str(seg["ease"]), k))
+		break
+	_deform_sq = sq
+	if do_apply:
+		_apply_visual_layer()
+
+
+## 形变归位：倍率归零 + 合成应用一次 + 关表（与 _proc_stop 同哲学；末段曲线精确落 1.0，无跳变）
+func _deform_stop() -> void:
+	_deform_action = ""
+	_deform_t = 0.0
+	_deform_segs = []
+	_deform_sq = 1.0
+	_apply_visual_layer()
+	_process_gate()
+
+
+## 沿轴挤压倍率 → scale 向量：垂直轴取倒数（保体积），轴向横/纵映射 scale.x/y（1.0 恒等短路，
+## 平时零开销且不重写节点 scale——帧动画基准缩放等既有状态不被触碰）
+func _deform_vector() -> Vector2:
+	if _deform_sq == 1.0:
+		return Vector2.ONE
+	var cross := 1.0 / _deform_sq
+	if absf(_deform_dir.x) >= absf(_deform_dir.y):
+		return Vector2(_deform_sq, cross)
+	return Vector2(cross, _deform_sq)
+
+
 ## 视觉层合成出口：位移 = 动作偏移 + 呼吸晃动（仅激活时），旋转/缩放/明暗只落贴图与动画层；
 ## 每次状态变化（呼吸相位、动作求值、冻结/解冻、置灰）都经此处统一应用，杜绝多写口漂移
 func _apply_visual_layer() -> void:
@@ -1562,13 +1717,16 @@ func _apply_visual_layer() -> void:
 	# 像素对齐：呼吸/动作的小数偏移取整（nearest 过滤下放大小数位移 = 边缘 texel 抖动"重影"）；
 	# 视觉偏移本身即整数（(size-1)*cell/2），取整后整体仍落在整像素上
 	var base := (_visual_offset() + off).round()
+	var dv := _deform_vector()
 	if _anim != null:
 		_anim.position = base
 		_anim.modulate = _group_tint()
+		# 帧动画单位同步吃挤压形变（乘 _anim_base_scale 保混帧尺寸兼容的基准缩放；无形变时恒等）
+		_anim.scale = _anim_base_scale * _proc_scale * dv
 	if _sprite != null:
 		_sprite.position = base
 		_sprite.rotation = _proc_rot
-		_sprite.scale = _base_scale * _proc_scale
+		_sprite.scale = _base_scale * _proc_scale * dv
 		_sprite.modulate = _group_tint()
 
 
@@ -1690,10 +1848,11 @@ func _refresh_anim_direction() -> void:
 		# _anim_dead 除外：death 停末帧是设计行为，不重启
 		if not _anim.is_playing() and not _anim_dead:
 			_anim.play()
-		return
-	var f := _anim.frame
-	_anim.play(name)
-	_anim.frame = mini(f, _anim_frames.get_frame_count(name) - 1)
+	else:
+		var f := _anim.frame
+		_anim.play(name)
+		_anim.frame = mini(f, _anim_frames.get_frame_count(name) - 1)
+	_apply_hd2d()  # HD2D：切条带后重挂对应法线图（幂等；缺图静默）
 
 
 ## 混帧尺寸单位兼容：按所播动画的实际帧边长缩放到 (cell_size*size-10)×tier_scale，
@@ -1704,11 +1863,12 @@ func _apply_anim_scale(anim_name: String) -> void:
 	if fw <= 0:
 		return
 	var target := float(cell_size * size - 10) * tier_scale
-	_anim.scale = Vector2(target / float(fw), target / float(fw))
+	_anim_base_scale = Vector2(target / float(fw), target / float(fw))
+	_anim.scale = _anim_base_scale * _proc_scale * _deform_vector()
 
 
-## 加载动画条带（同静态链探针：FileAccess 探真实文件 + ResourceLoader 验可加载，防缓存假阳性）
+## 加载动画条带（同静态链：存在性经 AssetProbe，编辑器防缓存假阳性 / 导出版探重映射）
 func _load_anim_tex(path: String) -> Texture2D:
-	if not FileAccess.file_exists(path) or not ResourceLoader.exists(path):
+	if not AssetProbe.asset_exists(path):
 		return null
 	return load(path) as Texture2D

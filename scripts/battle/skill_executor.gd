@@ -132,6 +132,38 @@ func validate_buff(def: Dictionary) -> Array:
 	return errs
 
 
+## 技能特效锚点（2026-12-05）：attach 口径决定挂载点——target=主目标站位；caster=施法者；
+## aoe_center=面积中心格（board 换算世界坐标，无单位可挂挂 main 世界层）；both=施法者+主目标各一份
+## （移形换位即时类）。查映射表无该技能条目直接静默返回（fire-and-forget，不阻塞结算链）。
+func _schedule_skill_fx(ctx: SkillContext) -> void:
+	var sid := str(ctx.skill_def.get("id", ""))
+	var entry := SkillVfx.entry(sid)
+	if entry.is_empty():
+		return
+	var attach := String(entry.get("attach", "target"))
+	var parent: Node2D = ctx.caster
+	var anchor: Vector2 = ctx.caster.position
+	match attach:
+		"caster":
+			pass
+		"target":
+			if ctx.main_target is Unit and is_instance_valid(ctx.main_target):
+				parent = ctx.main_target
+				anchor = ctx.main_target.position
+		"aoe_center":
+			if targeting.is_area_skill(ctx.skill_def):
+				var center: Vector2i = targeting.aoe_center_cell(ctx.caster, ctx.skill_def, ctx.main_target)
+				anchor = board.grid_to_world(center)
+			if main != null:
+				parent = main
+		"both":
+			if main != null:
+				parent = main
+			if ctx.main_target is Unit and is_instance_valid(ctx.main_target):
+				anchor = ctx.main_target.position
+	SkillVfx.schedule_skill_fx(ctx.caster, sid, parent, anchor, ctx.caster.action_impact_time("cast"))
+
+
 ## 技能结算入口（async，fire-and-forget 由 main 包装 busy 冻结）：
 ## 按 effects 列表顺序逐条执行效果——顺序即释放前/后时点语义；未知 func push_error 并跳过，不中断结算链
 func execute(caster: Unit, def: Dictionary, target: Variant) -> void:
@@ -140,6 +172,7 @@ func execute(caster: Unit, def: Dictionary, target: Variant) -> void:
 	ctx.main_target = target
 	ctx.foe_team = "enemy" if caster.team == "player" else "player"
 	ctx.skill_def = def
+	_schedule_skill_fx(ctx)  # 技能特效（2026-12-05）：cast 起手同刻调度，触敌帧对齐技能命中帧
 	_defer_dead = true  # 死亡清理延迟到 effects 链收尾：击杀在击退等全部效果之后才结算
 	for eff: Variant in def.get("gameplay", {}).get("effects", []):
 		if typeof(eff) != TYPE_DICTIONARY:
@@ -299,6 +332,17 @@ func has_effect(def: Dictionary, fid: String) -> bool:
 
 
 ## ---- 效果函数（技能功能枚举实现体；每个函数的参数即表 2 的"参数配置"） ----
+
+## 打击型技能判定（打击感 2026-12-05）：effects 含伤害类 fx → 施法方吟唱叠 cast_strike 形变档——
+## 口径与下方效果函数注册表同源（新增伤害类 fx 必须加入本集合，否则该技施法方无形变）；
+## 治疗/护盾/击退/位移/buff/换位等非 HP 伤害 fx 不进入，吟唱保持无形变原状
+static func fx_deals_damage(def: Dictionary) -> bool:
+	const DAMAGE_FX := ["damage", "aoe_damage", "dash_strike", "def_plus_strike", "breakthrough"]
+	for eff: Dictionary in def.get("gameplay", {}).get("effects", []):
+		if DAMAGE_FX.has(str(eff.get("func", ""))):
+			return true
+	return false
+
 
 ## 技能释放时点等待（打击感 2026-12-03）：等施法动画命中帧再结算伤害——吟唱（cast 由
 ## main._cast_skill 在 execute 前已播）到"释放"的时差补在这里，顿帧/震屏/白闪冻在技能命中瞬间

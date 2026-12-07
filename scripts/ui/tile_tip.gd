@@ -79,6 +79,10 @@ func _fill(cell: Vector2i) -> void:
 	# 正文行重建（内容短，直接清空重建无缓存）
 	_tip.clear_lines()
 	_add_line(effect, UITheme.COLOR_TEXT_DIM)
+	# 移动消耗（2026-12-05 森林规则）：非 1 才显示，数据驱动——其他地貌配 move_cost 自动显示
+	var mc := board.enter_cost(cell)
+	if mc != 1:
+		_add_line(tr.plain("terrain.move_cost", {"cost": mc, "extra": mc - 1}), Color(1.0, 0.75, 0.4))
 	# 通过性：pass=true 按高度给体型提示；pass=false 看 cross（翻越预留）给分级文案
 	if bool(f["pass"]):
 		if h <= 1:

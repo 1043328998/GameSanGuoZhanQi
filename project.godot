@@ -8,16 +8,16 @@
 
 config_version=5
 
-[autoload]
-
-DebugServer="*res://scripts/debug/debug_server.gd"
-
 [application]
 
 config/name="Game01"
 run/main_scene="res://scenes/start_screen.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
+
+[autoload]
+
+DebugServer="*res://scripts/debug/debug_server.gd"
 
 [display]
 
@@ -28,7 +28,7 @@ window/stretch/aspect="expand"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/character_designer/plugin.cfg", "res://addons/level_editor/plugin.cfg", "res://addons/pixelfx/plugin.cfg")
+enabled=PackedStringArray("res://addons/ability_manager/plugin.cfg", "res://addons/level_editor/plugin.cfg", "res://addons/pixelfx/plugin.cfg")
 
 [gui]
 
@@ -41,4 +41,5 @@ theme/custom_font="res://assets/fonts/subset/NotoSansSC-Regular.ttf"
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0
-rendering_device/driver.windows="d3d12"
+rendering_method="gl_compatibility"
+rendering_method.mobile="gl_compatibility"

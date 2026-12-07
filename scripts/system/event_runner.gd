@@ -49,6 +49,10 @@ const ACTION_TYPES := ["move", "dialog", "face", "summon", "fx", "retreat", "rep
 const AI_TYPES := ["default", "turret", "hold", "advance", "guard", "alert"]  # 与 ai_controller.gd 调度口径同表
 const DIR_VECTORS := {"left": Vector2i(-1, 0), "right": Vector2i(1, 0),
 	"up": Vector2i(0, -1), "down": Vector2i(0, 1)}
+# 远机位聚焦兜底（2026-12-06）：event camera 的 zoom 省略/0 且当前缩放低于"常规战斗机位 × 容差"时，
+# 目标缩放自动提到常规战斗机位——俯瞰/深缩状态下目标格已大致在画面中央，居中补间退化为零位移、
+# 聚焦演出不可感知（2026-11-29 口径的远机位失效场景）。容差防临界抖动；显式 zoom 恒优先不受兜底影响
+const CAMERA_AUTO_ZOOM_TOLERANCE := 0.8
 
 var main: Main
 
@@ -1113,6 +1117,10 @@ func _act_retreat(a: Dictionary) -> void:
 ## restore: true = 回到本事件首次镜头动作前的机位/缩放——speaker A → speaker B → 回位剧本，无基线跳过）。
 ## 机位口径 = 目标格屏幕居中（world - vp/2/target_zoom；2026-11-29 修：旧版照抄 _camera_push_toward 锚定，
 ## zoom 省略时 target_zoom == 当前缩放 ⇒ 公式退化为 target_pos == 机位，补间零位移镜头不动——Battle0005 实测踩中）。
+## 远机位自动拉近（2026-12-06 实报修复）：zoom 省略/0 且当前缩放 < 常规战斗机位 × CAMERA_AUTO_ZOOM_TOLERANCE
+## 时，目标缩放提到常规战斗机位（_event_focus_zoom，与动态缩放下限取大——不低于下限，否则 _process 每帧
+## 兜底把补间成果抬回去；M 键回 home 机位同口径），与平移同一补间完成；restore 走既有基线还原远机位，
+## 不污染玩家机位。显式 zoom 恒优先、不受兜底影响（关卡剧本写的缩放就是构图意图）
 ## 目标缩放口径钳硬边距 + 落点保持（_camera_hold，弹回不拖走）。busy 期输入冻结，无手动接管竞争；
 ## 既有聚焦/推镜补间先杀防双补间
 func _act_camera(a: Dictionary) -> void:
@@ -1147,6 +1155,12 @@ func _act_camera(a: Dictionary) -> void:
 	if zv > 0.0:
 		var zc := clampf(zv, Main.ZOOM_MIN, Main.ZOOM_MAX)
 		target_zoom = Vector2(zc, zc)
+	else:
+		# 远机位聚焦兜底（2026-12-06）：zoom 省略/0 且低于 home × 容差 → 目标缩放提到 home
+		var home_z := _event_focus_zoom()
+		if main.camera.zoom.x < home_z * CAMERA_AUTO_ZOOM_TOLERANCE:
+			target_zoom = Vector2(clampf(home_z, Main.ZOOM_MIN, Main.ZOOM_MAX),
+				clampf(home_z, Main.ZOOM_MIN, Main.ZOOM_MAX))
 	var target_pos := world - vp / 2.0 / target_zoom  # 目标格屏幕居中（变焦与否同式）
 	var hard: Array = main._camera_edge_limits(
 		Vector2(Main.CAMERA_EDGE_HARD_PX, Main.CAMERA_EDGE_HARD_PX) / target_zoom, target_zoom)
@@ -1162,6 +1176,13 @@ func _act_camera(a: Dictionary) -> void:
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if wait:
 		await tw2.finished
+
+
+## event 聚焦目标缩放（2026-12-06 远机位兜底用）：常规战斗机位（_battle_home_zoom）与动态缩放下限
+## 取大——聚焦落点不得低于下限，否则 _process 每帧兜底（缩放低于下限直接抬回）会把补间成果顶回去；
+## 与 main M 键回 home 机位同口径
+func _event_focus_zoom() -> float:
+	return maxf(main._battle_home_zoom.x, main._zoom_floor(false))
 
 
 func _resolve_unit(ref: String) -> Unit:

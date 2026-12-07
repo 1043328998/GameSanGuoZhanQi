@@ -3,6 +3,8 @@ extends SceneTree
 ## 场景①单体普攻两段式：click1 锁定（预告出；镜头不动）→ 点地面撤锁（预告收；镜头仍不动）→
 ##         再锁定 → click2 确认（结算，目标掉血、状态回 IDLE）；
 ## 场景②范围技：_aoe_bar_preview 注入"结算后血条"（失血段 + 确定击杀红×），中央弹窗不弹出，清空后归位。
+## 场景③攻击锁定（伤害预告挂出）/技能锁定中点技能 = 改变策略：中断当前锁定换用目标技能
+##         （旧锁与旧预告进场即清，单位落位/移动草稿不动；换技能后首点目标 = 技能 click1 预告，不跳过结算）。
 ## 镜头口径（2026-12-01 双击攻击）：锁定/撤锁/确认全程零位移——click1 推走镜头会让双击第二击落空，
 ## 原"锁定转向/撤锁回拉/确认推镜"断言反转为主动断言"镜头保持不动"。视觉表现 headless 不可见，此处只锁逻辑不变量。
 
@@ -136,6 +138,52 @@ func _run() -> void:
 	_check(victim._hp_preview_remain == 8 and not victim._hp_preview_kill.visible,
 		"aoe：非致死预览（40−32=8，无红×）")
 	m._aoe_preview_clear()
+	# ---- 场景③：攻击锁定中点技能 = 中断攻击选中，换用目标技能（2026-12-04 实报修复）----
+	# 实报链路：攻击两段式 click1 锁定（预告挂出）→ 点技能 → 旧 _locked_target 与普攻预告残留，
+	# 点同一目标跳过技能预告直接结算 / 点空格被"撤锁"分支吃掉。修复 = _start_skill_targeting
+	# 进场先 _unlock_target；此处经真实入口 _on_drawer_skill_clicked 驱动（守卫链同生产）
+	m._reset_interaction()
+	tgt.hp = 30
+	tgt.position = Vector2(4 * CS + CS / 2.0, 6 * CS + CS / 2.0)  # 挪进火计射程 2 内
+	m.units = roster
+	m.targeting.units = roster
+	atk.moved = false
+	atk.mp = 10
+	m.selected = atk
+	m.targeting_mode = "attack"
+	m.targeting_range = atk.range
+	m.active_skill = {}
+	m.attackable = {}
+	for f: Vector2i in tgt.footprint_cells():
+		m.attackable[f] = tgt
+	m._set_state(Main.State.TARGETING)
+	_click_world(tgt.position)  # click1 = 普攻锁定（预告挂出）
+	await process_frame
+	_check(m._locked_target == tgt, "③ 前置：普攻锁定")
+	_check(m.forecast.panel.visible, "③ 前置：普攻预告显示")
+	var atk_pos_before: Vector2 = atk.position
+	var fire: Dictionary = m.skill_defs.get("fire_plan", {})
+	_check(not fire.is_empty(), "③ 前置：火计定义就位")
+	m._on_drawer_skill_clicked(fire)  # 点技能 = 改变策略
+	_check(m._locked_target == null, "③ 点技能：攻击锁定已撤")
+	_check(not m.forecast.panel.visible, "③ 点技能：普攻预告已收起")
+	_check(m.targeting_mode == "skill_dmg" and str(m.active_skill.get("id")) == "fire_plan",
+		"③ 点技能：进入目标技能瞄准态")
+	_check(m.state == Main.State.TARGETING, "③ 点技能：保持 TARGETING")
+	_check(atk.position == atk_pos_before, "③ 点技能：单位不动（换策略 ≠ 取消行动）")
+	# 换技能后点同一敌人 = 技能 click1（出技能预告），不是旧锁比对跳过预告直接结算
+	_click_world(tgt.position)
+	await process_frame
+	_check(tgt.hp == 30, "③ 换技能后首点：未结算（无跳过预告直接施法）")
+	_check(m._locked_target == tgt and m.forecast.panel.visible, "③ 换技能后首点：技能预告锁定")
+	# 技能锁定中点另一技能 = 同样中断旧锁换用目标技能
+	var liezhen: Dictionary = m.skill_defs.get("lie_zhen", {})
+	_check(not liezhen.is_empty(), "③ 前置：列阵定义就位")
+	m._on_drawer_skill_clicked(liezhen)
+	_check(m._locked_target == null, "③ 技能锁定中点另一技能：旧锁已撤")
+	_check(not m.forecast.panel.visible, "③ 技能锁定中点另一技能：旧预告已收起")
+	_check(m.targeting_mode == "skill_aoe_self" and str(m.active_skill.get("id")) == "lie_zhen",
+		"③ 技能锁定中点另一技能：换用目标技能")
 	print("")
 	if failures == 0:
 		print("交互改版测试：全绿，%d 项通过" % checks)

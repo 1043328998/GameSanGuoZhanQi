@@ -1,11 +1,11 @@
 {
   "background": {
-    "path": "res://assets/maps/Road03.png",
+    "path": "res://assets/maps/Road03.jpg",
     "region": [
-      192.0,
-      0.0,
-      5120.0,
-      3072.0
+      96,
+      0,
+      2560,
+      1536
     ]
   },
   "cell_size": 64.0,
